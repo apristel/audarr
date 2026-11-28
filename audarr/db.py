@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = [
     # ---- v1
@@ -106,6 +106,10 @@ SCHEMA = [
         drive_model TEXT, read_offset INTEGER, offset_known INTEGER, tracks TEXT, result TEXT, message TEXT,
         eject INTEGER DEFAULT 0, created REAL, started REAL, updated REAL);
     CREATE INDEX IF NOT EXISTS ix_rip_agent ON rip_jobs(agent_id, state);
+    """,
+    # ---- v6: ripper version (tell the user when to download a newer one)
+    """
+    ALTER TABLE rip_agents ADD COLUMN version TEXT;
     """,
 ]
 

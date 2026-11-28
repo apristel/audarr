@@ -2,7 +2,7 @@
 'use strict';
 let ripTimer = null;
 const RIPST = { identified: ['blue', 'Choose the album'], unknown: ['warn', 'Unknown disc'], queued: ['purple', 'Starting…'], ripping: ['purple', 'Ripping'],
-  finalizing: ['purple', 'Verifying & encoding'], done: ['ok', 'In your library'], failed: ['err', 'Failed'], cancelled: ['', 'Cancelled'], removed: ['', 'Disc removed'] };
+  finalizing: ['purple', 'Verifying & encoding'], rereading: ['warn', 'Re-reading tracks'], done: ['ok', 'In your library'], failed: ['err', 'Failed'], cancelled: ['', 'Cancelled'], removed: ['', 'Disc removed'] };
 
 page(/^\/rip$/, async (m, el, refresh) => {
   const st = await GET('/rip');
@@ -13,10 +13,14 @@ page(/^\/rip$/, async (m, el, refresh) => {
       st.agents.map(ripAgent).join('')) +
     (st.recent.length ? '<h2>Recent rips</h2><div class="tablewrap"><table class="t"><thead><tr><th>Album</th><th>Disc ID</th><th>Drive</th><th>Result</th><th>When</th></tr></thead><tbody>' +
       st.recent.map(j => { const c = j.chosen ? JSON.parse(j.chosen) : {}; return '<tr><td>' + (j.album_id ? '<a href="#" data-act="al-open" data-id="' + j.album_id + '">' : '') + esc((c.artist || '') + ' — ' + (c.title || '?')) + (j.album_id ? '</a>' : '') + '</td><td class="mono small">' + esc(j.discid) + '</td><td class="small">' + esc(j.drive_model || '') + '</td><td>' + ripPill(j.state) + ' <span class="small muted">' + esc(j.message || '') + '</span></td><td class="small nowrap">' + ago(j.updated) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+    '<h2>Ripping options</h2><div class="section">' + formHtml([
+      { k: 'rip.max_rereads', label: 'Re-read tracks that don\'t verify', type: 'number', help: 'Up to this many extra reads of a track that doesn\'t match AccurateRip. The drive cache is flushed before each re-read so the drive really reads the disc again.' },
+      { k: 'rip.verify_unknown', label: 'Test & copy unknown discs', type: 'checkbox', help: 'Disc not in AccurateRip: read every track twice and compare (twice as slow, but proves the rip is consistent).' }
+    ], flat({ rip: S.config.rip || {} })) + '<div style="margin-top:12px;padding-left:252px"><button class="btn" data-act="rip-opts">Save options</button></div></div>' +
     '</div>';
   window._rip = st;
   clearTimeout(ripTimer);
-  ripTimer = setTimeout(() => { if (location.hash === '#/rip' && !modalStack.length) refreshPage(); else if (location.hash === '#/rip') ripTimer = setTimeout(refreshPage, 3000); }, 2000);
+  ripTimer = setTimeout(() => { const typing = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName); if (location.hash === '#/rip' && !modalStack.length && !typing) refreshPage(); else if (location.hash === '#/rip') ripTimer = setTimeout(refreshPage, 3000); }, 2000);
 });
 function ripPill(s) { const x = RIPST[s] || ['', s]; return '<span class="pill ' + x[0] + '">' + x[1] + '</span>'; }
 function ripAgent(a) {
@@ -26,6 +30,7 @@ function ripAgent(a) {
   return '<div class="section"><h3>' + icon('system') + esc(a.name) + ' <span class="small muted" style="font-weight:400">' + esc(a.hostname || '') + (drives ? ' · ' + drives : '') + '</span><span class="spacer"></span>' +
     (a.online ? '<span class="pill ok">online</span>' : '<span class="pill">' + (a.last_seen ? 'offline · seen ' + ago(a.last_seen) : 'waiting for first connection') + '</span>') +
     ' <button class="iconbtn" title="Download the ripper again" data-act="rip-cmd" data-id="' + a.id + '">' + icon('download', 16) + '</button><button class="iconbtn" title="Remove station" data-act="rip-del" data-id="' + a.id + '">' + icon('trash', 16) + '</button></h3>' +
+    (a.outdated ? '<div class="notice warn">' + icon('warn') + '<div>This ripper is version ' + esc(a.version) + '; version ' + esc(a.latest_version) + ' adds automatic re-reading of tracks that don\'t verify. Close it, <a href="#" data-act="rip-cmd" data-id="' + a.id + '">download the new one</a> and start it again.</div></div>' : '') +
     (!job ? '<div class="muted">' + (a.online ? icon('disc', 16) + ' Insert a CD in ' + (drives || 'the drive') + '.' : 'Start AudarrRipper.exe on that computer (download icon above).') + '</div>' : ripJob(job)) + '</div>';
 }
 function ripJob(j) {
@@ -56,9 +61,17 @@ function ripJob(j) {
       (j.state === 'failed' ? '<button class="btn" data-act="rip-start" data-job="' + j.id + '" data-rel="' + c.release_mbid + '">Try again</button>' : '') + '</div>' +
       '<table class="tracks"><tbody>' + keys.map(k => {
         const t = j.tracks[k], pos = k - toc.first + 1, pct = t.pct || 0;
-        const ar = t.ar === 'accurate' ? '<span class="pill ok" title="Matches ' + t.confidence + ' other rips in AccurateRip">accurate (' + t.confidence + ')</span>' :
-          t.ar === 'mismatch' ? '<span class="pill warn" title="Different from every AccurateRip entry — scratch, or a different pressing/drive offset">not verified</span>' :
-            t.ar ? '<span class="pill">' + esc(t.ar) + '</span>' : '';
+        const reads = (t.rips || []).length;
+        const AR = {
+          accurate: ['ok', 'accurate (' + t.confidence + ')', 'Bit-identical to ' + t.confidence + ' other rips of this pressing in AccurateRip'],
+          consistent: ['blue', 'consistent', 'Two reads were bit-identical (drive cache flushed in between). AccurateRip has no entry for it — disc not in the database or a different pressing.'],
+          inconsistent: ['err', 'inconsistent', 'Every read came back different — the disc is probably scratched. The last read was kept; clean the disc and rip again if you hear clicks.'],
+          mismatch: ['warn', 'not verified', 'Different from every AccurateRip entry'],
+          rereading: ['purple', 're-reading', 'Did not verify — reading it again'],
+          'not in database': ['', 'not in AccurateRip', 'This disc is not in AccurateRip and re-reading for verification is off']
+        }[t.ar];
+        const ar = (AR ? '<span class="pill ' + AR[0] + '" title="' + esc(AR[2]) + '">' + esc(AR[1]) + '</span>' : (t.ar ? '<span class="pill">' + esc(t.ar) + '</span>' : '')) +
+          (reads > 1 ? ' <span class="small dim" title="Times this track was read">×' + reads + '</span>' : '');
         const label = { queued: 'waiting', ripping: 'reading' + (t.speed ? ' · ' + t.speed + 'x' : ''), uploaded: 'ripped', encoded: 'encoded' }[t.state] || t.state || '';
         return '<tr><td class="n">' + pos + '</td><td style="width:40%">' + esc(titles[pos] || ('Track ' + pos)) + '</td><td style="width:28%"><div class="bar ' + (t.state === 'ripping' ? 'blue' : '') + '"><i style="width:' + (['uploaded', 'encoded'].includes(t.state) ? 100 : pct) + '%"></i></div></td>' +
           '<td class="small muted nowrap">' + esc(label) + (t.errors ? ' <span class="rej">' + t.errors + ' read errors</span>' : '') + '</td><td>' + ar + '</td></tr>';
@@ -95,3 +108,5 @@ ACT['rip-start'] = async b => {
 };
 ACT['rip-cancel'] = async b => { if (await confirmBox('Cancel rip', 'Stop ripping this disc?', 'Stop', true)) { await POST('/rip/job/' + b.dataset.job + '/cancel'); refreshPage(); } };
 ACT['rip-eject'] = async b => { await POST('/rip/job/' + b.dataset.job + '/eject'); toast('Ejecting'); };
+
+ACT['rip-opts'] = async b => { await PUT('/config/rip', readForm(b.closest('.section')).rip || {}); S.config = await GET('/config'); toast('Saved'); };

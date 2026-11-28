@@ -131,6 +131,8 @@ namespace AudarrRipper
             json.MaxJsonLength = int.MaxValue;
         }
 
+        public const string Version = "0.9.2";
+
         static void Say(string s) { Console.WriteLine(DateTime.Now.ToString("HH:mm:ss") + "  " + s); }
 
         Dictionary<string, object> Call(string method, string path, object body)
@@ -211,6 +213,7 @@ namespace AudarrRipper
             if (drives.Count == 0) { Say("No CD/DVD drive found. Plug one in and run this again."); return; }
             Dictionary<string, object> hello = new Dictionary<string, object>();
             hello["hostname"] = Environment.MachineName;
+            hello["version"] = Version;
             hello["drives"] = info;
             Dictionary<string, object> h = Call("POST", "hello", hello);
             Say("Connected to Audarr as \"" + h["name"] + "\". Insert a CD; pick the album in Audarr's Rip CD page.");
@@ -275,7 +278,9 @@ namespace AudarrRipper
             object[] offs = Items(toc["offsets"]).ToArray();
             int leadout = Int(toc["leadout"]);
             List<object> tracks = Items(job["tracks"]);
-            Say("Ripping " + tracks.Count + " track(s) (drive read offset " + (offset >= 0 ? "+" : "") + offset + ")");
+            bool reread = job.ContainsKey("reread") && job["reread"] is bool && (bool)job["reread"];
+            Say((reread ? "Re-reading " + tracks.Count + " track(s) that did not verify" : "Ripping " + tracks.Count + " track(s)") +
+                " (drive read offset " + (offset >= 0 ? "+" : "") + offset + ")");
             try
             {
                 foreach (object to in tracks)
@@ -286,6 +291,7 @@ namespace AudarrRipper
                     int endLba = idx + 1 < offs.Length ? Int(offs[idx + 1]) : leadout;
                     bool isFirst = idx == 0, isLast = idx == offs.Length - 1;
                     int errors;
+                    if (reread) FlushCache(cd, startLba, leadout);
                     DateTime t0 = DateTime.Now;
                     byte[] pcm = ReadTrack(cd, jobId, tn, startLba, endLba, leadout, offset, out errors);
                     double secs = Math.Max(0.1, (DateTime.Now - t0).TotalSeconds);
@@ -306,6 +312,19 @@ namespace AudarrRipper
                 Dictionary<string, object> d = new Dictionary<string, object>();
                 d["job_id"] = jobId; d["error"] = e.Message;
                 try { Call("POST", "done", d); } catch (Exception) { }
+            }
+        }
+
+        // Drives cache recently read audio; a re-read straight away would just return the same (possibly bad) data.
+        // Reading ~5 MB from the other end of the disc pushes the track out of the cache first.
+        static void FlushCache(CdDrive cd, int nearLba, int leadout)
+        {
+            int from = nearLba > leadout / 2 ? 0 : Math.Max(0, leadout - 2600);
+            int to = Math.Min(leadout, from + 2400);
+            byte[] junk = new byte[16 * 2352];
+            using (SafeFileHandle h = cd.OpenForRead())
+            {
+                for (int s = from; s < to; s += 16) cd.RawRead(h, s, Math.Min(16, to - s), junk, 0);
             }
         }
 

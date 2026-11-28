@@ -26,6 +26,7 @@ from .util import HttpError, http, log, norm
 
 L = log('rip')
 _offsets_cache = {'t': 0, 'map': {}}
+RIPPER_VERSION = '0.9.2'          # newest AudarrRipper.exe; older stations are told to download it again
 _lock = threading.Lock()
 
 
@@ -125,7 +126,8 @@ def agent_by_token(tok):
 
 def hello(agent, body):
     db.update('rip_agents', agent['id'], {'last_seen': db.now(), 'hostname': (body.get('hostname') or '')[:100],
-                                          'drives': json.dumps(body.get('drives') or [])})
+                                          'drives': json.dumps(body.get('drives') or []),
+                                          'version': (body.get('version') or '0.9.1')[:20]})
     return {'agent_id': agent['id'], 'name': agent['name']}
 
 
@@ -210,12 +212,21 @@ def state():
         a.pop('token', None)
         a['drives'] = db.jload(a.get('drives'), [])
         a['online'] = bool(a.get('last_seen') and time.time() - a['last_seen'] < 15)
+        a['outdated'] = bool(a.get('version')) and _ver(a['version']) < _ver(RIPPER_VERSION)
+        a['latest_version'] = RIPPER_VERSION
         jobs = db.q("SELECT * FROM rip_jobs WHERE agent_id=? AND (state NOT IN ('removed','cancelled') OR updated>?) "
                     "ORDER BY id DESC LIMIT 5", (a['id'], time.time() - 600))
         a['jobs'] = [_job_out(j) for j in jobs]
         out.append(a)
     recent = db.q("SELECT * FROM rip_jobs WHERE state IN ('done','failed') ORDER BY id DESC LIMIT 10")
     return {'agents': out, 'recent': [_job_out(j) for j in recent]}
+
+
+def _ver(v):
+    try:
+        return tuple(int(x) for x in str(v).split('.'))
+    except ValueError:
+        return (0,)
 
 
 def _job_out(j):
@@ -291,7 +302,8 @@ def cancel(job_id):
 # ------------------------------------------------------------------ agent work
 def next_action(agent):
     db.update('rip_agents', agent['id'], {'last_seen': db.now()})
-    j = db.q1("SELECT * FROM rip_jobs WHERE agent_id=? AND state IN ('queued','ripping') ORDER BY id LIMIT 1", (agent['id'],))
+    j = db.q1("SELECT * FROM rip_jobs WHERE agent_id=? AND state IN ('queued','ripping','rereading') ORDER BY id LIMIT 1",
+              (agent['id'],))
     if j:
         toc = db.jload(j['toc'], {})
         trk = db.jload(j['tracks'], {})
@@ -299,7 +311,7 @@ def next_action(agent):
         if j['state'] == 'queued':
             db.update('rip_jobs', j['id'], {'state': 'ripping', 'started': db.now(), 'updated': db.now()})
         return {'action': 'rip', 'job_id': j['id'], 'drive': j['drive'], 'offset': j['read_offset'] or 0,
-                'tracks': todo, 'toc': toc}
+                'tracks': todo, 'toc': toc, 'reread': j['state'] == 'rereading'}
     e = db.q1("SELECT * FROM rip_jobs WHERE agent_id=? AND eject=1 ORDER BY id DESC LIMIT 1", (agent['id'],))
     if e:
         db.update('rip_jobs', e['id'], {'eject': 0})
@@ -324,7 +336,7 @@ def progress(agent, body):
 def upload_track(agent, q, stream, length):
     jid, tn = int(q.get('job') or 0), int(q.get('track') or 0)
     j = db.q1('SELECT * FROM rip_jobs WHERE id=? AND agent_id=?', (jid, agent['id']))
-    if not j or j['state'] != 'ripping':
+    if not j or j['state'] not in ('ripping', 'rereading'):
         raise ValueError('job is not ripping')
     d = rip_dir(jid)
     os.makedirs(d, exist_ok=True)
@@ -344,8 +356,12 @@ def upload_track(agent, q, stream, length):
     with _lock:
         j = db.q1('SELECT * FROM rip_jobs WHERE id=?', (jid,))
         trk = db.jload(j['tracks'], {})
-        trk[str(tn)] = {'state': 'uploaded', 'pct': 100, 'size': length, 'crc1': int(q.get('crc1') or 0),
-                        'crc2': int(q.get('crc2') or 0), 'errors': int(q.get('errors') or 0)}
+        t = trk.get(str(tn)) or {}
+        c1, c2, er = int(q.get('crc1') or 0), int(q.get('crc2') or 0), int(q.get('errors') or 0)
+        rips = t.get('rips') or []
+        rips.append([c1, c2, er])                           # every read of this track, for the consistency check
+        t.update({'state': 'uploaded', 'pct': 100, 'size': length, 'crc1': c1, 'crc2': c2, 'errors': er, 'rips': rips})
+        trk[str(tn)] = t
         db.update('rip_jobs', jid, {'tracks': json.dumps(trk), 'updated': db.now()})
     return {'ok': True}
 
@@ -376,28 +392,48 @@ def finalize(job_id):
     except HttpError as e:
         L.warning('AccurateRip lookup failed: %s', e)
         ar = None
+    # ---- 1) verify every track; re-read the ones that don't verify (the ripper flushes the drive cache first)
+    cfg = config.get('rip')
+    verdicts, reread = {}, []
+    for k in sorted(trk, key=int):
+        t = trk[k]
+        n = int(k) - toc['first'] + 1
+        if not os.path.exists(os.path.join(d, '%02d.pcm' % int(k))):
+            raise RuntimeError('track %s was not uploaded' % k)
+        v = track_verdict(t, ar, n, cfg)
+        verdicts[k] = v
+        if v == 'reread':
+            reread.append(k)
+    if reread:
+        attempt = max(len(trk[k].get('rips') or [1]) for k in reread) + 1
+        for k in reread:
+            trk[k].update({'state': 'queued', 'pct': 0, 'ar': 'rereading'})
+        msg = 'Re-reading %d track(s) that did not verify (read %d)' % (len(reread), attempt)
+        db.update('rip_jobs', job_id, {'state': 'rereading', 'tracks': json.dumps(trk), 'message': msg, 'updated': db.now()})
+        L.info('Rip %s: %s', job_id, msg)
+        return {'rereading': len(reread)}
+
+    # ---- 2) encode, tag, import
     al = db.q1('SELECT al.*, ar.name artist_name FROM albums al JOIN artists ar ON ar.id=al.artist_id WHERE al.id=?',
                (j['album_id'],))
     titles = {t['number']: t['title'] for t in c.get('tracks') or []}
     out = os.path.join(d, 'flac')
     os.makedirs(out, exist_ok=True)
-    summary = {'accurate': 0, 'mismatch': 0, 'unknown': 0, 'confidence': []}
+    summary = {'accurate': 0, 'consistent': 0, 'inconsistent': 0, 'mismatch': 0, 'unknown': 0, 'confidence': [], 'rereads': 0}
     for k in sorted(trk, key=int):
         t = trk[k]
         n = int(k) - toc['first'] + 1                       # position on this disc
         pcm = os.path.join(d, '%02d.pcm' % int(k))
-        if not os.path.exists(pcm):
-            raise RuntimeError('track %s was not uploaded' % k)
-        if ar is None:
-            t['ar'] = 'unavailable'; summary['unknown'] += 1
-        elif not ar:
-            t['ar'] = 'not in database'; summary['unknown'] += 1
+        v = verdicts[k]
+        t['ar'] = v
+        summary['rereads'] += max(0, len(t.get('rips') or [1]) - 1)
+        if v == 'accurate':
+            t['confidence'] = _ar_hits(t, ar, n)
+            summary['accurate'] += 1; summary['confidence'].append(t['confidence'])
+        elif v in summary:
+            summary[v] += 1
         else:
-            hits = [conf for conf, crc in ar.get(n, []) if crc and crc in (t.get('crc1'), t.get('crc2'))]
-            if hits:
-                t['ar'] = 'accurate'; t['confidence'] = max(hits); summary['accurate'] += 1; summary['confidence'].append(max(hits))
-            else:
-                t['ar'] = 'mismatch'; summary['mismatch'] += 1
+            summary['unknown'] += 1
         title = titles.get(n) or 'Track %d' % n
         dst = os.path.join(out, '%d-%02d - %s.flac' % (c.get('medium') or 1, n, re.sub(r'[\\/:*?"<>|]', '_', title)[:120]))
         tagv = {'TITLE': title, 'ARTIST': c.get('artist') or al['artist_name'], 'ALBUM': al['title'],
@@ -423,8 +459,7 @@ def finalize(job_id):
         pass
     rel_title = 'CD rip: %s - %s [%s]' % (al['artist_name'], al['title'], j['discid'])
     res = importer.import_album(al['id'], out, rel_title, force=False, mode='move')
-    verdict = ('AccurateRip: %d/%d accurate' % (summary['accurate'], len(trk))) if summary['accurate'] or summary['mismatch'] \
-        else 'AccurateRip: disc not in database'
+    verdict = verdict_text(summary, len(trk), bool(ar))
     db.insert('history', {'date': db.now(), 'event': 'ripped', 'artist_id': al['artist_id'], 'album_id': al['id'],
                           'source_title': rel_title, 'quality': 'flac',
                           'data': json.dumps({'files': res['imported'], 'folder': res['folder'], 'verdict': verdict,
@@ -434,3 +469,54 @@ def finalize(job_id):
                                    'message': verdict, 'updated': db.now(), 'eject': 1})
     shutil.rmtree(d, ignore_errors=True)
     return {'imported': res['imported'], 'verdict': verdict}
+
+
+def _ar_hits(t, ar, n):
+    """Best AccurateRip confidence among this track's reads (0 = no match)."""
+    best = 0
+    for c1, c2, _e in t.get('rips') or [[t.get('crc1'), t.get('crc2'), 0]]:
+        for conf, crc in (ar or {}).get(n, []):
+            if crc and crc in (c1, c2):
+                best = max(best, conf)
+    return best
+
+
+def track_verdict(t, ar, n, cfg):
+    """accurate | consistent | inconsistent | mismatch | not in database | reread
+    accurate     – a read matches AccurateRip
+    consistent   – two reads are bit-identical (cache flushed in between) but AccurateRip doesn't list them
+                   (disc not in the database, or a different pressing)
+    inconsistent – reads keep differing: damaged disc; the last read is kept and the album is flagged"""
+    rips = t.get('rips') or [[t.get('crc1'), t.get('crc2'), t.get('errors') or 0]]
+    reads = len(rips)
+    limit = 1 + int(cfg.get('max_rereads', 3))
+    if ar and _ar_hits(t, ar, n):
+        if rips[-1][0] and _ar_hits({'rips': [rips[-1]]}, ar, n):
+            return 'accurate'
+        # an earlier read matched but the kept (latest) one doesn't: read again to get a matching copy
+        return 'reread' if reads < limit else 'inconsistent'
+    if ar is None or not ar:
+        if not cfg.get('verify_unknown', True):
+            return 'not in database'
+    if reads >= 2 and rips[-1][:2] == rips[-2][:2] and not rips[-1][2]:
+        return 'consistent'
+    if reads < limit:
+        return 'reread'
+    return 'inconsistent' if len({tuple(r[:2]) for r in rips}) > 1 else ('mismatch' if ar else 'consistent')
+
+
+def verdict_text(s, total, in_db):
+    parts = []
+    if in_db:
+        parts.append('AccurateRip: %d/%d accurate' % (s['accurate'], total))
+    else:
+        parts.append('Not in AccurateRip')
+    if s['consistent']:
+        parts.append('%d consistent (read twice, identical)' % s['consistent'])
+    if s['inconsistent']:
+        parts.append('%d INCONSISTENT — disc may be damaged' % s['inconsistent'])
+    if s['mismatch']:
+        parts.append('%d not verified' % s['mismatch'])
+    if s.get('rereads'):
+        parts.append('%d re-read(s)' % s['rereads'])
+    return ', '.join(parts)

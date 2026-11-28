@@ -217,3 +217,35 @@ class Database(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RipVerdicts(unittest.TestCase):
+    CFG = {'max_rereads': 3, 'verify_unknown': True}
+    AR = {1: [(148, 111), (88, 222)]}
+
+    def v(self, rips, ar=None, cfg=None):
+        from audarr.ripping import track_verdict
+        return track_verdict({'rips': rips}, self.AR if ar is None else ar, 1, cfg or self.CFG)
+
+    def test_accurate_first_read(self):
+        self.assertEqual(self.v([[111, 5, 0]]), 'accurate')
+        self.assertEqual(self.v([[9, 222, 0]]), 'accurate')
+
+    def test_mismatch_rereads_then_accurate(self):
+        self.assertEqual(self.v([[1, 2, 0]]), 'reread')
+        self.assertEqual(self.v([[1, 2, 3], [111, 0, 0]]), 'accurate')
+
+    def test_consistent_different_pressing(self):
+        self.assertEqual(self.v([[1, 2, 0], [1, 2, 0]]), 'consistent')
+
+    def test_damaged_disc(self):
+        self.assertEqual(self.v([[1, 2, 0], [3, 4, 2], [5, 6, 1]]), 'reread')
+        self.assertEqual(self.v([[1, 2, 0], [3, 4, 2], [5, 6, 1], [7, 8, 1]]), 'inconsistent')
+
+    def test_unknown_disc_test_and_copy(self):
+        self.assertEqual(self.v([[1, 2, 0]], ar={}), 'reread')
+        self.assertEqual(self.v([[1, 2, 0], [1, 2, 0]], ar={}), 'consistent')
+        self.assertEqual(self.v([[1, 2, 0]], ar={}, cfg={'max_rereads': 3, 'verify_unknown': False}), 'not in database')
+
+    def test_identical_reads_with_errors_are_not_trusted(self):
+        self.assertEqual(self.v([[1, 2, 4], [1, 2, 4]], ar={}), 'reread')
