@@ -186,6 +186,8 @@ class Handler(BaseHTTPRequestHandler):
                                                     'Set-Cookie': 'audarr_session=; Path=/; Max-Age=0'})
             if path == '/login':
                 return self._static('login.html')
+            if path in ('/app.css', '/logo.svg', '/manifest.webmanifest', '/sw.js') or path.startswith('/icons/'):
+                return self._static(path.lstrip('/'))         # public: the login page and app install need them
             if path == '/ping':
                 return self._send(200, {'status': 'OK'})
             if path == '/rip/AudarrRipper.exe' or re.match(r'^/api/v1/rip/agent/(hello|disc|next|progress|track|done)$', path):
