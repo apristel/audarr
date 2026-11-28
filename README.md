@@ -1,54 +1,171 @@
-# Audarr
+<p align="center">
+  <img src="docs/banner.png" alt="Audarr — your music, sorted" width="100%">
+</p>
 
-**A music collection manager for Usenet — Lidarr, but working.** ([github.com/apristel/audarr](https://github.com/apristel/audarr)) Add an artist, Audarr finds their real albums,
-grabs good releases from your indexers, sends them to NZBGet/SABnzbd, and imports the finished downloads into a tidy,
-consistently named library.
+<p align="center">
+  <b>A self-hosted music collection manager for Usenet — Lidarr, but working.</b><br>
+  One entry per real album · grabs that are actually the album · verified imports · CD ripping from any PC
+</p>
 
-## Why another one
-Lidarr's weak spots are exactly where Audarr is opinionated:
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-19b37a?style=flat-square" alt="GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-3c8fdc?style=flat-square" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
+  <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
+  <img src="https://img.shields.io/badge/version-0.9.0-9a7be6?style=flat-square" alt="v0.9.0">
+</p>
 
-| Problem | Audarr |
+<p align="center">
+  <img src="docs/screenshots/library.jpg" alt="Audarr library" width="100%">
+</p>
+
+---
+
+## Why Audarr?
+
+Add an artist to most music managers and you get hundreds of "albums" — every compilation, regional edition, live
+bootleg and single — and grabs that turn out to be a TV episode, a remix single or another band's record. Audarr is
+built around getting those two things right.
+
+| The usual problem | What Audarr does |
 |---|---|
-| An artist added = hundreds of "albums" (every compilation, live bootleg, single, regional edition) | One entry per MusicBrainz **release group**, filtered by a **metadata profile** (studio albums only, + EPs, + live…) and by release status (no bootleg-only albums). |
-| Grabs the wrong thing (TV episodes named like an album, singles, a track "feat." the artist, another album by the same band, VA compilations, password/exe malware) | A decision engine with ~20 rules, each with a **human-readable rejection** shown in interactive search. Every rule comes from a real misgrab and has a unit test. |
-| Imports a single track as "the album" | Imports only when the files **match the album's tracklist** (configurable %), otherwise the download waits in the queue with the reason and an "Import anyway" button. |
-| Failed downloads stall forever | Failed/incomplete downloads are blocklisted and the next-best release is grabbed automatically. |
-| Work lost on restart | A **durable job queue** in SQLite; interrupted work resumes. |
-| Slow, rate-limited metadata | Works with the public MusicBrainz server **or your own MusicBrainz mirror** (instant, unlimited). |
+| An artist = hundreds of entries (editions, reissues, bootlegs, singles) | **One entry per real album** (MusicBrainz release group), filtered by a **metadata profile** — studio albums only, or + EPs, live, soundtracks… — and by release status, so bootleg-only "albums" never show up. |
+| It grabs the wrong thing | A **decision engine** with ~25 rules, each with a plain-English reason shown in interactive search: TV episodes named like albums, singles, lone tracks, "feat." appearances, VA compilations, another album by the same band, other artists with a similar title, best-ofs, password/exe malware, per-file indexer junk… Every rule exists because of a real misgrab, and every one has a test. |
+| A single track gets imported as "the album" | Downloads are imported only when the files **match the album's tracklist**. Otherwise they wait in the queue with the reason and an *Import anyway* button. |
+| A broken release is retried forever | Failed downloads are blocklisted (by name *and* size — the same upload is often listed under several names) and the next-best release is grabbed; after repeated failures it stops and tells you. |
+| Your existing library is a mess | **Library Import** adopts existing folders, **Organize** renames and merges them into a clean structure, and **Wrong Files → Reconcile** works out what mislabeled folders really contain and fixes them. |
+| No CDs | **Rip CDs on any computer** straight into the library — identified by Disc ID, verified against AccurateRip, encoded to FLAC. |
+
+## A tour
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/artist.jpg" alt="Artist page"><br><b>Artist pages</b> — albums grouped by type, per-album monitoring, track progress, quality and status at a glance.</td>
+<td width="50%"><img src="docs/screenshots/album-files.jpg" alt="Tracks and files"><br><b>Every file, every path</b> — the folder on disk, where new imports go, and the exact file, size and bit depth of each track.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/interactive-search.jpg" alt="Interactive search"><br><b>Interactive search that explains itself</b> — scores, quality, and the reason for every rejection. Grab anything anyway.</td>
+<td width="50%"><img src="docs/screenshots/rip-cd.jpg" alt="Rip CD"><br><b>Remote CD ripping</b> — the drive is in your laptop, the library is on your server. 12/12 tracks verified by AccurateRip.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/naming.jpg" alt="Naming"><br><b>Naming with live examples</b> — tokens like <code>{Artist Name} - {Album Title} - {track:00} - {Track Title}</code>, previewed as you type.</td>
+<td width="50%"><img src="docs/screenshots/wanted.jpg" alt="Wanted"><br><b>Wanted</b> — missing albums, cutoff upgrades and wrong files, each with one-click search.</td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/screenshots/phones.png" alt="Audarr on a phone" width="80%"><br>
+<b>Installable on your phone</b> — a real mobile layout and a PWA you can add to your home screen.</p>
 
 ## Features
-Library (poster/table views, mass editor) · Add New (MusicBrainz search) · Library Import (adopt existing folders) ·
-Artist pages with album groups, per-album monitoring, track lists **with the exact file path of every track** ·
-Interactive search with scores and rejection reasons · Automatic + RSS + scheduled missing/cutoff searches ·
-Quality profiles with cutoff and upgrades · Metadata profiles · Naming with tokens and live examples · Rename preview ·
-Manual import · Calendar · Queue / History / Blocklist · Wanted (Missing, Cutoff Unmet) · NZBGet and SABnzbd ·
-Newznab indexers (one-click import from Prowlarr) · Remote path mappings · Webhook and Plex notifications ·
-Recycle bin · Permissions · Forms/Basic auth + API key · Backups · Tasks · Logs · Dark/light UI · REST API (`/api/v1`).
 
-## Run it
-```
+**Library** — poster & table views, sorting, filters, mass editor · Add New (MusicBrainz search) · Library Import
+(adopt existing folders) · owned EPs/singles/live albums outside your profile are tracked automatically · Organize
+(one folder per album, renamed to your format, duplicates merged — always previewed first) · Wrong Files → Reconcile
+(other edition / other album / duplicate / other artist — fixed and re-searched) · Calendar
+
+**Getting music** — automatic, RSS and scheduled missing/cutoff searches · interactive search · quality profiles with
+cutoff & upgrades · metadata profiles · Newznab indexers (one-click import from Prowlarr) · NZBGet and SABnzbd ·
+remote path mappings · blocklist · failed-download handling
+
+**Importing** — tracklist matching (tags + filenames, decorations like "(Produced By …)" ignored) · edition picker per
+album · zip/rar/7z unpacking · rename tokens · move/copy/hardlink · permissions · recycle bin · cover art & extras
+
+**CD ripping** — ripping stations on any Windows PC (one small program, nothing installed) · MusicBrainz Disc ID ·
+drive read-offset correction · AccurateRip v1/v2 verification · automatic re-reads of tracks that don't verify (drive
+cache flushed) · test & copy for unknown discs · FLAC with full MusicBrainz tags and cover art
+
+**Everything else** — Queue / History / Blocklist · health checks · tasks · logs · backups · Webhook & Plex
+notifications · forms/basic login + API key · dark & light themes · REST API (`/api/v1`) · durable SQLite job queue
+(work survives restarts) · pure Python standard library, no dependencies
+
+## Quick start
+
+```bash
+git clone https://github.com/apristel/audarr.git && cd audarr
 docker build -t audarr:0.9.0 .
-docker compose up -d        # see docker-compose.yml
 ```
-Open `http://host:8690`, then:
-1. **Settings › Media Management** – add your music root folder (one sub-folder per artist).
-2. **Settings › Indexers** – add Newznab indexers (or *Import from Prowlarr*).
-3. **Settings › Download Clients** – add NZBGet or SABnzbd (use a `Music` category).
-4. **Library Import** to adopt the artists you already have, or **Add New**.
-5. **Settings › General** – set a username/password.
 
-Without Docker: `python3 -m audarr --config ./config` (Python 3.11+, no dependencies; `7z` optional for packed releases).
+```yaml
+# docker-compose.yml — mount the SAME download path your client uses, then no path mapping is needed
+services:
+  audarr:
+    image: audarr:0.9.0
+    container_name: audarr
+    user: "1000:1000"                  # the owner of your music library
+    environment:
+      - TZ=America/Chicago
+    volumes:
+      - ./config:/config
+      - /path/to/downloads:/data/downloads
+      - /path/to/music:/data/media/Audio
+    ports:
+      - "8690:8690"
+    restart: unless-stopped
+```
+
+Open `http://your-server:8690` and:
+
+1. **Settings › Media Management** — add your music root folder (one sub-folder per artist).
+2. **Settings › Indexers** — add Newznab indexers, or *Import from Prowlarr*.
+3. **Settings › Download Clients** — add NZBGet or SABnzbd (use a `Music` category).
+4. **Library Import** to adopt the artists you already have, or **Add New**.
+5. **Settings › General** — set a username and password.
+
+Without Docker: `python3 -m audarr --config ./config` (Python 3.11+, no packages needed; `flac` and `7z` on the PATH
+enable CD ripping and packed releases).
+
+**Tip:** point **Settings › Metadata** at your own [MusicBrainz mirror](https://github.com/metabrainz/musicbrainz-docker)
+for instant, unlimited lookups (artist search can stay on the public server).
+
+## Ripping CDs
+
+<img src="docs/screenshots/rip-cd.jpg" alt="Rip CD" width="100%">
+
+Your server has no CD drive — your laptop does. Open **Rip CD › Add ripping station**, download **AudarrRipper.exe**
+on the computer with the drive and run it (Windows 10/11; it uses the .NET Framework built into Windows). Insert a CD:
+
+1. The ripper reads the disc's table of contents; Audarr finds the exact pressing by its **MusicBrainz Disc ID**.
+2. Pick the release (cover art and track list shown) and click **Rip to library**.
+3. The ripper reads the audio with your drive's **read offset** applied and uploads it.
+4. Audarr checks every track against **AccurateRip** (other people's rips of the same pressing) and re-reads any that
+   don't match, encodes **FLAC**, tags it, adds cover art and imports it like any download.
+
+The ripper is new and unsigned, so Windows SmartScreen may ask once (*More info → Run anyway*).
+
+## Behind a reverse proxy
+
+Audarr reads the visitor's real address from `CF-Connecting-IP`, `X-Forwarded-For` or `X-Real-IP`. Until a password is
+set it only answers on your home network, so publishing it through Cloudflare, IIS or nginx never exposes an open
+instance. Login pages, the manifest and icons are public so the sign-in page and phone install work. Keep rippers on
+your LAN address (**Rip CD › Ripping options › Ripper connects to**) — rips upload hundreds of megabytes.
 
 ## API
-Every UI action is a REST call under `/api/v1`, authenticated with the `X-Api-Key` header (key in Settings › General).
-Main resources: `artist`, `artist/lookup`, `album`, `release` (interactive search / grab), `queue`, `history`,
-`blocklist`, `wanted/missing`, `wanted/cutoff`, `calendar`, `command` (RefreshArtist, AlbumSearch, ArtistSearch,
-MissingAlbumSearch, RssSync, RescanLibrary, RenameArtist, Backup…), `rootfolder`, `qualityprofile`, `metadataprofile`,
-`indexer`, `downloadclient`, `remotepathmapping`, `notification`, `config/{section}`, `system/status`, `health`, `log`.
 
-## Tests
-`python3 -m unittest discover tests`
+Everything in the UI is a REST call under `/api/v1`, authenticated with the `X-Api-Key` header (Settings › General).
+Main resources: `artist`, `artist/lookup`, `album`, `release` (interactive search / grab), `queue`, `history`,
+`blocklist`, `wanted/missing`, `wanted/cutoff`, `wanted/mismatch`, `reconcile/{album}`, `calendar`, `command`
+(RefreshArtist, AlbumSearch, ArtistSearch, MissingAlbumSearch, RssSync, RescanLibrary, OrganizeArtist, OrganizeAll,
+Backup…), `rip`, `rootfolder`, `qualityprofile`, `metadataprofile`, `indexer`, `downloadclient`, `remotepathmapping`,
+`notification`, `config/{section}`, `system/status`, `health`, `log`.
+
+## Development
+
+```bash
+python3 -m unittest discover tests     # matching rules, naming, tags, rip verdicts…
+python3 -m audarr --config ./config    # run locally
+```
+
+The ripper (`ripper/`) is a .NET Framework 4.8 console app; `dotnet build -c Release ripper/` builds it on any OS.
+
+## Roadmap
+
+- Code-signed ripper, macOS/Linux ripping stations
+- Import lists (Last.fm, Spotify), Lidarr database import
+- Per-track manual matching in Manual Import
+- Prebuilt Docker images
 
 ## License
-Audarr is free software, licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
-You may use, study, share and modify it; if you distribute a modified version, you must publish its source under the same license.
+
+Audarr is free software under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+You may use, study, share and modify it; if you distribute a modified version, you must publish its source under the
+same license.

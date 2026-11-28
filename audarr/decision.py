@@ -120,9 +120,14 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
     if self_titled and core and ap is not None and ap >= 0:
         # "Beyonce-BEYONCE-2013" or "Skid Row - 1989 - FLAC" are the self-titled album; "Beyonce-BDay-…" is not
         twice = _contains_seq(tl[ap + len(atoks):], atoks) >= 0
-        extra = [w for w in rest[:-1] if w not in NOISE and not re.match(r'^(19|20)\d\d$|^\d+(bit|khz|k)?$', w)]
+        # only years and audio-format numbers are "noise"; a bare "4" is a title (Beyoncé's album "4")
+        extra = [w for w in rest[:-1] if w not in NOISE and not re.match(
+            r'^(19|20)\d\d$|^\d+(bit|khz|k|kbps)$|^(16|24|32|44|48|88|96|176|192|128|256|320)$', w)]
         if not twice and extra:
             d.reject('Not the self-titled album (another title follows the artist name)')
+        elif not twice and ap > 0:
+            # "Haji Outlaw-Johnny Beyonce-EP", "Rockabye Baby-Lullaby Renditions of Beyonce": someone else's release
+            d.reject('Not the self-titled album (the artist\'s name is not at the start)')
     if not self_titled and atoks and _contains_seq(words, atoks) >= 0 and _contains_seq(rest, words) < 0 \
             and _contains_seq(tl, words) < 0:
         # the album title contains the artist's name ("Sings Willie Nelson"): those words are everywhere in a

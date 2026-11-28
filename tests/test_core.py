@@ -36,6 +36,9 @@ class Matching(unittest.TestCase):
         ('Frank Sinatra-My Way The Best Of-CD-FLAC-1997', 'My Way', 'Frank Sinatra'),
         ('Mac Miller - Swimming FLAC.exe', 'Swimming', 'Mac Miller'),
         ('Beyonce-BDay-20th Anniversary Deluxe Edition-24BIT-WEB-FLAC-2026', 'BEYONCÉ', 'Beyoncé'),
+        ('Beyonce-4-Expanded Edition-24BIT-WEB-FLAC-2011-TiMES', 'BEYONCÉ', 'Beyoncé'),
+        ('Haji Outlaw-Johnny Beyonce-EP-16BIT-WEB-FLAC-2025-ENRiCH', 'BEYONCÉ', 'Beyoncé'),
+        ('Rockabye Baby-Lullaby Renditions of Beyonce-WEB-2017-KNOWN', 'BEYONCÉ', 'Beyoncé'),
         ('Willie Nelson-Summertime Willie Nelson Sings Gershwin-24-96-WEB-FLAC-2016-OBZEN', 'Sings Willie Nelson', 'Willie Nelson'),
     ]
     GOOD = [
@@ -52,6 +55,10 @@ class Matching(unittest.TestCase):
         ('Ryan Bingham And The Dead Horses-Junky Star-2010-MTD', 'Junky Star', 'Ryan Bingham'),
         ('Mariah Carey-EMC2-(JP Bonus Tracks)-2008-VAG', 'E=MC²', 'Mariah Carey'),
         ('Beyonce-Beyonce-2013-WEB-FLAC', 'BEYONCÉ', 'Beyoncé'),
+        ('Beyonce-Beyonce-CD-FLAC-2013-PERFECT', 'BEYONCÉ', 'Beyoncé'),
+        ('Musikjunkie-Beyonce.2013.BEYONCE.320.kbit', 'BEYONCÉ', 'Beyoncé'),
+        ('Beyonce - Beyonce', 'BEYONCÉ', 'Beyoncé'),
+        ('Metallica-Metallica-24BIT-96KHZ-WEB-FLAC-1991', 'Metallica', 'Metallica'),
         ('Skid Row - 1989 - FLAC', 'Skid Row', 'Skid Row'),
         ('Willie Nelson - Sings Willie Nelson (2015) FLAC', 'Sings Willie Nelson', 'Willie Nelson'),
         ('Dire Straits - Dire Straits (Remastered) [FLAC]', 'Dire Straits', 'Dire Straits'),
