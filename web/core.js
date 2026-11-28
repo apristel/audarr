@@ -71,6 +71,7 @@ function ago(ts) {
   return fut ? 'in ' + t : t + ' ago';
 }
 function dur(s) { s = Math.round(s || 0); if (!s) return ''; return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function lastPart(p) { return String(p || '').split(/[\\/]/).filter(Boolean).pop() || ''; }
 function year(d) { return d ? String(d).slice(0, 4) : ''; }
 const LOSSLESS = ['flac', 'flac-24', 'alac', 'wav', 'wavpack'];
 function qpill(q, title) { if (!q) return ''; return '<span class="pill ' + (LOSSLESS.includes(q) ? 'q-lossless' : 'blue') + '">' + esc(title || q) + '</span>'; }

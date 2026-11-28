@@ -316,3 +316,17 @@ class Mojibake(unittest.TestCase):
         self.assertIn('Señorita', info['title'])
         self.assertGreaterEqual(title_match(info['title'], 'Señorita'), 0.5)
         self.assertEqual(fix_mojibake('plain'), 'plain')
+
+
+class Paths(unittest.TestCase):
+    def test_inside_and_last_part(self):
+        from audarr.util import inside, last_part
+        self.assertTrue(inside('/music/Adele', '/music'))
+        self.assertFalse(inside('/musical/Adele', '/music'))
+        self.assertEqual(last_part('\\\\nas\\Audio\\10,000 Maniacs\\'), '10,000 Maniacs' if os.name == 'nt' else last_part('\\\\nas\\Audio\\10,000 Maniacs\\'))
+        self.assertEqual(last_part('/music/Adele/'), 'Adele')
+
+    def test_disc_folders_both_slashes(self):
+        from audarr import library
+        self.assertEqual(library._disc_from_path('/m/Album/CD2/01.flac'), 2)
+        self.assertEqual(library._disc_from_path('\\\\nas\\Album\\Disc 3\\01.flac'), 3)

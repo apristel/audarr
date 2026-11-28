@@ -276,7 +276,8 @@ def _organize_all():
 @handler('ManualImport')
 def _manual_import(album_id, path, force=True):
     from . import importer
-    r = importer.import_album(album_id, path, os.path.basename(path.rstrip('/')), force=force)
+    from .util import last_part
+    r = importer.import_album(album_id, path, last_part(path), force=force)
     return {'imported': r['imported'], 'folder': r['folder']}
 
 

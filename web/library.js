@@ -242,7 +242,7 @@ async function impMatch(i) {
 }
 ACT['imp-match'] = b => impMatch(+b.dataset.i);
 ACT['imp-rescan'] = () => route();
-ACT['imp-manual'] = b => { const r = window._imp[+b.dataset.i]; location.hash = '#/add?term=' + encodeURIComponent(r.path.split('/').pop()); };
+ACT['imp-manual'] = b => { const r = window._imp[+b.dataset.i]; location.hash = '#/add?term=' + encodeURIComponent(lastPart(r.path)); };
 ACT['imp-add'] = b => {
   const i = +b.dataset.i, r = window._imp[i], sel = $('tr[data-i="' + i + '"] select');
   const c = r.cands[+sel.value];
@@ -346,11 +346,11 @@ ACT['ar-rename'] = async () => {
   if (!p.albums.length && !p.unmatched.length) { modal('Organize ' + esc(a.name), '<div class="empty">' + icon('ok') + '<p>Every album is already in its own folder and named by your format.</p></div>'); return; }
   const body = '<p class="muted">Each album goes into <span class="mono">' + esc(fmt.album_folder_format) + '</span> inside <span class="mono">' + esc(a.path) + '</span>, tracks are named <span class="mono">' + esc(fmt.standard_track_format) + '</span>, duplicate folders of the same album are merged and emptied folders removed. Nothing is deleted; albums marked <i>Wrong files?</i> are left alone.</p>' +
     (p.albums.length ? '<div class="tablewrap"><table class="t"><thead><tr><th>Album</th><th>From</th><th>To</th><th>Files</th></tr></thead><tbody>' +
-      p.albums.map((x, i) => '<tr><td><b>' + esc(x.album) + '</b></td><td class="mono small">' + (x.sources.length ? x.sources.map(z => esc(z.split('/').pop())).join('<br>') : '<span class="dim">(same folder)</span>') + '</td>' +
-        '<td class="mono small" style="color:var(--ok)">' + esc(x.target.split('/').pop()) + '</td><td class="nowrap"><a href="#" data-act="org-files" data-i="' + i + '">' + x.files.length + ' file' + (x.files.length === 1 ? '' : 's') + '</a></td></tr>' +
+      p.albums.map((x, i) => '<tr><td><b>' + esc(x.album) + '</b></td><td class="mono small">' + (x.sources.length ? x.sources.map(z => esc(lastPart(z))).join('<br>') : '<span class="dim">(same folder)</span>') + '</td>' +
+        '<td class="mono small" style="color:var(--ok)">' + esc(lastPart(x.target)) + '</td><td class="nowrap"><a href="#" data-act="org-files" data-i="' + i + '">' + x.files.length + ' file' + (x.files.length === 1 ? '' : 's') + '</a></td></tr>' +
         '<tr class="orgf" data-i="' + i + '" style="display:none"><td colspan="4">' + x.files.map(f => '<div class="mono small" style="color:var(--err)">− ' + esc(f.old) + '</div><div class="mono small" style="color:var(--ok);margin-bottom:6px">+ ' + esc(f.new) + '</div>').join('') + '</td></tr>').join('') +
       '</tbody></table></div>' : '<div class="notice ok">' + icon('ok') + '<div>All matched albums are already organized.</div></div>') +
-    (p.unmatched.length ? '<div class="notice warn" style="margin-top:14px">' + icon('warn') + '<div><b>' + p.unmatched.length + ' folder(s) don\'t match any album on MusicBrainz</b> and are left as they are:<br>' + p.unmatched.map(u => '<span class="mono small">' + esc(u.split('/').pop()) + '</span>').join('<br>') + '</div></div>' : '');
+    (p.unmatched.length ? '<div class="notice warn" style="margin-top:14px">' + icon('warn') + '<div><b>' + p.unmatched.length + ' folder(s) don\'t match any album on MusicBrainz</b> and are left as they are:<br>' + p.unmatched.map(u => '<span class="mono small">' + esc(lastPart(u)) + '</span>').join('<br>') + '</div></div>' : '');
   const m = modal('Organize ' + esc(a.name) + ' — ' + p.albums.length + ' albums, ' + p.files + ' files', body,
     { cls: 'xwide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok ' + (p.albums.length ? '' : 'disabled') + '>' + icon('folder', 16) + ' Organize</button>' });
   m.querySelector('[data-ok]').onclick = () => { closeModal(m); command('OrganizeArtist', { artist_id: a.id }, 'Organize ' + a.name); };

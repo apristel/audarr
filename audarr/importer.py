@@ -8,7 +8,7 @@ import time
 import zipfile
 
 from . import config, db, library, naming, quality, tags
-from .util import log, rename_case_safe, retry_io, same_path, title_match
+from .util import last_part, log, rename_case_safe, retry_io, same_path, title_match
 
 L = log('import')
 ARCHIVES = ('.zip', '.rar', '.7z', '.tar', '.tgz', '.tar.gz')
@@ -52,7 +52,7 @@ def unpack(folder):
                         t.extractall(root, filter='data')
                     did += 1
                 elif low.endswith('.rar') and shutil.which('unrar'):
-                    subprocess.run(['unrar', 'x', '-o+', '-inul', p, root + '/'], timeout=600, check=False)
+                    subprocess.run(['unrar', 'x', '-o+', '-inul', p, root + os.sep], timeout=600, check=False)
                     did += 1
                 elif low.endswith(('.rar', '.7z')) and (shutil.which('7z') or shutil.which('7za')):
                     subprocess.run([shutil.which('7z') or shutil.which('7za'), 'x', '-y', '-bd', '-o' + root, p],
@@ -94,7 +94,7 @@ def match_files(album_id, files):
     # disc numbers from folders when tags lack them
     for f, info in infos:
         if not info.get('disc'):
-            info['disc'] = library._disc_from_path(f + '/') or library._disc_from_path(f)
+            info['disc'] = library._disc_from_path(f)
     for f, info in infos:
         t = None
         disc = info.get('disc') or 1
@@ -188,7 +188,7 @@ def recycle(path):
         return
     if bin_:
         os.makedirs(bin_, exist_ok=True)
-        dst = os.path.join(bin_, os.path.basename(path.rstrip('/')))
+        dst = os.path.join(bin_, last_part(path))
         if os.path.exists(dst):
             dst += '.%d' % int(time.time())
         retry_io(shutil.move, path, dst)

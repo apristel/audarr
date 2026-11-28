@@ -15,7 +15,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (clients, config, db, importer, indexers, jobs, library, metadata, naming, notify, quality, search)
-from .util import HttpError, http, log
+from .util import HttpError, http, inside, last_part, log
 
 L = log('api')
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web')
@@ -1027,7 +1027,7 @@ def unmapped(h, q, b):
 @route('GET', '/libraryimport/match')
 def library_import_match(h, q, b):
     need(q, 'path')
-    name = os.path.basename(q['path'].rstrip('/'))
+    name = last_part(q['path'])
     res = metadata.search_artist(name, limit=5)
     return {'folder': name, 'candidates': res}
 
@@ -1037,7 +1037,7 @@ def library_import(h, q, b):
     """Add an artist using an EXISTING folder (keeps the folder, scans its files)."""
     need(b, 'mbid', 'path', 'quality_profile_id', 'metadata_profile_id')
     path = os.path.normpath(b['path'])
-    rf = next((r for r in db.q('SELECT * FROM root_folders') if path.startswith(r['path'].rstrip('/') + '/')), None)
+    rf = next((r for r in db.q('SELECT * FROM root_folders') if inside(path, r['path']) and not inside(r['path'], path)), None)
     if not rf:
         raise ApiError(400, 'folder is not inside a root folder')
     a = library.add_artist(b['mbid'], rf['id'], _int(b['quality_profile_id']), _int(b['metadata_profile_id']),

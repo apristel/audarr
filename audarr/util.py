@@ -219,3 +219,18 @@ def fix_mojibake(s):
             return b.decode('cp1252', errors='replace')
     except (UnicodeEncodeError, UnicodeDecodeError):
         return s
+
+
+def inside(path, root):
+    """True if path is root or inside it — OS rules (case-insensitive and backslashes on Windows, UNC shares ok)."""
+    try:
+        a = os.path.normcase(os.path.normpath(path))
+        b = os.path.normcase(os.path.normpath(root))
+        return os.path.commonpath([a, b]) == b
+    except ValueError:                                     # different drives / UNC vs local
+        return False
+
+
+def last_part(p):
+    """Folder or file name at the end of a path, whichever slash style it uses."""
+    return os.path.basename(str(p or '').rstrip('\\/'))

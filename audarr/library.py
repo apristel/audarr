@@ -524,7 +524,7 @@ def link_tracks(alid):
 
 
 def _disc_from_path(p):
-    m = re.search(r'(?i)(?:^|/)(?:cd|disc|disk)\s*(\d+)/', p)
+    m = re.search(r'(?i)(?:^|[\\/])(?:cd|disc|disk)\s*(\d+)[\\/]', p)
     return int(m.group(1)) if m else None
 
 
