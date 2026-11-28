@@ -212,7 +212,7 @@ def state():
         a.pop('token', None)
         a['drives'] = db.jload(a.get('drives'), [])
         a['online'] = bool(a.get('last_seen') and time.time() - a['last_seen'] < 15)
-        a['outdated'] = bool(a.get('version')) and _ver(a['version']) < _ver(RIPPER_VERSION)
+        a['outdated'] = _ver(a.get('version') or '0.9.1') < _ver(RIPPER_VERSION)
         a['latest_version'] = RIPPER_VERSION
         jobs = db.q("SELECT * FROM rip_jobs WHERE agent_id=? AND (state NOT IN ('removed','cancelled') OR updated>?) "
                     "ORDER BY id DESC LIMIT 5", (a['id'], time.time() - 600))
