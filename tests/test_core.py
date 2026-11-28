@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from audarr import config, db, decision, naming, quality, tags  # noqa: E402
+config.CONFIG_DIR = tempfile.mkdtemp(prefix='audarr-test-')
 
 PROFILE_ANY = {'name': 'Any', 'items': quality.IDS[1:], 'cutoff': 'flac', 'upgrade_allowed': 1}
 PROFILE_LOSSLESS = {'name': 'Lossless', 'items': ['wavpack', 'alac', 'wav', 'flac', 'flac-24'], 'cutoff': 'flac',
@@ -271,3 +272,35 @@ class Blocklist(unittest.TestCase):
                               ['Eric.Clapton-August', 'size:69401000'], S, 10)
         self.assertFalse(d.approved)
         self.assertTrue(any('Same upload' in r for r in d.rejections))
+
+
+class WindowsSafety(unittest.TestCase):
+    def test_reserved_names(self):
+        for n in ('CON', 'con', 'Nul', 'COM1', 'LPT9', 'aux.flac'):
+            self.assertNotEqual(naming.clean_component(n).split('.')[0].upper(), n.split('.')[0].upper(), n)
+        self.assertEqual(naming.clean_component('Console'), 'Console')        # only exact device names
+        self.assertEqual(naming.clean_component('Trailing dots...'), 'Trailing dots')
+
+    def test_retry_io(self):
+        from audarr.util import retry_io
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError('in use')
+            return 'ok'
+        self.assertEqual(retry_io(flaky, delay=0.001), 'ok')
+        self.assertEqual(len(calls), 3)
+
+    def test_case_only_rename(self):
+        from audarr.util import rename_case_safe
+        d = tempfile.mkdtemp()
+        a, b = os.path.join(d, 'abbey road.flac'), os.path.join(d, 'Abbey Road.flac')
+        open(a, 'w').close()
+        rename_case_safe(a, b)
+        self.assertEqual(os.listdir(d), ['Abbey Road.flac'])
+
+    def test_disk_usage_portable(self):
+        from audarr import importer
+        self.assertTrue(importer.free_space_ok(tempfile.gettempdir(), 1))

@@ -190,7 +190,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static(path.lstrip('/'))         # public: the login page and app install need them
             if path == '/ping':
                 return self._send(200, {'status': 'OK'})
-            if path == '/rip/AudarrRipper.exe' or re.match(r'^/api/v1/rip/agent/(hello|disc|next|progress|track|done)$', path):
+            if path == '/api/v1/rip/pair' and method == 'POST':
+                from . import ripping
+                try:
+                    return self._send(200, ripping.pair(self._body()))
+                except ValueError as e:
+                    return self._send(403, {'error': str(e)})
+            if path == '/rip/AudarrRipper.exe':
+                # one identical program for everyone (a per-download file looks like malware to antivirus)
+                with open(os.path.join(WEB, 'AudarrRipper.exe'), 'rb') as f:
+                    return self._send(200, f.read(), 'application/vnd.microsoft.portable-executable',
+                                      {'Cache-Control': 'no-cache', 'Content-Disposition': 'attachment; filename="AudarrRipper.exe"'})
+            if re.match(r'^/api/v1/rip/agent/(hello|disc|next|progress|track|done)$', path):
                 return self._rip_agent(method, path, query)
             api = path.startswith('/api/')
             if not self._authed(api):
@@ -235,15 +246,6 @@ class Handler(BaseHTTPRequestHandler):
         agent = ripping.agent_by_token(tok)
         if not agent:
             return self._send(401, {'error': 'unknown ripping station — add it again in Audarr > Rip CD'})
-        if path == '/rip/AudarrRipper.exe':
-            # the station's server + key ride along at the end of the program (read back on start)
-            with open(os.path.join(WEB, 'AudarrRipper.exe'), 'rb') as f:
-                body = f.read()
-            host = self.headers.get('Host') or ('%s:%s' % (config.get('host')['bind'], config.get('host')['port']))
-            server = config.get('rip').get('agent_url') or 'http://%s%s' % (host, config.get('host')['url_base'])
-            body += ('\n#AUDARR-CONFIG:' + json.dumps({'server': server, 'token': agent['token']}) + '\n').encode()
-            return self._send(200, body, 'application/vnd.microsoft.portable-executable',
-                              {'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="AudarrRipper.exe"'})
         sub = path[len('/api/v1/rip/agent/'):]
         if sub == 'track' and method == 'POST':
             return self._send(200, ripping.upload_track(agent, query, self.rfile, int(self.headers.get('Content-Length') or 0)))
@@ -304,7 +306,7 @@ def system_status(h, q, b):
             'startTime': STARTED, 'uptime': time.time() - STARTED, 'python': sys.version.split()[0],
             'os': platform.platform(), 'configDir': config.CONFIG_DIR, 'urlBase': config.get('host')['url_base'],
             'database': os.path.getsize(config.path('audarr.db')) if os.path.exists(config.path('audarr.db')) else 0,
-            'authentication': config.get('host')['auth_method']}
+            'authentication': config.get('host')['auth_method'], 'platform': 'windows' if config.WINDOWS else 'linux'}
 
 
 @route('GET', '/health')
@@ -693,12 +695,19 @@ def rip_agent_add(h, q, b):
     return ripping.new_agent(b.get('name'))
 
 
-@route('GET', '/rip/agent/{aid}/token')
-def rip_agent_token(h, q, b, aid):
-    r = db.q1('SELECT token FROM rip_agents WHERE id=?', (_int(aid),))
-    if not r:
+@route('POST', '/rip/agent/{aid}/code')
+def rip_agent_code(h, q, b, aid):
+    from . import ripping
+    if not db.q1('SELECT id FROM rip_agents WHERE id=?', (_int(aid),)):
         raise ApiError(404, 'not found')
-    return r
+    return ripping.pair_code(_int(aid))
+
+
+@route('GET', '/rip/server')
+def rip_server(h, q, b):
+    """The address a ripper should use: the configured LAN address, else this request's host."""
+    host = h.headers.get('Host') or ''
+    return {'server': config.get('rip').get('agent_url') or 'http://%s%s' % (host, config.get('host')['url_base'])}
 
 
 @route('DELETE', '/rip/agent/{aid}')
@@ -906,8 +915,8 @@ def rootfolder_stats(h, q, b):
     for rf in db.q('SELECT * FROM root_folders'):
         free = total = None
         try:
-            st = os.statvfs(rf['path'])
-            free, total = st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
+            du = shutil.disk_usage(rf['path'])
+            free, total = du.free, du.total
         except OSError:
             pass
         rf['free_space'], rf['total_space'] = free, total

@@ -1,0 +1,19 @@
+<!-- WinSW service definition: runs Audarr's bundled Python as a Windows service. -->
+<service>
+  <id>Audarr</id>
+  <name>Audarr</name>
+  <description>Audarr music collection manager (web interface on port 8690)</description>
+  <executable>%BASE%\python\python.exe</executable>
+  <arguments>-m audarr</arguments>
+  <workingdirectory>%BASE%\app</workingdirectory>
+  <env name="AUDARR_CONFIG" value="%ProgramData%\Audarr"/>
+  <env name="PYTHONUNBUFFERED" value="1"/>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>20 sec</stoptimeout>
+  <logpath>%ProgramData%\Audarr\logs</logpath>
+  <log mode="roll-by-size"><sizeThreshold>2048</sizeThreshold><keepFiles>3</keepFiles></log>
+</service>

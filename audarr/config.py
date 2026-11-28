@@ -7,8 +7,10 @@ import os
 import secrets
 import threading
 
-VERSION = '0.9.0'
-CONFIG_DIR = os.environ.get('AUDARR_CONFIG', '/config')
+VERSION = '0.9.1'
+WINDOWS = os.name == 'nt'
+CONFIG_DIR = os.environ.get('AUDARR_CONFIG') or (
+    os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'Audarr') if WINDOWS else '/config')
 _lock = threading.RLock()
 _cfg = None
 

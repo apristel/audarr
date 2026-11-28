@@ -8,7 +8,7 @@ import time
 import zipfile
 
 from . import config, db, library, naming, quality, tags
-from .util import log, title_match
+from .util import log, rename_case_safe, retry_io, same_path, title_match
 
 L = log('import')
 ARCHIVES = ('.zip', '.rar', '.7z', '.tar', '.tgz', '.tar.gz')
@@ -122,7 +122,7 @@ def match_files(album_id, files):
 
 def _set_perms(path, is_dir):
     m = config.get('media')
-    if not m.get('set_permissions'):
+    if not m.get('set_permissions') or config.WINDOWS:     # Windows: NTFS permissions are inherited from the folder
         return
     try:
         os.chmod(path, int(m['chmod_folder' if is_dir else 'chmod_file'], 8))
@@ -145,6 +145,9 @@ def _makedirs(path):
 
 
 def _transfer(src, dst, mode):
+    if same_path(src, dst):
+        rename_case_safe(src, dst)
+        return 'renamed'
     if os.path.exists(dst):
         recycle(dst)
     if mode == 'hardlink':
@@ -155,16 +158,18 @@ def _transfer(src, dst, mode):
             mode = 'copy'
     if mode == 'move':
         try:
-            os.rename(src, dst)
+            retry_io(os.rename, src, dst)
             return 'moved'
+        except PermissionError:
+            raise
         except OSError:
             pass                                    # cross-device: copy then delete
-        shutil.copy2(src, dst)
+        retry_io(shutil.copy2, src, dst)
         if os.path.getsize(dst) != os.path.getsize(src):
             raise OSError('copy of %s is incomplete' % src)
-        os.remove(src)
+        retry_io(os.remove, src)
         return 'moved'
-    shutil.copy2(src, dst)
+    retry_io(shutil.copy2, src, dst)
     return 'copied'
 
 
@@ -178,15 +183,15 @@ def recycle(path):
         dst = os.path.join(bin_, os.path.basename(path.rstrip('/')))
         if os.path.exists(dst):
             dst += '.%d' % int(time.time())
-        shutil.move(path, dst)
+        retry_io(shutil.move, path, dst)
         try:
             os.utime(dst, None)
         except OSError:
             pass
     elif os.path.isdir(path):
-        shutil.rmtree(path)
+        retry_io(shutil.rmtree, path)
     else:
-        os.remove(path)
+        retry_io(os.remove, path)
 
 
 def free_space_ok(path, need_bytes):
@@ -197,10 +202,10 @@ def free_space_ok(path, need_bytes):
     while p and not os.path.exists(p):
         p = os.path.dirname(p)
     try:
-        st = os.statvfs(p or '/')
+        free = shutil.disk_usage(p or os.path.abspath(os.sep)).free
     except OSError:
         return True
-    return st.f_bavail * st.f_frsize - need_bytes > m.get('min_free_space_mb', 1000) * 1e6
+    return free - need_bytes > m.get('min_free_space_mb', 1000) * 1e6
 
 
 def import_album(album_id, source, release_title='', force=False, mode=None, download_id=None):
@@ -350,10 +355,10 @@ def rename_files(items):
     done = 0
     for it in items:
         f = db.q1('SELECT * FROM track_files WHERE id=?', (it['track_file_id'],))
-        if not f or not os.path.exists(f['path']) or os.path.exists(it['new']):
+        if not f or not os.path.exists(f['path']) or (os.path.exists(it['new']) and not same_path(it['new'], f['path'])):
             continue
         _makedirs(os.path.dirname(it['new']))
-        os.rename(f['path'], it['new'])
+        rename_case_safe(f['path'], it['new'])
         db.x('UPDATE track_files SET path=? WHERE id=?', (it['new'], f['id']))
         old_dir = os.path.dirname(f['path'])
         try:
@@ -375,13 +380,15 @@ def organize_apply(preview):
             f = db.q1('SELECT * FROM track_files WHERE id=?', (m['track_file_id'],))
             if not f or f['path'] != m['old'] or not os.path.exists(m['old']):
                 continue
-            if os.path.exists(m['new']) and os.path.abspath(m['new']) != os.path.abspath(m['old']):
+            if os.path.exists(m['new']) and not same_path(m['new'], m['old']):
                 continue                                   # never overwrite
             _makedirs(os.path.dirname(m['new']))
             try:
-                os.rename(m['old'], m['new'])
+                rename_case_safe(m['old'], m['new'])
+            except PermissionError:
+                raise
             except OSError:
-                shutil.move(m['old'], m['new'])
+                retry_io(shutil.move, m['old'], m['new'])
             db.x('UPDATE track_files SET path=? WHERE id=?', (m['new'], f['id']))
             folders.add(os.path.dirname(m['old']))
             moved += 1

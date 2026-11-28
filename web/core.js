@@ -375,6 +375,7 @@ async function boot() {
   try {
     const st = await GET('/system/status');
     $('#ver').textContent = 'v' + st.version;
+    S.platform = st.platform;
     if (st.authentication !== 'none') $('#logoutbtn').style.display = '';
     document.title = st.instanceName || 'Audarr';
   } catch (e) { /* route() will show the error */ }

@@ -20,7 +20,16 @@ def seed():
                                             'release_statuses': db.json_dumps(p['release_statuses'])})
 
 
+def _bundled_tools():
+    """The Windows build ships flac.exe and 7z.exe in a tools folder next to the app; put it on PATH."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for d in (os.path.join(here, 'tools'), os.path.join(os.path.dirname(here), 'tools')):
+        if os.path.isdir(d):
+            os.environ['PATH'] = d + os.pathsep + os.environ.get('PATH', '')
+
+
 def main(argv=None):
+    _bundled_tools()
     ap = argparse.ArgumentParser(prog='audarr')
     ap.add_argument('--config', help='config/data directory (default /config or $AUDARR_CONFIG)')
     ap.add_argument('--port', type=int)
@@ -43,7 +52,10 @@ def main(argv=None):
         sys.exit(1)
     if not args.no_jobs:
         jobs.start()
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    except (ValueError, AttributeError):
+        pass
     L.info('Config dir: %s', config.CONFIG_DIR)
     api.serve(srv)
 

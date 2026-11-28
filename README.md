@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/python-3.11%2B-3c8fdc?style=flat-square" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
-  <img src="https://img.shields.io/badge/version-0.9.0-9a7be6?style=flat-square" alt="v0.9.0">
+  <img src="https://img.shields.io/badge/version-0.9.1-9a7be6?style=flat-square" alt="v0.9.0">
 </p>
 
 <p align="center">

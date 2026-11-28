@@ -11,6 +11,7 @@ from . import quality
 from .util import fold
 
 ILLEGAL = '\\/:*?"<>|'
+RESERVED = {'CON', 'PRN', 'AUX', 'NUL'} | {'COM%d' % i for i in range(1, 10)} | {'LPT%d' % i for i in range(1, 10)}
 TOKEN = re.compile(r'\{([^{}]+)\}')
 
 
@@ -33,6 +34,9 @@ def clean_component(s, colon='smart'):
     s = s.rstrip('. ')                          # Windows/SMB hate trailing dots/spaces
     if s in ('', '.', '..'):
         s = '_'
+    stem, dot, rest = s.partition('.')
+    if stem.upper() in RESERVED:                # CON, PRN, NUL, COM1… (with any extension) are invalid on Windows / SMB
+        s = stem + '_' + dot + rest
     return s[:180]
 
 

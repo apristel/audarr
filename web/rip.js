@@ -30,9 +30,9 @@ function ripAgent(a) {
   const job = active[0];
   return '<div class="section"><h3>' + icon('system') + esc(a.name) + ' <span class="small muted" style="font-weight:400">' + esc(a.hostname || '') + (drives ? ' · ' + drives : '') + '</span><span class="spacer"></span>' +
     (a.online ? '<span class="pill ok">online</span>' : '<span class="pill">' + (a.last_seen ? 'offline · seen ' + ago(a.last_seen) : 'waiting for first connection') + '</span>') +
-    ' <button class="iconbtn" title="Download the ripper again" data-act="rip-cmd" data-id="' + a.id + '">' + icon('download', 16) + '</button><button class="iconbtn" title="Remove station" data-act="rip-del" data-id="' + a.id + '">' + icon('trash', 16) + '</button></h3>' +
-    (a.outdated ? '<div class="notice warn">' + icon('warn') + '<div>This ripper is version ' + esc(a.version) + '; version ' + esc(a.latest_version) + ' adds automatic re-reading of tracks that don\'t verify. Close it, <a href="#" data-act="rip-cmd" data-id="' + a.id + '">download the new one</a> and start it again.</div></div>' : '') +
-    (!job ? '<div class="muted">' + (a.online ? icon('disc', 16) + ' Insert a CD in ' + (drives || 'the drive') + '.' : 'Start AudarrRipper.exe on that computer (download icon above).') + '</div>' : ripJob(job)) + '</div>';
+    ' <button class="iconbtn" title="Pair a computer (download + code)" data-act="rip-cmd" data-id="' + a.id + '">' + icon('download', 16) + '</button><button class="iconbtn" title="Remove station" data-act="rip-del" data-id="' + a.id + '">' + icon('trash', 16) + '</button></h3>' +
+    (a.outdated ? '<div class="notice warn">' + icon('warn') + '<div>This ripper is version ' + esc(a.version) + '; version ' + esc(a.latest_version) + ' adds automatic re-reading of tracks that don\'t verify. Close it, <a href="#" data-act="rip-cmd" data-id="' + a.id + '">download the new one</a> and start it again (it asks for a pairing code once).</div></div>' : '') +
+    (!job ? '<div class="muted">' + (a.online ? icon('disc', 16) + ' Insert a CD in ' + (drives || 'the drive') + '.' : 'Start AudarrRipper.exe on that computer (it remembers the pairing).') + '</div>' : ripJob(job)) + '</div>';
 }
 function ripJob(j) {
   const toc = j.toc || {}, n = (toc.last || 0) - (toc.first || 0) + 1, mins = Math.round(((toc.leadout || 0) - ((toc.offsets || [0])[0] || 0)) / 75 / 60);
@@ -84,20 +84,38 @@ ACT['rip-add'] = async () => {
   const name = prompt('Name this ripping station (e.g. "Adam\'s laptop")', 'Laptop');
   if (name === null) return;
   const a = await POST('/rip/agent', { name: name || 'Ripping station' });
-  ripShowCommand(a.token);
+  ripShowPairing(a.id, a);
   refreshPage();
 };
-ACT['rip-cmd'] = async b => { const r = await GET('/rip/agent/' + b.dataset.id + '/token'); ripShowCommand(r.token); };
-function ripShowCommand(token) {
-  const url = location.origin + B + '/rip/AudarrRipper.exe?t=' + token;
-  modal('Set up the ripping station', '<ol style="line-height:1.9;padding-left:20px;margin:0">' +
-    '<li>On the computer with the CD drive, download <b>AudarrRipper.exe</b> (18 KB):<div style="margin:8px 0 4px"><a class="btn primary" href="' + esc(url) + '" download="AudarrRipper.exe">' + icon('download', 16) + ' Download AudarrRipper.exe</a></div></li>' +
-    '<li>Double-click it. Windows may say <i>“Windows protected your PC”</i> because the program is new and unsigned: click <b>More info → Run anyway</b>.</li>' +
-    '<li>A small window opens and connects to Audarr. Keep it open, insert a CD, then pick the album on this page.</li></ol>' +
-    '<ul class="muted small" style="margin-top:16px;line-height:1.7"><li>Windows 10/11; nothing is installed (it uses the .NET Framework built into Windows). Close the window to stop.</li>' +
-    '<li>This copy contains this station\'s private key — don\'t share it. Removing the station here disables it.</li>' +
-    '<li>Download it on the ripping computer itself, or copy the file there.</li></ul>', { noFocus: true });
+ACT['rip-cmd'] = async b => { ripShowPairing(+b.dataset.id, await POST('/rip/agent/' + b.dataset.id + '/code')); };
+let pairTimer = null;
+async function ripShowPairing(agentId, pc) {
+  const srv = (await GET('/rip/server')).server;
+  const dl = B + '/rip/AudarrRipper.exe';
+  const m = modal('Pair a ripping station', '<ol style="line-height:1.9;padding-left:20px;margin:0">' +
+    '<li>On the computer with the CD drive, download <b>AudarrRipper.exe</b>:<div style="margin:8px 0 4px"><a class="btn primary" href="' + esc(dl) + '" download="AudarrRipper.exe">' + icon('download', 16) + ' Download AudarrRipper.exe</a></div>' +
+    '<span class="small muted">Everyone gets the same program — it is paired by the code below, not by the download.</span></li>' +
+    '<li>Run it. Windows may say <i>“Windows protected your PC”</i> because it\'s new and unsigned: <b>More info → Run anyway</b>.</li>' +
+    '<li>It asks two things — type:<div class="kv" style="margin:10px 0;grid-template-columns:150px 1fr;align-items:center">' +
+    '<div>Audarr address</div><div><span class="mono" style="font-size:15px;user-select:all">' + esc(srv) + '</span></div>' +
+    '<div>Pairing code</div><div><span id="paircode" class="mono" style="font-size:30px;letter-spacing:.18em;font-weight:700;color:var(--accent);user-select:all">' + esc(pc.code) + '</span>' +
+    ' <span class="small muted" id="paircount"></span></div></div></li>' +
+    '<li>Keep its window open, insert a CD and pick the album on this page. Next time the ripper remembers the pairing.</li></ol>' +
+    '<div class="row" style="margin-top:12px"><button class="btn sm" data-act="rip-newcode" data-id="' + agentId + '">' + icon('refresh', 14) + ' New code</button></div>',
+    { noFocus: true, onClose: () => clearInterval(pairTimer) });
+  m._exp = pc.expires;
+  const tick = () => {
+    const left = Math.round(m._exp - Date.now() / 1000), el = $('#paircount', m);
+    if (!el) return clearInterval(pairTimer);
+    el.textContent = left > 0 ? 'valid ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : 'expired — get a new code';
+    if (left <= 0) $('#paircode', m).style.opacity = '.35';
+  };
+  clearInterval(pairTimer); pairTimer = setInterval(tick, 1000); tick();
 }
+ACT['rip-newcode'] = async b => {
+  const m = b.closest('.overlay'), pc = await POST('/rip/agent/' + b.dataset.id + '/code');
+  $('#paircode', m).textContent = pc.code; $('#paircode', m).style.opacity = ''; m._exp = pc.expires;
+};
 ACT['rip-del'] = async b => { if (await confirmBox('Remove ripping station', 'Remove this station? Its command stops working.', 'Remove', true)) { await DEL('/rip/agent/' + b.dataset.id); refreshPage(); } };
 ACT['rip-start'] = async b => {
   let rel = b.dataset.rel;

@@ -1,6 +1,7 @@
 """Shared helpers: HTTP, text normalisation, logging."""
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -30,9 +31,19 @@ def setup_logging(level='info'):
     root = logging.getLogger('audarr')
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     if not root.handlers:
-        h = logging.StreamHandler(sys.stdout)
-        h.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s'))
-        root.addHandler(h)
+        fmt = logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s')
+        if sys.stdout is not None:
+            h = logging.StreamHandler(sys.stdout)
+            h.setFormatter(fmt)
+            root.addHandler(h)
+        from . import config
+        if sys.stdout is None or config.WINDOWS:
+            # no console (pythonw / Windows service): keep a rotating log file in the config folder
+            from logging.handlers import RotatingFileHandler
+            os.makedirs(config.path('logs'), exist_ok=True)
+            fh = RotatingFileHandler(config.path('logs', 'audarr.log'), maxBytes=2_000_000, backupCount=3, encoding='utf-8')
+            fh.setFormatter(fmt)
+            root.addHandler(fh)
         d = _DbHandler()
         d.setFormatter(logging.Formatter('%(message)s'))
         root.addHandler(d)
@@ -166,3 +177,30 @@ def title_match(a, b):
     if len(small) == 1 and len(big) > 2:
         contain *= 0.8                     # one-word titles shouldn't match long ones too eagerly
     return max(full, min(contain, similarity(core_title(a), core_title(b)) + 0.5))
+
+
+def retry_io(fn, *args, attempts=6, delay=0.5):
+    """Run a filesystem operation, retrying briefly when another program holds the file (common on Windows:
+    media players, Explorer previews, antivirus). Re-raises after the last attempt."""
+    for i in range(attempts):
+        try:
+            return fn(*args)
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(delay * (i + 1))
+
+
+def same_path(a, b):
+    """Same file path on this OS (case-insensitive on Windows)."""
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def rename_case_safe(src, dst):
+    """Rename that also works when only the letter case changes ("abbey road" -> "Abbey Road") on Windows."""
+    if src != dst and same_path(src, dst):
+        tmp = dst + '.audarr-tmp'
+        retry_io(os.rename, src, tmp)
+        retry_io(os.rename, tmp, dst)
+    else:
+        retry_io(os.rename, src, dst)

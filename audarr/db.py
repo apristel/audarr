@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = [
     # ---- v1
@@ -118,6 +118,11 @@ SCHEMA = [
     # ---- v8: blocklist remembers the release size (the same upload is often listed under several names)
     """
     ALTER TABLE blocklist ADD COLUMN size INTEGER;
+    """,
+    # ---- v9: pairing codes for ripping stations (one identical ripper for everyone; no per-download files)
+    """
+    ALTER TABLE rip_agents ADD COLUMN pair_code TEXT;
+    ALTER TABLE rip_agents ADD COLUMN pair_expires REAL;
     """,
 ]
 

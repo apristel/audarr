@@ -26,7 +26,7 @@ from .util import HttpError, http, log, norm
 
 L = log('rip')
 _offsets_cache = {'t': 0, 'map': {}}
-RIPPER_VERSION = '0.9.2'          # newest AudarrRipper.exe; older stations are told to download it again
+RIPPER_VERSION = '0.9.3'          # newest AudarrRipper.exe; older stations are told to download it again
 _lock = threading.Lock()
 
 
@@ -114,10 +114,40 @@ def drive_offset(vendor, product):
 
 
 # ------------------------------------------------------------------ agents
+PAIR_MINUTES = 15
+_pair_fail = {'n': 0, 't': 0.0}
+
+
 def new_agent(name):
     tok = secrets.token_urlsafe(24)
     aid = db.insert('rip_agents', {'name': name or 'Ripping station', 'token': tok, 'created': db.now()})
-    return {'id': aid, 'token': tok}
+    return dict(pair_code(aid), id=aid)
+
+
+def pair_code(agent_id):
+    """A short-lived 6-digit code the ripper exchanges for its key (like pairing a TV app)."""
+    code = '%06d' % secrets.randbelow(1000000)
+    exp = time.time() + PAIR_MINUTES * 60
+    db.update('rip_agents', agent_id, {'pair_code': code, 'pair_expires': exp})
+    return {'code': code, 'expires': exp, 'minutes': PAIR_MINUTES}
+
+
+def pair(body):
+    """Called by the ripper (no login): code -> this station's key. Brute force is slowed and capped."""
+    now = time.time()
+    if _pair_fail['n'] >= 20 and now - _pair_fail['t'] < 600:
+        time.sleep(2)
+        raise ValueError('too many wrong codes - wait 10 minutes')
+    code = re.sub(r'\D', '', str(body.get('code') or ''))
+    a = db.q1('SELECT * FROM rip_agents WHERE pair_code=? AND pair_expires>?', (code, now)) if len(code) == 6 else None
+    if not a:
+        _pair_fail['n'] = _pair_fail['n'] + 1 if now - _pair_fail['t'] < 600 else 1
+        _pair_fail['t'] = now
+        time.sleep(1)
+        raise ValueError('wrong or expired pairing code - get a new one in Audarr > Rip CD')
+    db.update('rip_agents', a['id'], {'pair_code': None, 'pair_expires': None})
+    _pair_fail['n'] = 0
+    return {'token': a['token'], 'name': a['name']}
 
 
 def agent_by_token(tok):
@@ -210,6 +240,8 @@ def state():
     out = []
     for a in agents:
         a.pop('token', None)
+        if not a.get('pair_expires') or a['pair_expires'] < time.time():
+            a['pair_code'] = None
         a['drives'] = db.jload(a.get('drives'), [])
         a['online'] = bool(a.get('last_seen') and time.time() - a['last_seen'] < 15)
         a['outdated'] = _ver(a.get('version') or '0.9.1') < _ver(RIPPER_VERSION)

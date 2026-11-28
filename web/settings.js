@@ -48,11 +48,11 @@ page(/^\/settings\/media$/, async (m, el) => {
       { k: 'recycle_bin', label: 'Recycle bin', type: 'path', ph: 'empty = delete permanently', help: 'Replaced or deleted files go here instead of being deleted.' },
       { k: 'recycle_bin_days', label: 'Recycle bin cleanup (days)', type: 'number' }
     ]), flat({ media: c })) + '</div>' +
-    '<div class="section"><h3>' + icon('user') + ' Permissions</h3>' + formHtml(pref('media', [
+    (S.platform === 'windows' ? '' : '<div class="section"><h3>' + icon('user') + ' Permissions</h3>' + formHtml(pref('media', [
       { k: 'set_permissions', label: 'Set permissions', type: 'checkbox', help: 'chmod imported files and folders (Linux / NFS shares).' },
       { k: 'chmod_folder', label: 'chmod folder', ph: '775' }, { k: 'chmod_file', label: 'chmod file', ph: '664' },
       { k: 'chown', label: 'chown (uid:gid)', ph: 'e.g. 1026:100 — leave empty to keep the container user', help: 'Only works when Audarr runs as root; usually you set the container user instead.' }
-    ]), flat({ media: c })) + '</div>');
+    ]), flat({ media: c })) + '</div>'));
   const ex = async () => {
     const v = readForm($('.page', el)).media;
     try { const r = await POST('/config/naming/examples', v); $('#ex1').textContent = r.single; $('#ex2').textContent = r.multi; } catch (e) { $('#ex1').textContent = e.message; }

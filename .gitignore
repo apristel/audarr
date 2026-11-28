@@ -3,3 +3,6 @@ __pycache__/
 config/
 ripper/bin/
 ripper/obj/
+windows/cache/
+windows/stage/
+windows/dist/

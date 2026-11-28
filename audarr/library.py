@@ -5,7 +5,7 @@ import shutil
 import threading
 
 from . import config, db, metadata, naming, quality, tags
-from .util import core_title, log, norm, similarity, title_match, tokens, year_of
+from .util import core_title, log, norm, same_path, similarity, title_match, tokens, year_of
 
 L = log('library')
 _refresh_lock = threading.Lock()
@@ -611,12 +611,12 @@ def organize_preview(aid, include_mismatch=False):
             else:
                 name = os.path.basename(f['path'])
             new = os.path.join(target, name)
-            taken = new in used or (new != f['path'] and os.path.exists(new))
+            taken = new in used or (new != f['path'] and os.path.exists(new) and not same_path(new, f['path']))
             if taken and os.path.dirname(f['path']) == target:
                 used.add(f['path'])                       # already in place; its ideal name is a duplicate's -> leave it
                 continue
             n = 2
-            while new in used or (new != f['path'] and os.path.exists(new)):
+            while new in used or (new != f['path'] and os.path.exists(new) and not same_path(new, f['path'])):
                 new = os.path.join(target, '%s (%d)%s' % (os.path.splitext(name)[0], n, ext)); n += 1
             used.add(new)
             if new != f['path']:

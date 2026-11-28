@@ -131,7 +131,7 @@ namespace AudarrRipper
             json.MaxJsonLength = int.MaxValue;
         }
 
-        public const string Version = "0.9.2";
+        public const string Version = "0.9.3";
 
         static void Say(string s) { Console.WriteLine(DateTime.Now.ToString("HH:mm:ss") + "  " + s); }
 
@@ -261,7 +261,7 @@ namespace AudarrRipper
                 {
                     failures++;
                     HttpWebResponse resp = e.Response as HttpWebResponse;
-                    if (resp != null && (int)resp.StatusCode == 401) { Say("This ripping station was removed in Audarr. Add it again there."); return; }
+                    if (resp != null && (int)resp.StatusCode == 401) throw new UnauthorizedAccessException("This ripping station was removed in Audarr.");
                     if (failures == 1 || failures % 30 == 0) Say("Cannot reach Audarr (" + e.Message + "), retrying...");
                 }
                 Thread.Sleep(2000);
@@ -408,52 +408,141 @@ namespace AudarrRipper
 
     public static class Program
     {
-        const string Marker = "#AUDARR-CONFIG:";
+        static string ConfigPath()
+        {
+            string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Audarr");
+            Directory.CreateDirectory(d);
+            return Path.Combine(d, "ripper.json");
+        }
+
+        static Dictionary<string, object> Post(string url, Dictionary<string, object> body)
+        {
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
+            r.Method = "POST"; r.ContentType = "application/json"; r.Timeout = 30000; r.Proxy = null;
+            byte[] b = Encoding.UTF8.GetBytes(js.Serialize(body));
+            r.ContentLength = b.Length;
+            using (Stream s = r.GetRequestStream()) s.Write(b, 0, b.Length);
+            try
+            {
+                using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream()))
+                    return js.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
+            }
+            catch (WebException e)
+            {
+                HttpWebResponse resp = e.Response as HttpWebResponse;
+                if (resp == null) throw new Exception("cannot reach " + url + " (" + e.Message + ")");
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream()))
+                {
+                    string t = sr.ReadToEnd();
+                    try { object m; if (js.Deserialize<Dictionary<string, object>>(t).TryGetValue("error", out m)) throw new Exception((string)m); }
+                    catch (ArgumentException) { }
+                    throw new Exception("HTTP " + (int)resp.StatusCode);
+                }
+            }
+        }
+
+        static string Ask(string q, string def)
+        {
+            Console.ForegroundColor = ConsoleColor.Cyan;
+            Console.Write("  " + q + (string.IsNullOrEmpty(def) ? "" : " [" + def + "]") + ": ");
+            Console.ResetColor();
+            string a = (Console.ReadLine() ?? "").Trim();
+            return a.Length == 0 ? def : a;
+        }
+
+        // Pair with Audarr: address + 6-digit code from the Rip CD page -> this station's key (saved for next time)
+        static bool Pair(ref string server, ref string token, string presetServer, string presetCode)
+        {
+            Console.WriteLine();
+            Console.WriteLine("  Pair this computer with Audarr: in Audarr open Rip CD > Add ripping station.");
+            Console.WriteLine("  It shows the address and a 6-digit pairing code.");
+            Console.WriteLine();
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                string s = presetServer ?? Ask("Audarr address", server ?? "http://");
+                string code = presetCode ?? Ask("Pairing code", "");
+                presetServer = null; presetCode = null;
+                if (string.IsNullOrEmpty(s) || string.IsNullOrEmpty(code)) continue;
+                if (!s.StartsWith("http://") && !s.StartsWith("https://")) s = "http://" + s;
+                s = s.TrimEnd('/');
+                try
+                {
+                    Dictionary<string, object> body = new Dictionary<string, object>();
+                    body["code"] = code;
+                    Dictionary<string, object> r = Post(s + "/api/v1/rip/pair", body);
+                    server = s; token = (string)r["token"];
+                    Dictionary<string, object> cfg = new Dictionary<string, object>();
+                    cfg["server"] = server; cfg["token"] = token;
+                    File.WriteAllText(ConfigPath(), new JavaScriptSerializer().Serialize(cfg));
+                    Console.ForegroundColor = ConsoleColor.Green;
+                    Console.WriteLine("  Paired as \"" + r["name"] + "\".");
+                    Console.ResetColor();
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("  " + e.Message);
+                    Console.ResetColor();
+                    server = s;
+                }
+            }
+            return false;
+        }
 
         public static int Main(string[] args)
         {
             Console.Title = "Audarr ripping station";
             Console.ForegroundColor = ConsoleColor.Green;
             Console.WriteLine();
-            Console.WriteLine("  Audarr ripping station");
+            Console.WriteLine("  Audarr ripping station " + Agent.Version);
             Console.ResetColor();
             string server = null, token = null;
             try
             {
-                // Audarr appends this station's server + key to the copy you download
-                byte[] me = File.ReadAllBytes(System.Reflection.Assembly.GetExecutingAssembly().Location);
-                int start = Math.Max(0, me.Length - 8192);
-                string tail = Encoding.UTF8.GetString(me, start, me.Length - start);
-                int i = tail.LastIndexOf(Marker, StringComparison.Ordinal);
-                if (i >= 0)
+                if (File.Exists(ConfigPath()))
                 {
-                    Dictionary<string, object> cfg = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(tail.Substring(i + Marker.Length).Trim('\0', ' ', '\r', '\n'));
-                    server = (string)cfg["server"];
-                    token = (string)cfg["token"];
+                    Dictionary<string, object> cfg = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(ConfigPath()));
+                    server = (string)cfg["server"]; token = (string)cfg["token"];
                 }
             }
             catch (Exception) { }
-            if (args.Length >= 2) { server = args[0]; token = args[1]; }
-            if (string.IsNullOrEmpty(server) || string.IsNullOrEmpty(token))
+            // AudarrRipper.exe <address> <code>  pairs without questions
+            string presetServer = args.Length >= 2 ? args[0] : null, presetCode = args.Length >= 2 ? args[1] : null;
+            if (presetCode != null || string.IsNullOrEmpty(token))
             {
-                Console.WriteLine("  This copy has no Audarr key. Download it again from Audarr > Rip CD > Add ripping station.");
-                Pause();
-                return 1;
+                if (!Pair(ref server, ref token, presetServer, presetCode)) { Pause(); return 1; }
             }
-            Console.ForegroundColor = ConsoleColor.DarkGray;
-            Console.WriteLine("  Server: " + server);
-            Console.WriteLine("  Keep this window open while ripping. Close it when you are done.");
-            Console.ResetColor();
-            Console.WriteLine();
-            try
+            while (true)
             {
-                new Agent(server, token).Run();
-            }
-            catch (Exception e)
-            {
-                Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine("  Stopped: " + e.Message);
+                Console.ForegroundColor = ConsoleColor.DarkGray;
+                Console.WriteLine("  Server: " + server);
+                Console.WriteLine("  Keep this window open while ripping. Close it when you are done.");
                 Console.ResetColor();
+                Console.WriteLine();
+                try
+                {
+                    new Agent(server, token).Run();
+                    break;
+                }
+                catch (UnauthorizedAccessException e)
+                {
+                    Console.ForegroundColor = ConsoleColor.Yellow;
+                    Console.WriteLine("  " + e.Message + " Pair again:");
+                    Console.ResetColor();
+                    try { File.Delete(ConfigPath()); } catch (Exception) { }
+                    token = null;
+                    if (!Pair(ref server, ref token, null, null)) break;
+                }
+                catch (Exception e)
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("  Stopped: " + e.Message);
+                    Console.ResetColor();
+                    break;
+                }
             }
             Pause();
             return 0;
