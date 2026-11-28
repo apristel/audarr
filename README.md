@@ -1,6 +1,6 @@
 # Audarr
 
-**A music collection manager for Usenet — Lidarr, but working.** Add an artist, Audarr finds their real albums,
+**A music collection manager for Usenet — Lidarr, but working.** ([github.com/apristel/audarr](https://github.com/apristel/audarr)) Add an artist, Audarr finds their real albums,
 grabs good releases from your indexers, sends them to NZBGet/SABnzbd, and imports the finished downloads into a tidy,
 consistently named library.
 

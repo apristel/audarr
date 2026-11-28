@@ -13,7 +13,7 @@ import urllib.request
 from . import db
 from .config import VERSION
 
-USER_AGENT = 'Audarr/%s ( https://github.com/audarr/audarr )' % VERSION
+USER_AGENT = 'Audarr/%s ( https://github.com/apristel/audarr )' % VERSION
 
 
 # ------------------------------------------------------------------ logging (stdout + DB ring for the Logs page)
