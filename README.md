@@ -48,3 +48,7 @@ MissingAlbumSearch, RssSync, RescanLibrary, RenameArtist, Backup…), `rootfolde
 
 ## Tests
 `python3 -m unittest discover tests`
+
+## License
+Audarr is free software, licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+You may use, study, share and modify it; if you distribute a modified version, you must publish its source under the same license.
