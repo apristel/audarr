@@ -160,17 +160,74 @@ function addArtistModal(a, opts) {
 
 /* ================================================================ library import */
 page(/^\/import$/, async (m, el) => {
-  el.innerHTML = '<div class="toolbar">' + tbtn('imp-rescan', 'refresh', 'Rescan folders') + '</div><div class="page"><h1>Library Import</h1>' +
+  el.innerHTML = '<div class="toolbar">' + tbtn('imp-all', 'import', 'Import all') + tbtn('imp-rescan', 'refresh', 'Rescan folders') + '</div><div class="page"><h1>Library Import</h1>' +
     '<p class="muted">Folders in your root folders that don\'t belong to any artist yet. Pick the right MusicBrainz artist and Audarr adopts the existing folder (nothing is moved or renamed).</p><div id="implist"><div class="loading">Scanning</div></div></div>';
   const rows = await GET('/unmapped');
   if (!S.roots.length) { $('#implist').innerHTML = '<div class="notice warn">' + icon('warn') + '<div>Add a root folder first: <a href="#/settings/media">Settings › Media Management</a></div></div>'; return; }
   if (!rows.length) { $('#implist').innerHTML = '<div class="empty">' + icon('ok') + '<h2>Nothing to import</h2><p>Every folder in your root folders belongs to an artist.</p></div>'; return; }
-  $('#implist').innerHTML = '<div class="tablewrap"><table class="t"><thead><tr><th>Folder</th><th>MusicBrainz match</th><th></th></tr></thead><tbody>' +
+  $('#implist').innerHTML = '<div class="notice info" id="impsum" style="display:none"></div><div class="tablewrap"><table class="t"><thead><tr><th>Folder</th><th>MusicBrainz match</th><th></th></tr></thead><tbody>' +
     rows.map((r, i) => '<tr data-i="' + i + '"><td class="mono small">' + esc(r.path) + '</td><td class="match"><button class="btn sm" data-act="imp-match" data-i="' + i + '">' + icon('search', 14) + ' Find match</button></td><td class="act"></td></tr>').join('') + '</tbody></table></div>';
   window._imp = rows;
   // auto-match the first 25 (MusicBrainz search is rate-limited)
   for (let i = 0; i < Math.min(rows.length, 25); i++) { if (location.hash !== '#/import') break; await impMatch(i); }
 });
+function impNorm(s) {
+  return String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/Я/g, 'R').toLowerCase()
+    .replace(/&/g, ' and ').replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '');
+}
+// the candidate whose name IS the folder name (case/accents/"The"/punctuation ignored) — the only kind Import all trusts
+function impConfident(r) {
+  const f = impNorm(r.path.split(/[\\/]/).pop());
+  return (r.cands || []).find(c => impNorm(c.name) === f) || null;
+}
+ACT['imp-all'] = async () => {
+  const rows = window._imp || [];
+  if (!rows.length) return;
+  const last = store('addDefaults') || {};
+  const m = modal('Import all ' + rows.length + ' folders', '<p class="muted" style="margin-top:0">Each folder is matched to MusicBrainz and imported with these settings. Only <b>exact name matches</b> are imported automatically; anything else stays in the list for you to choose.</p>' + formHtml([
+    { k: 'quality_profile_id', label: 'Quality profile', type: 'select', options: S.profiles.map(p => [p.id, p.name]), def: last.quality_profile_id || S.profiles[0].id },
+    { k: 'metadata_profile_id', label: 'Metadata profile', type: 'select', options: S.mprofiles.map(p => [p.id, p.name]), def: last.metadata_profile_id || S.mprofiles[0].id },
+    { k: 'monitor', label: 'Monitor', type: 'select', def: last.monitor || 'all', options: [['all', 'All albums'], ['future', 'Future albums only'], ['missing', 'Missing albums'], ['existing', 'Existing albums'], ['none', 'None']] },
+    { k: 'monitor_new', label: 'Monitor new albums', type: 'select', def: last.monitor_new || 'all', options: [['all', 'All new albums'], ['none', 'None']] },
+    { k: 'search', label: 'Search for missing albums', type: 'checkbox', def: false, help: 'Off is safer for a big import — run "Search all missing" later.' }
+  ]), { footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>' + icon('import', 16) + ' Import all</button>', noFocus: true });
+  m.querySelector('[data-ok]').onclick = async () => {
+    const v = readForm(m); closeModal(m);
+    store('addDefaults', Object.assign(last, v));
+    const sum = $('#impsum'); sum.style.display = '';
+    let ok = 0, skipped = 0, failed = 0;
+    const done = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      if (location.hash !== '#/import') return;
+      const r = rows[i], tr = $('tr[data-i="' + i + '"]');
+      if (!tr || r.imported) continue;
+      sum.innerHTML = icon('import') + '<div>Importing… <b>' + (i + 1) + '</b> of ' + rows.length + ' — ' + ok + ' imported, ' + skipped + ' left for you' + (failed ? ', ' + failed + ' failed' : '') + '</div>';
+      if (!r.cands) await impMatch(i);
+      const c = impConfident(r);
+      const cell = $('.act', tr);
+      if (!c) {
+        skipped++;
+        cell.insertAdjacentHTML('afterbegin', '<span class="pill warn" title="Pick the right artist from the list, then Import">' + (r.cands && r.cands.length ? 'not an exact match — choose' : 'no match') + '</span> ');
+        continue;
+      }
+      if (c.in_library || done.has(c.mbid)) { skipped++; cell.innerHTML = '<span class="pill">already in library</span>'; continue; }
+      try {
+        await POST('/libraryimport', Object.assign({ mbid: c.mbid, path: r.path }, v));
+        ok++; r.imported = true; done.add(c.mbid);
+        cell.innerHTML = '<span class="pill ok">' + icon('check', 12) + ' imported</span>'; tr.style.opacity = '.55';
+      } catch (e) {
+        if (/already in the library/.test(e.message)) { skipped++; cell.innerHTML = '<span class="pill">already in library</span>'; continue; }
+        failed++; cell.innerHTML = '<span class="rej" title="' + esc(e.message) + '">' + esc(e.message.slice(0, 60)) + '</span>';
+      }
+    }
+    S.artists = null;
+    sum.className = 'notice ' + (skipped || failed ? 'warn' : 'ok');
+    sum.innerHTML = icon(skipped || failed ? 'warn' : 'ok') + '<div><b>' + ok + ' artist' + (ok === 1 ? '' : 's') + ' imported.</b> ' +
+      (skipped ? skipped + ' left for you (no exact match or already in the library) — pick the right artist in the list and press Import. ' : '') +
+      (failed ? failed + ' failed (hover for the reason). ' : '') + 'Their discographies are loading in the background.</div>';
+    toast('Imported ' + ok + ' artists' + (skipped ? ', ' + skipped + ' need a choice' : ''));
+  };
+};
 async function impMatch(i) {
   const tr = $('tr[data-i="' + i + '"]'); if (!tr) return;
   const r = window._imp[i];
