@@ -3,6 +3,8 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
+!include "nsDialogs.nsh"
+!include "WinMessages.nsh"
 
 !ifndef VERSION
   !define VERSION "0.0.0"
@@ -31,7 +33,6 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
 !define MUI_UNICON "stage\audarr.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TEXT "This installs Audarr, a music collection manager, on this computer.$\r$\n$\r$\nAudarr runs in the background and you use it in your web browser at http://localhost:${PORT}.$\r$\n$\r$\nNothing else needs to be installed: Audarr brings its own Python, FLAC encoder and 7-Zip."
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Choose how Audarr runs. Pick ONE:$\r$\n  Service: starts with Windows, even when nobody is signed in (best for music on this PC's drives).$\r$\n  Sign-in: starts when you sign in (needed if your music is on a NAS share or mapped drive)."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open Audarr in my browser"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenAudarr
@@ -40,7 +41,7 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "stage\LICENSE.txt"
-!insertmacro MUI_PAGE_COMPONENTS
+Page custom ModePage ModeLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -48,8 +49,10 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-InstType "Windows service (starts with Windows)"
-InstType "Start when I sign in (music on a NAS share)"
+Var Mode            ; "service" | "signin"
+Var RadLocal
+Var RadNas
+Var BoldFont
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -58,6 +61,15 @@ Function .onInit
   ${EndIf}
   SetRegView 64
   SetShellVarContext all          ; $APPDATA = C:\ProgramData, $SMPROGRAMS = all users' Start menu
+  StrCpy $Mode ""
+  ReadRegStr $0 HKLM "Software\Audarr" "InstallDir"
+  ${If} $0 != ""
+    ${If} ${FileExists} "$0\AudarrService.exe"
+      StrCpy $Mode "service"
+    ${ElseIf} ${FileExists} "$SMSTARTUP\Audarr.lnk"
+      StrCpy $Mode "signin"
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit
@@ -65,9 +77,63 @@ Function un.onInit
   SetShellVarContext all
 FunctionEnd
 
+; ---------------------------------------------------------------- "Where is your music?" (decides how Audarr runs)
+Function ModePage
+  !insertmacro MUI_HEADER_TEXT "Where is your music?" "This decides how Audarr runs on this computer. Pick one."
+  nsDialogs::Create 1018
+  Pop $0
+  CreateFont $BoldFont "Segoe UI" 10 700
+
+  ${NSD_CreateRadioButton} 0 4u 100% 12u "On this computer's drives  (C:, D:, USB disks)"
+  Pop $RadLocal
+  SendMessage $RadLocal ${WM_SETFONT} $BoldFont 1
+  ${NSD_OnClick} $RadLocal ModePicked
+  ${NSD_CreateLabel} 14u 18u 95% 28u "Audarr installs as a Windows service: it starts with Windows and keeps running even when nobody is signed in.$\r$\nIt CANNOT see network shares or mapped drives."
+  Pop $0
+
+  ${NSD_CreateRadioButton} 0 54u 100% 12u "On a NAS or network share  (\\server\share, mapped drives)"
+  Pop $RadNas
+  SendMessage $RadNas ${WM_SETFONT} $BoldFont 1
+  ${NSD_OnClick} $RadNas ModePicked
+  ${NSD_CreateLabel} 14u 68u 95% 28u "Audarr starts when you sign in to Windows and runs as you, so it can use every share File Explorer can.$\r$\nIt runs while you are signed in."
+  Pop $0
+
+  ${NSD_CreateLabel} 0 108u 100% 20u "Not sure? If your music folder starts with \\ (like \\pristel-nas\Music) or is a mapped drive letter, pick the second one. You can switch later in Audarr: Settings > Media Management."
+  Pop $0
+
+  ; upgrade: pre-select what is installed now; fresh install: nothing selected, Next disabled until a choice is made
+  ${If} $Mode == "service"
+    ${NSD_Check} $RadLocal
+  ${ElseIf} $Mode == "signin"
+    ${NSD_Check} $RadNas
+  ${Else}
+    GetDlgItem $0 $HWNDPARENT 1
+    EnableWindow $0 0
+  ${EndIf}
+  nsDialogs::Show
+FunctionEnd
+
+Function ModePicked
+  ${NSD_GetState} $RadLocal $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $Mode "service"
+  ${Else}
+    StrCpy $Mode "signin"
+  ${EndIf}
+  GetDlgItem $0 $HWNDPARENT 1
+  EnableWindow $0 1
+FunctionEnd
+
+Function ModeLeave
+  ${If} $Mode == ""
+    MessageBox MB_ICONEXCLAMATION "Please choose where your music is."
+    Abort
+  ${EndIf}
+FunctionEnd
+
 Function OpenAudarr
   ; give the server a moment to start
-  Sleep 2500
+  Sleep 4000
   ExecShell "open" "http://localhost:${PORT}/"
 FunctionEnd
 
@@ -79,8 +145,7 @@ Function StopRunning
   nsExec::ExecToLog 'powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''pythonw.exe''\" | Where-Object { $$_.ExecutablePath -like ''$INSTDIR\python\*'' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"'
 FunctionEnd
 
-Section "-Audarr (required)" SecCore
-  SectionIn RO
+Section "-Audarr" SecCore
   Call StopRunning
   SetOutPath "$INSTDIR"
   File /r "stage\python"
@@ -117,8 +182,10 @@ Section "-Audarr (required)" SecCore
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
 SectionEnd
 
-Section "Windows service (starts with Windows)" SecService
-  SectionIn 1
+Section "-service" SecService
+  ${If} $Mode != "service"
+    Return
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File "stage\AudarrService.exe"
   File "stage\AudarrService.xml"
@@ -133,27 +200,23 @@ Section "Windows service (starts with Windows)" SecService
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" start'
 SectionEnd
 
-Section /o "Start when I sign in (music on a NAS share)" SecStartup
-  SectionIn 2
-  ${If} ${SectionIsSelected} ${SecService}
-    DetailPrint "Service selected; skipping the sign-in start-up."
-  ${Else}
-    IfFileExists "$INSTDIR\AudarrService.exe" 0 +4
+Section "-signin" SecStartup
+  ${If} $Mode == "signin"
+    ${If} ${FileExists} "$INSTDIR\AudarrService.exe"
       nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" stop'
       nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" uninstall'
       Delete "$INSTDIR\AudarrService.exe"
+      Delete "$INSTDIR\AudarrService.xml"
+    ${EndIf}
     SetOutPath "$INSTDIR\app"
     CreateShortcut "$SMSTARTUP\Audarr.lnk" "$INSTDIR\python\pythonw.exe" "-m audarr" "$INSTDIR\audarr.ico"
     CreateShortcut "$SMPROGRAMS\Audarr\Start Audarr.lnk" "$INSTDIR\python\pythonw.exe" "-m audarr" "$INSTDIR\audarr.ico"
-    SetOutPath "$INSTDIR\app"
-    Exec '"$INSTDIR\python\pythonw.exe" -m audarr'
+    ; start it as the signed-in user, NOT elevated like this installer (elevated processes don't see mapped drives)
+    Exec '"$WINDIR\explorer.exe" "$SMPROGRAMS\Audarr\Start Audarr.lnk"'
   ${EndIf}
 SectionEnd
 
-!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecService} "Runs Audarr as a background service that starts with Windows, even when nobody is signed in. Use this when your music is on this computer's own drives."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartup} "Starts Audarr when you sign in to Windows, as you. Use this when your music is on a NAS share or a mapped drive (services can't see those)."
-!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
 
 Section "Uninstall"
   SetRegView 64
