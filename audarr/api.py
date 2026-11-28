@@ -182,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static('login.html')
             if path == '/ping':
                 return self._send(200, {'status': 'OK'})
-            if path.startswith('/api/v1/rip/agent/') or path == '/rip/agent.ps1':
+            if path == '/rip/AudarrRipper.exe' or re.match(r'^/api/v1/rip/agent/(hello|disc|next|progress|track|done)$', path):
                 return self._rip_agent(method, path, query)
             api = path.startswith('/api/')
             if not self._authed(api):
@@ -219,13 +219,15 @@ class Handler(BaseHTTPRequestHandler):
         agent = ripping.agent_by_token(tok)
         if not agent:
             return self._send(401, {'error': 'unknown ripping station — add it again in Audarr > Rip CD'})
-        if path == '/rip/agent.ps1':
-            with open(os.path.join(WEB, 'rip-agent.ps1'), 'rb') as f:
+        if path == '/rip/AudarrRipper.exe':
+            # the station's server + key ride along at the end of the program (read back on start)
+            with open(os.path.join(WEB, 'AudarrRipper.exe'), 'rb') as f:
                 body = f.read()
             host = self.headers.get('Host') or ('%s:%s' % (config.get('host')['bind'], config.get('host')['port']))
             server = 'http://%s%s' % (host, config.get('host')['url_base'])
-            body = body.replace(b'__SERVER__', server.encode()).replace(b'__TOKEN__', agent['token'].encode())
-            return self._send(200, body, 'text/plain; charset=utf-8', {'Cache-Control': 'no-store'})
+            body += ('\n#AUDARR-CONFIG:' + json.dumps({'server': server, 'token': agent['token']}) + '\n').encode()
+            return self._send(200, body, 'application/vnd.microsoft.portable-executable',
+                              {'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="AudarrRipper.exe"'})
         sub = path[len('/api/v1/rip/agent/'):]
         if sub == 'track' and method == 'POST':
             return self._send(200, ripping.upload_track(agent, query, self.rfile, int(self.headers.get('Content-Length') or 0)))

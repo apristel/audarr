@@ -9,7 +9,7 @@ page(/^\/rip$/, async (m, el, refresh) => {
   const open = modalStack.length;
   el.innerHTML = '<div class="toolbar">' + tbtn('rip-add', 'add', 'Add ripping station') + '</div><div class="page"><h1>Rip CD</h1>' +
     '<p class="muted" style="max-width:900px">Rip CDs on <b>any computer with a CD drive</b> — your laptop, a desktop — straight into this library. Audarr identifies the exact pressing by its <b>MusicBrainz Disc ID</b>, checks every track against <b>AccurateRip</b> (other people\'s rips of the same pressing), encodes FLAC, tags it and files it like any download.</p>' +
-    (!st.agents.length ? '<div class="empty">' + icon('disc') + '<h2>No ripping station yet</h2><p>Add the computer your CD drive is plugged into. On Windows it\'s one line in PowerShell — nothing to install.</p><button class="btn primary" data-act="rip-add">' + icon('add', 16) + ' Add ripping station</button></div>' :
+    (!st.agents.length ? '<div class="empty">' + icon('disc') + '<h2>No ripping station yet</h2><p>Add the computer your CD drive is plugged into: download a small program and double-click it — nothing to install.</p><button class="btn primary" data-act="rip-add">' + icon('add', 16) + ' Add ripping station</button></div>' :
       st.agents.map(ripAgent).join('')) +
     (st.recent.length ? '<h2>Recent rips</h2><div class="tablewrap"><table class="t"><thead><tr><th>Album</th><th>Disc ID</th><th>Drive</th><th>Result</th><th>When</th></tr></thead><tbody>' +
       st.recent.map(j => { const c = j.chosen ? JSON.parse(j.chosen) : {}; return '<tr><td>' + (j.album_id ? '<a href="#" data-act="al-open" data-id="' + j.album_id + '">' : '') + esc((c.artist || '') + ' — ' + (c.title || '?')) + (j.album_id ? '</a>' : '') + '</td><td class="mono small">' + esc(j.discid) + '</td><td class="small">' + esc(j.drive_model || '') + '</td><td>' + ripPill(j.state) + ' <span class="small muted">' + esc(j.message || '') + '</span></td><td class="small nowrap">' + ago(j.updated) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
@@ -25,8 +25,8 @@ function ripAgent(a) {
   const job = active[0];
   return '<div class="section"><h3>' + icon('system') + esc(a.name) + ' <span class="small muted" style="font-weight:400">' + esc(a.hostname || '') + (drives ? ' · ' + drives : '') + '</span><span class="spacer"></span>' +
     (a.online ? '<span class="pill ok">online</span>' : '<span class="pill">' + (a.last_seen ? 'offline · seen ' + ago(a.last_seen) : 'waiting for first connection') + '</span>') +
-    ' <button class="iconbtn" title="Show the command again" data-act="rip-cmd" data-id="' + a.id + '">' + icon('copy', 16) + '</button><button class="iconbtn" title="Remove station" data-act="rip-del" data-id="' + a.id + '">' + icon('trash', 16) + '</button></h3>' +
-    (!job ? '<div class="muted">' + (a.online ? icon('disc', 16) + ' Insert a CD in ' + (drives || 'the drive') + '.' : 'Start the ripping station on that computer (copy icon above).') + '</div>' : ripJob(job)) + '</div>';
+    ' <button class="iconbtn" title="Download the ripper again" data-act="rip-cmd" data-id="' + a.id + '">' + icon('download', 16) + '</button><button class="iconbtn" title="Remove station" data-act="rip-del" data-id="' + a.id + '">' + icon('trash', 16) + '</button></h3>' +
+    (!job ? '<div class="muted">' + (a.online ? icon('disc', 16) + ' Insert a CD in ' + (drives || 'the drive') + '.' : 'Start AudarrRipper.exe on that computer (download icon above).') + '</div>' : ripJob(job)) + '</div>';
 }
 function ripJob(j) {
   const toc = j.toc || {}, n = (toc.last || 0) - (toc.first || 0) + 1, mins = Math.round(((toc.leadout || 0) - ((toc.offsets || [0])[0] || 0)) / 75 / 60);
@@ -75,20 +75,15 @@ ACT['rip-add'] = async () => {
 };
 ACT['rip-cmd'] = async b => { const r = await GET('/rip/agent/' + b.dataset.id + '/token'); ripShowCommand(r.token); };
 function ripShowCommand(token) {
-  const url = location.origin + B + '/rip/agent.ps1?t=' + token;
-  const cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm \'' + url + '\' | iex"';
-  const m = modal('Start the ripping station', '<p>On the computer with the CD drive, open <b>PowerShell</b> (Start → type “powershell” → Enter), paste this line and press Enter:</p>' +
-    '<div class="example" style="color:var(--text);user-select:all" id="ripcmd">' + esc(cmd) + '</div>' +
-    '<div class="row" style="margin-top:10px"><button class="btn primary" data-act="rip-copy">' + icon('copy', 16) + ' Copy command</button></div>' +
-    '<ul class="muted small" style="margin-top:16px;line-height:1.7"><li>Nothing is installed — PowerShell compiles a small CD reader in memory and connects to Audarr.</li><li>Keep that window open while ripping; insert a CD and pick the album here.</li><li>Windows 10/11. The command contains this station\'s private key — don\'t share it.</li></ul>', { noFocus: true });
-  m._cmd = cmd;
+  const url = location.origin + B + '/rip/AudarrRipper.exe?t=' + token;
+  modal('Set up the ripping station', '<ol style="line-height:1.9;padding-left:20px;margin:0">' +
+    '<li>On the computer with the CD drive, download <b>AudarrRipper.exe</b> (18 KB):<div style="margin:8px 0 4px"><a class="btn primary" href="' + esc(url) + '" download="AudarrRipper.exe">' + icon('download', 16) + ' Download AudarrRipper.exe</a></div></li>' +
+    '<li>Double-click it. Windows may say <i>“Windows protected your PC”</i> because the program is new and unsigned: click <b>More info → Run anyway</b>.</li>' +
+    '<li>A small window opens and connects to Audarr. Keep it open, insert a CD, then pick the album on this page.</li></ol>' +
+    '<ul class="muted small" style="margin-top:16px;line-height:1.7"><li>Windows 10/11; nothing is installed (it uses the .NET Framework built into Windows). Close the window to stop.</li>' +
+    '<li>This copy contains this station\'s private key — don\'t share it. Removing the station here disables it.</li>' +
+    '<li>Download it on the ripping computer itself, or copy the file there.</li></ul>', { noFocus: true });
 }
-ACT['rip-copy'] = b => {
-  const cmd = b.closest('.overlay')._cmd;
-  (navigator.clipboard ? navigator.clipboard.writeText(cmd) : Promise.reject()).then(() => toast('Copied — paste it into PowerShell'), () => {
-    const r = document.createRange(); r.selectNodeContents($('#ripcmd')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Selected — press Ctrl+C', 'info');
-  });
-};
 ACT['rip-del'] = async b => { if (await confirmBox('Remove ripping station', 'Remove this station? Its command stops working.', 'Remove', true)) { await DEL('/rip/agent/' + b.dataset.id); refreshPage(); } };
 ACT['rip-start'] = async b => {
   let rel = b.dataset.rel;

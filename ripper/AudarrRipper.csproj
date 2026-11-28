@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>AudarrRipper</AssemblyName>
+    <RootNamespace>AudarrRipper</RootNamespace>
+    <Product>Audarr Ripper</Product>
+    <Company>Audarr</Company>
+    <Description>Audarr ripping station: reads audio CDs and sends them to your Audarr server</Description>
+    <Version>0.9.1</Version>
+    <ApplicationIcon></ApplicationIcon>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+</Project>

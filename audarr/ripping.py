@@ -1,4 +1,4 @@
-"""Remote CD ripping. A small helper on any PC with a CD drive (Windows: one PowerShell line, nothing to install)
+"""Remote CD ripping. A small program on any PC with a CD drive (Windows: AudarrRipper.exe, nothing to install)
 reads the disc's table of contents and the audio; Audarr identifies the exact release by its MusicBrainz Disc ID,
 verifies every track against AccurateRip, encodes FLAC, tags it and imports it like any download.
 

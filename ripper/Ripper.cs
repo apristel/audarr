@@ -1,10 +1,3 @@
-# Audarr ripping station for Windows. Nothing to install: PowerShell compiles a small CD reader in memory.
-# Keep this window open while ripping; close it (or press Ctrl+C) when you are done.
-$ErrorActionPreference = 'Stop'
-$Server = '__SERVER__'
-$Token = '__TOKEN__'
-
-$code = @'
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,7 +8,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32.SafeHandles;
 
-namespace AudarrRip3
+namespace AudarrRipper
 {
     public static class Native
     {
@@ -393,16 +386,65 @@ namespace AudarrRip3
             v2 = hi + lo;
         }
     }
-}
-'@
 
-if (-not ('AudarrRip3.Agent' -as [type])) {
-    Add-Type -TypeDefinition $code -ReferencedAssemblies System.Web.Extensions
+    public static class Program
+    {
+        const string Marker = "#AUDARR-CONFIG:";
+
+        public static int Main(string[] args)
+        {
+            Console.Title = "Audarr ripping station";
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine();
+            Console.WriteLine("  Audarr ripping station");
+            Console.ResetColor();
+            string server = null, token = null;
+            try
+            {
+                // Audarr appends this station's server + key to the copy you download
+                byte[] me = File.ReadAllBytes(System.Reflection.Assembly.GetExecutingAssembly().Location);
+                int start = Math.Max(0, me.Length - 8192);
+                string tail = Encoding.UTF8.GetString(me, start, me.Length - start);
+                int i = tail.LastIndexOf(Marker, StringComparison.Ordinal);
+                if (i >= 0)
+                {
+                    Dictionary<string, object> cfg = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(tail.Substring(i + Marker.Length).Trim('\0', ' ', '\r', '\n'));
+                    server = (string)cfg["server"];
+                    token = (string)cfg["token"];
+                }
+            }
+            catch (Exception) { }
+            if (args.Length >= 2) { server = args[0]; token = args[1]; }
+            if (string.IsNullOrEmpty(server) || string.IsNullOrEmpty(token))
+            {
+                Console.WriteLine("  This copy has no Audarr key. Download it again from Audarr > Rip CD > Add ripping station.");
+                Pause();
+                return 1;
+            }
+            Console.ForegroundColor = ConsoleColor.DarkGray;
+            Console.WriteLine("  Server: " + server);
+            Console.WriteLine("  Keep this window open while ripping. Close it when you are done.");
+            Console.ResetColor();
+            Console.WriteLine();
+            try
+            {
+                new Agent(server, token).Run();
+            }
+            catch (Exception e)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("  Stopped: " + e.Message);
+                Console.ResetColor();
+            }
+            Pause();
+            return 0;
+        }
+
+        static void Pause()
+        {
+            Console.WriteLine();
+            Console.WriteLine("  Press any key to close.");
+            try { Console.ReadKey(true); } catch (Exception) { }
+        }
+    }
 }
-$Host.UI.RawUI.WindowTitle = 'Audarr ripping station'
-Write-Host ''
-Write-Host '  Audarr ripping station' -ForegroundColor Green
-Write-Host "  Server: $Server" -ForegroundColor DarkGray
-Write-Host '  Keep this window open while ripping. Ctrl+C to stop.' -ForegroundColor DarkGray
-Write-Host ''
-(New-Object AudarrRip3.Agent($Server, $Token)).Run()
