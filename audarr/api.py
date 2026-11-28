@@ -20,6 +20,9 @@ L = log('api')
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web')
 STARTED = time.time()
 ROUTES = []
+STATIC_TYPES = {'.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+                '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.json': 'application/json',
+                '.webmanifest': 'application/manifest+json', '.exe': 'application/vnd.microsoft.portable-executable'}
 
 
 class ApiError(Exception):
@@ -280,7 +283,9 @@ class Handler(BaseHTTPRequestHandler):
         full = os.path.realpath(os.path.join(WEB, rel))
         if not full.startswith(os.path.realpath(WEB)) or not os.path.isfile(full):
             full = os.path.join(WEB, 'index.html')            # SPA fallback (deep links)
-        ctype = 'application/manifest+json' if full.endswith('.webmanifest') else (mimetypes.guess_type(full)[0] or 'application/octet-stream')
+        # fixed table first: on Windows mimetypes reads the registry, where .js is often "text/plain", and with
+        # X-Content-Type-Options: nosniff the browser would then refuse to run the app's scripts
+        ctype = STATIC_TYPES.get(os.path.splitext(full)[1].lower()) or mimetypes.guess_type(full)[0] or 'application/octet-stream'
         with open(full, 'rb') as f:
             data = f.read()
         if full.endswith('index.html') or full.endswith('login.html'):

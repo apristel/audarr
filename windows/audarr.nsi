@@ -57,6 +57,12 @@ Function .onInit
     Abort
   ${EndIf}
   SetRegView 64
+  SetShellVarContext all          ; $APPDATA = C:\ProgramData, $SMPROGRAMS = all users' Start menu
+FunctionEnd
+
+Function un.onInit
+  SetRegView 64
+  SetShellVarContext all
 FunctionEnd
 
 Function OpenAudarr
@@ -83,8 +89,8 @@ Section "-Audarr (required)" SecCore
   File "stage\audarr.ico"
   File "stage\LICENSE.txt"
   ; settings live outside Program Files so upgrades and uninstalls keep them
-  CreateDirectory "$COMMONAPPDATA\Audarr"
-  nsExec::ExecToLog 'icacls "$COMMONAPPDATA\Audarr" /grant *S-1-5-32-545:(OI)(CI)M /T /Q'
+  CreateDirectory "$APPDATA\Audarr"
+  nsExec::ExecToLog 'icacls "$APPDATA\Audarr" /grant *S-1-5-32-545:(OI)(CI)M /T /Q'
   ; long paths (Artist\Album (Year)\Artist - Album - 01 - Long Title.flac)
   WriteRegDWORD HKLM "SYSTEM\CurrentControlSet\Control\FileSystem" "LongPathsEnabled" 1
   ; firewall: phones and other PCs on the network can reach Audarr
@@ -96,7 +102,7 @@ Section "-Audarr (required)" SecCore
   WriteINIStr "$INSTDIR\Open Audarr.url" "InternetShortcut" "IconFile" "$INSTDIR\audarr.ico"
   WriteINIStr "$INSTDIR\Open Audarr.url" "InternetShortcut" "IconIndex" "0"
   CreateShortcut "$SMPROGRAMS\Audarr\Open Audarr.lnk" "$INSTDIR\Open Audarr.url" "" "$INSTDIR\audarr.ico"
-  CreateShortcut "$SMPROGRAMS\Audarr\Audarr settings and logs.lnk" "$COMMONAPPDATA\Audarr"
+  CreateShortcut "$SMPROGRAMS\Audarr\Audarr settings and logs.lnk" "$APPDATA\Audarr"
   CreateShortcut "$SMPROGRAMS\Audarr\Uninstall Audarr.lnk" "$INSTDIR\Uninstall.exe"
   ; uninstaller + Apps & features entry
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -169,7 +175,7 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "${UNINST_KEY}"
   DeleteRegKey HKLM "Software\Audarr"
-  MessageBox MB_YESNO "Also delete Audarr's settings and database?$\r$\n($COMMONAPPDATA\Audarr - your music is never touched)" /SD IDNO IDNO keep
-    RMDir /r "$COMMONAPPDATA\Audarr"
+  MessageBox MB_YESNO "Also delete Audarr's settings and database?$\r$\n($APPDATA\Audarr - your music is never touched)" /SD IDNO IDNO keep
+    RMDir /r "$APPDATA\Audarr"
   keep:
 SectionEnd

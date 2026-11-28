@@ -30,6 +30,6 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" audarr-winbuilder bash -e
   pth=\$(ls stage/python/python*._pth) && printf '..\\\\app\n' >> \"\$pth\"
   unzip -q -o cache/flac.zip -d /tmp/flac && cp /tmp/flac/*/Win64/flac.exe stage/tools/
   7z x -y -o/tmp/7z cache/7zip.exe 7z.exe 7z.dll >/dev/null && cp /tmp/7z/7z.exe /tmp/7z/7z.dll stage/tools/
-  makensis -V2 -DVERSION=$VERSION audarr.nsi
+  makensis -V2 -WX -DVERSION=$VERSION audarr.nsi
 "
 ls -l "dist/AudarrSetup-$VERSION.exe"
