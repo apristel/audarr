@@ -304,3 +304,15 @@ class WindowsSafety(unittest.TestCase):
     def test_disk_usage_portable(self):
         from audarr import importer
         self.assertTrue(importer.free_space_ok(tempfile.gettempdir(), 1))
+
+
+class Mojibake(unittest.TestCase):
+    def test_latin1_filename(self):
+        import os as _os
+        from audarr.util import fix_mojibake, title_match
+        name = _os.fsdecode(b'Justin Timberlake - Justified - 01 - Se\xf1orita (Produced By The Neptunes).flac')
+        info = tags.from_filename(name)
+        self.assertEqual(info['track'], 1)
+        self.assertIn('Señorita', info['title'])
+        self.assertGreaterEqual(title_match(info['title'], 'Señorita'), 0.5)
+        self.assertEqual(fix_mojibake('plain'), 'plain')

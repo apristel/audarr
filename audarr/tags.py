@@ -242,7 +242,8 @@ _FN = [
 
 
 def from_filename(name):
-    stem = os.path.splitext(name)[0].replace('_', ' ')
+    from .util import fix_mojibake
+    stem = fix_mojibake(os.path.splitext(name)[0]).replace('_', ' ')
     out = {}
     for rx in _FN:
         m = rx.match(stem)

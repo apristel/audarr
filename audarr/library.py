@@ -5,7 +5,7 @@ import shutil
 import threading
 
 from . import config, db, metadata, naming, quality, tags
-from .util import core_title, log, norm, same_path, similarity, title_match, tokens, year_of
+from .util import core_title, fix_mojibake, log, norm, same_path, similarity, title_match, tokens, year_of
 
 L = log('library')
 _refresh_lock = threading.Lock()
@@ -452,7 +452,7 @@ def scan_artist(aid, adopt=True):
                 continue
             q, info = file_quality(p)
             row = {'album_id': al['id'], 'artist_id': aid, 'path': p, 'size': size, 'quality': q,
-                   'bits': info.get('bits'), 'bitrate': info.get('bitrate'), 'tag_title': info.get('title'),
+                   'bits': info.get('bits'), 'bitrate': info.get('bitrate'), 'tag_title': fix_mojibake(info.get('title')),
                    'tag_track': info.get('track'), 'tag_disc': info.get('disc'), 'added': db.now()}
             if k:
                 db.update('track_files', k['id'], row)
@@ -507,6 +507,16 @@ def link_tracks(alid):
                 best, bs = t, sc
         if best and bs >= 0.6:
             assign[best['id']] = f['id']; free.pop(f['id'])
+    # 3) safety net: the album clearly matches, a file has a track number whose slot is still empty -> it's that
+    #    track even if its title doesn't compare (garbled characters, translated or misspelt titles)
+    if len(assign) >= 0.6 * len(tracks):
+        for f in list(free.values()):
+            disc = f.get('tag_disc') or _disc_from_path(f['path']) or 1
+            if len(media) == 1:
+                disc = min(media)
+            t = by_pos.get((disc, f.get('tag_track')))
+            if t and t['id'] not in assign:
+                assign[t['id']] = f['id']; free.pop(f['id'])
     with db.tx() as c:
         c.execute('UPDATE tracks SET track_file_id=NULL WHERE album_id=?', (alid,))
         c.executemany('UPDATE tracks SET track_file_id=? WHERE id=?', [(fid, tid) for tid, fid in assign.items()])

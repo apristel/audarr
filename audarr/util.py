@@ -204,3 +204,18 @@ def rename_case_safe(src, dst):
         retry_io(os.rename, tmp, dst)
     else:
         retry_io(os.rename, src, dst)
+
+
+def fix_mojibake(s):
+    """File names written by Windows tools in an 8-bit code page arrive on Linux as undecodable bytes
+    ("Se\\udcf1orita"); read those bytes as Windows-1252 ("Señorita")."""
+    if not s or not any('\udc80' <= c <= '\udcff' for c in s):
+        return s
+    try:
+        b = s.encode('utf-8', 'surrogateescape')
+        try:
+            return b.decode('utf-8')
+        except UnicodeDecodeError:
+            return b.decode('cp1252', errors='replace')
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return s

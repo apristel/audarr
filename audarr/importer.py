@@ -117,6 +117,14 @@ def match_files(album_id, files):
         if t:
             used.add(t['id'])
         out.append((f, info, t))
+    # safety net (see library.link_tracks): numbered files fill their empty slot when the album clearly matches
+    if tracks and sum(1 for m in out if m[2]) >= 0.6 * len(tracks):
+        for i, (f, info, t) in enumerate(out):
+            if t is None:
+                disc = min(media) if len(media) == 1 else (info.get('disc') or 1)
+                cand = by_pos.get((disc, info.get('track')))
+                if cand and cand['id'] not in used:
+                    used.add(cand['id']); out[i] = (f, info, cand)
     return out, tracks
 
 
