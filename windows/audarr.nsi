@@ -142,7 +142,9 @@ Function StopRunning
   IfFileExists "$INSTDIR\AudarrService.exe" 0 +3
     nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" stop'
     Sleep 1500
-  nsExec::ExecToLog 'powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''pythonw.exe''\" | Where-Object { $$_.ExecutablePath -like ''$INSTDIR\python\*'' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"'
+  ; backtick-delimited so PowerShell keeps its own quotes; stops any Audarr python started from this install
+  nsExec::ExecToLog `powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like '$INSTDIR\python\*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"`
+  Sleep 1500
 FunctionEnd
 
 Section "-Audarr" SecCore
@@ -224,7 +226,9 @@ Section "Uninstall"
     nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" stop'
     nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" uninstall'
     Sleep 1500
-  nsExec::ExecToLog 'powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''pythonw.exe''\" | Where-Object { $$_.ExecutablePath -like ''$INSTDIR\python\*'' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"'
+  ; backtick-delimited so PowerShell keeps its own quotes; stops any Audarr python started from this install
+  nsExec::ExecToLog `powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like '$INSTDIR\python\*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"`
+  Sleep 1500
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Audarr"'
   nsExec::ExecToLog 'schtasks /delete /tn AudarrSwitch /f'
   SetShellVarContext current
