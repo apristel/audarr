@@ -176,6 +176,8 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
     bl = {b.lower() for b in blocklist}
     if title.lower() in bl or (release.get('guid') or '').lower() in bl:
         d.reject('Blocklisted (failed or rejected before)')
+    elif release.get('size') and ('size:%d' % release['size']) in bl:
+        d.reject('Same upload as a release that already failed (identical size, different name)')
 
     # --- score: quality first, then sanity
     d.score = quality.rank(d.quality) * 10.0 - (20 if release.get('quality_inferred') else 0)

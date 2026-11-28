@@ -255,3 +255,12 @@ class RipVerdicts(unittest.TestCase):
 
     def test_identical_reads_with_errors_are_not_trusted(self):
         self.assertEqual(self.v([[1, 2, 4], [1, 2, 4]], ar={}), 'reread')
+
+
+class Blocklist(unittest.TestCase):
+    def test_same_upload_other_name(self):
+        rel = {'title': 'Eric Clapton - August', 'size': 69401000}
+        d = decision.evaluate(rel, {'name': 'Eric Clapton'}, {'title': 'August', 'album_type': 'Album'}, PROFILE_ANY, (), None,
+                              ['Eric.Clapton-August', 'size:69401000'], S, 10)
+        self.assertFalse(d.approved)
+        self.assertTrue(any('Same upload' in r for r in d.rejections))

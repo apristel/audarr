@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = [
     # ---- v1
@@ -114,6 +114,10 @@ SCHEMA = [
     # ---- v7: "keep as is" for albums whose files don't match (Wrong Files > Reconcile)
     """
     ALTER TABLE albums ADD COLUMN accept_files INTEGER DEFAULT 0;
+    """,
+    # ---- v8: blocklist remembers the release size (the same upload is often listed under several names)
+    """
+    ALTER TABLE blocklist ADD COLUMN size INTEGER;
     """,
 ]
 

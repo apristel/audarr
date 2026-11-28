@@ -58,6 +58,12 @@ class NZBGet:
             total = (g.get('FileSizeMB') or 0) * 1e6
             left = (g.get('RemainingSizeMB') or 0) * 1e6
             state = 'paused' if 'PAUSED' in st else ('queued' if st == 'QUEUED' else 'downloading')
+            health, critical = g.get('Health') or 1000, g.get('CriticalHealth') or 0
+            if critical and health < critical:
+                # NZBGet's health check parks posts that are missing too much data; they will never finish
+                out[i] = {'state': 'failed', 'size': total, 'left': left, 'progress': 0,
+                          'message': 'incomplete on usenet (health %.1f%%, needs %.1f%%)' % (health / 10.0, critical / 10.0)}
+                continue
             if st in ('PP_QUEUED', 'LOADING_PARS', 'VERIFYING_SOURCES', 'REPAIRING', 'VERIFYING_REPAIRED', 'RENAMING',
                       'UNPACKING', 'MOVING', 'EXECUTING_SCRIPT', 'PP_FINISHED'):
                 state = 'processing'

@@ -10,8 +10,9 @@ _grab_lock = threading.Lock()
 
 
 def _blocklist_for(album_id):
-    return [r['source_title'] for r in db.q('SELECT source_title FROM blocklist WHERE album_id=?', (album_id,))] + \
-           [r['guid'] for r in db.q('SELECT guid FROM blocklist WHERE album_id=? AND guid IS NOT NULL', (album_id,))]
+    rows = db.q('SELECT source_title, guid, size FROM blocklist WHERE album_id=?', (album_id,))
+    return [r['source_title'] for r in rows] + [r['guid'] for r in rows if r['guid']] + \
+           ['size:%d' % r['size'] for r in rows if r['size']]
 
 
 def _context(album_id):
@@ -233,15 +234,24 @@ def _fail(d, reason, blocklist=True, client=None):
     L.warning('Download failed: %s (%s)', d['title'], reason)
     notify.send('failure', album_id=d['album_id'], title=d['title'], reason=reason)
     if blocklist and config.get('download')['redownload_failed']:
-        from . import jobs
-        jobs.enqueue('AlbumSearch', {'album_id': d['album_id']}, trigger='redownload')
+        recent = db.q1("SELECT COUNT(*) n FROM history WHERE album_id=? AND event='downloadFailed' AND date>?",
+                       (d['album_id'], time.time() - 7 * 86400))['n']
+        if recent >= 5:
+            L.warning('Not re-grabbing album %s: %d failed downloads this week (left in Wanted)', d['album_id'], recent)
+            db.insert('history', {'date': db.now(), 'event': 'searchFailed', 'artist_id': d['artist_id'], 'album_id': d['album_id'],
+                                  'source_title': '', 'quality': None,
+                                  'data': db.json_dumps({'reason': '%d failed downloads this week — automatic re-grab paused; '
+                                                                   'use interactive search' % recent})})
+        else:
+            from . import jobs
+            jobs.enqueue('AlbumSearch', {'album_id': d['album_id']}, trigger='redownload')
 
 
 def add_blocklist(d, reason):
     if not db.q1('SELECT id FROM blocklist WHERE album_id=? AND source_title=?', (d['album_id'], d['title'])):
         db.insert('blocklist', {'date': db.now(), 'artist_id': d['artist_id'], 'album_id': d['album_id'],
                                 'source_title': d['title'], 'guid': d.get('guid'), 'indexer': d.get('indexer'),
-                                'reason': reason})
+                                'reason': reason, 'size': d.get('size')})
 
 
 def queue():
