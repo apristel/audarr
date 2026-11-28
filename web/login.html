@@ -113,6 +113,7 @@
   var B = '__URL_BASE__', f = document.getElementById('f'), err = document.getElementById('err'),
       go = document.getElementById('go'), p = document.getElementById('p'), eye = document.getElementById('eye');
   if (location.search.indexOf('failed') >= 0) err.textContent = 'Incorrect username or password.';
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register(B + '/sw.js', { scope: B + '/' }).catch(function () {});
   eye.onclick = function () { p.type = p.type === 'password' ? 'text' : 'password'; eye.title = p.type === 'password' ? 'Show password' : 'Hide password'; p.focus(); };
   f.onsubmit = function (e) {
     if (!window.fetch) return true;                       // very old browsers: plain form post

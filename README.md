@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/library.jpg" alt="Audarr library" width="100%">
+  <img src="docs/demo.gif" alt="Audarr: library, artist, album files and a verified CD rip" width="100%">
 </p>
 
 ---
@@ -37,6 +37,8 @@ built around getting those two things right.
 | No CDs | **Rip CDs on any computer** straight into the library — identified by Disc ID, verified against AccurateRip, encoded to FLAC. |
 
 ## A tour
+
+<p align="center"><img src="docs/screenshots/library.jpg" alt="Library" width="100%"></p>
 
 <table>
 <tr>
@@ -81,27 +83,38 @@ notifications · forms/basic login + API key · dark & light themes · REST API 
 ## Quick start
 
 ```bash
-git clone https://github.com/apristel/audarr.git && cd audarr
-docker build -t audarr:0.9.0 .
+docker run -d --name audarr -p 8690:8690 \
+  -e PUID=1000 -e PGID=1000 -e TZ=America/Chicago \
+  -v /path/to/audarr-config:/config \
+  -v /path/to/downloads:/data/downloads \
+  -v /path/to/music:/data/media/Audio \
+  --restart unless-stopped ghcr.io/apristel/audarr:latest
 ```
 
+Or with Compose:
+
 ```yaml
-# docker-compose.yml — mount the SAME download path your client uses, then no path mapping is needed
 services:
   audarr:
-    image: audarr:0.9.0
+    image: ghcr.io/apristel/audarr:latest
     container_name: audarr
-    user: "1000:1000"                  # the owner of your music library
     environment:
+      - PUID=1000                      # the owner of your music library
+      - PGID=1000
       - TZ=America/Chicago
     volumes:
       - ./config:/config
-      - /path/to/downloads:/data/downloads
+      - /path/to/downloads:/data/downloads   # the SAME path your download client uses
       - /path/to/music:/data/media/Audio
     ports:
       - "8690:8690"
     restart: unless-stopped
 ```
+
+**Unraid:** Docker → *Add Container* → *Template repositories*, add
+`https://github.com/apristel/audarr`, then pick **Audarr** — or paste the template URL
+`https://raw.githubusercontent.com/apristel/audarr/main/unraid/audarr.xml`. Map *Downloads* to the same share your
+download client uses.
 
 Open `http://your-server:8690` and:
 
@@ -111,7 +124,7 @@ Open `http://your-server:8690` and:
 4. **Library Import** to adopt the artists you already have, or **Add New**.
 5. **Settings › General** — set a username and password.
 
-Without Docker: `python3 -m audarr --config ./config` (Python 3.11+, no packages needed; `flac` and `7z` on the PATH
+Build it yourself: `docker build -t audarr .` — or without Docker: `python3 -m audarr --config ./config` (Python 3.11+, no packages needed; `flac` and `7z` on the PATH
 enable CD ripping and packed releases).
 
 **Tip:** point **Settings › Metadata** at your own [MusicBrainz mirror](https://github.com/metabrainz/musicbrainz-docker)
@@ -162,7 +175,7 @@ The ripper (`ripper/`) is a .NET Framework 4.8 console app; `dotnet build -c Rel
 - Code-signed ripper, macOS/Linux ripping stations
 - Import lists (Last.fm, Spotify), Lidarr database import
 - Per-track manual matching in Manual Import
-- Prebuilt Docker images
+- Multi-architecture (ARM) images
 
 ## License
 
