@@ -15,7 +15,7 @@ TOKEN = re.compile(r'\{([^{}]+)\}')
 
 
 def clean_component(s, colon='smart'):
-    s = str(s or '')
+    s = str(s or '').replace('\u2010', '-').replace('\u2011', '-').replace('\u2012', '-')   # Unicode hyphens -> '-'
     if colon == 'delete':
         s = s.replace(':', '')
     elif colon == 'dash':
