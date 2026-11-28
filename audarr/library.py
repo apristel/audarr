@@ -286,6 +286,7 @@ def match_album_folder(folder_name, albums, artist_name):
     if norm(n).startswith(norm(artist_name)) and ' - ' in n:
         n = n.split(' - ', 1)[1]
     n = re.sub(r'^\d{4}\s*-\s*', '', n)                      # "1995 - Album"
+    n = re.sub(r'(?i)\s*[\[(-]?\s*\b(ep|single|cds|maxi[- ]single)\b\s*[\])]?\s*$', '', n).strip() or n   # "Honey EP"
     y = re.search(r'\((\d{4})\)', folder_name)
     stripped = core_title(n).strip()
     if stripped and stripped != n:
@@ -313,7 +314,85 @@ def match_album_folder(folder_name, albums, artist_name):
     return best if bs >= 0.8 else None
 
 
-def scan_artist(aid):
+ALL_TYPES = {'primary_types': ['Album', 'EP', 'Single', 'Broadcast', 'Other'],
+             'secondary_types': ['Studio', 'Compilation', 'Soundtrack', 'Spokenword', 'Interview', 'Audiobook', 'Audio drama',
+                                 'Live', 'Remix', 'DJ-mix', 'Mixtape/Street', 'Demo', 'Field recording'],
+             'any_status': True}
+
+
+def _folder_options(name, cands, artist_name, limit=6):
+    """Every release group the folder name fits (best first) — several when titles repeat (single vs compilation)."""
+    out, pool = [], list(cands)
+    while pool and len(out) < limit:
+        m = match_album_folder(name, pool, artist_name)
+        if not m:
+            break
+        out.append(m)
+        pool = [c for c in pool if c['mbid'] != m['mbid']]
+    return out
+
+
+def _best_by_tracklist(options, files):
+    """Pick the release group whose tracklist matches the folder's files best."""
+    titles = [(tags.read(f).get('title') or os.path.basename(f)) for f in files[:60]]
+    best, bs = options[0], -1.0
+    for o in options:
+        try:
+            rel = metadata.pick_release(metadata.releases(o['mbid']))
+            tl = metadata.tracklist(rel['mbid']) if rel else []
+        except Exception:
+            continue
+        if not tl:
+            continue
+        hits = sum(1 for t in titles if any(title_match(t, x['title']) >= 0.6 for x in tl))
+        score = hits / float(max(len(titles), len(tl)))          # penalise both missing and surplus tracks
+        if score > bs:
+            best, bs = o, score
+    return best
+
+
+def adopt_owned(a, dirs):
+    """Folders that match no album in the metadata profile are often albums outside it (EPs, singles, live,
+    compilations). If the artist's FULL discography has the album, add it as an owned (unmonitored) album."""
+    try:
+        full = metadata.discography(a['mbid'], ALL_TYPES)
+    except Exception as e:
+        L.warning('full discography for %s failed: %s', a['name'], e)
+        return 0
+    have = {r['mbid'] for r in db.q('SELECT mbid FROM albums WHERE artist_id=?', (a['id'],))}
+    cands = [d for d in full if d['mbid'] not in have]
+    added = 0
+    for d in sorted(dirs):
+        name = os.path.basename(d)
+        files = _audio_files(d)
+        # same title as a single AND a compilation ("Without You")? a folder with a few files is the single/EP
+        small = len(files) <= 6 or re.search(r'(?i)\b(ep|single)\b', name)
+        pref = [c for c in cands if (c['album_type'] in ('Single', 'EP')) == bool(small)]
+        options = _folder_options(name, pref, a['name']) or _folder_options(name, cands, a['name'])
+        if not options:
+            info = tags.read(files[0]) if files else {}
+            if info.get('album'):
+                options = _folder_options(info['album'], pref, a['name']) or _folder_options(info['album'], cands, a['name'])
+        if not options:
+            continue
+        m = options[0] if len(options) == 1 else _best_by_tracklist(options, files)
+        cands = [c for c in cands if c['mbid'] != m['mbid']]
+        alid = db.insert('albums', {'artist_id': a['id'], 'mbid': m['mbid'], 'title': m['title'],
+                                    'disambiguation': m['disambiguation'], 'album_type': m['album_type'],
+                                    'secondary_types': db.json_dumps(m['secondary_types']),
+                                    'release_date': m['release_date'], 'artist_credit': m.get('artist_credit') or '',
+                                    'monitored': 0, 'added': db.now(), 'cover_url': metadata.cover_url(m['mbid'])})
+        try:
+            load_tracks(db.q1('SELECT * FROM albums WHERE id=?', (alid,)))
+        except Exception as e:
+            L.warning('tracklist for %s failed: %s', m['title'], e)
+        added += 1
+        L.info('Adopted owned %s "%s" (%s) for %s from folder %s', m['album_type'], m['title'],
+               ', '.join(m['secondary_types']) or 'studio', a['name'], name)
+    return added
+
+
+def scan_artist(aid, adopt=True):
     """Register every audio file under the artist folder, attach it to an album, and link tracks."""
     a = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
     if not a or not os.path.isdir(a['path']):
@@ -368,6 +447,8 @@ def scan_artist(aid):
         for d in unmatched_dirs:
             c.execute('INSERT OR REPLACE INTO unmapped_folders(path,root_folder_id,kind,artist_id,files,found) '
                       'VALUES(?,?,?,?,?,?)', (d, a['root_folder_id'], 'album', aid, len(_audio_files(d)), db.now()))
+    if adopt and unmatched_dirs and adopt_owned(a, unmatched_dirs):
+        return scan_artist(aid, adopt=False)
     return {'files': len(seen), 'unmatched_folders': len(unmatched_dirs)}
 
 
@@ -474,3 +555,53 @@ def wanted_mismatch(limit=200, offset=0):
     rows = db.q(ALBUM_SQL + ' WHERE EXISTS (SELECT 1 FROM track_files f WHERE f.album_id=al.id) ORDER BY ar.sort_name, al.release_date')
     out = [r for r in (decorate_album(x) for x in rows) if r['status'] == 'mismatch']
     return out[offset:offset + limit], len(out)
+
+
+def organize_preview(aid):
+    """What "Organize" would do for an artist: every matched album ends up in ONE folder named by the album
+    folder format, with tracks named by the track format. Duplicate folders of the same album are merged.
+    Albums whose files don't match their tracklist ("Wrong files?") are left alone."""
+    a = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
+    if not a:
+        return {'albums': [], 'unmatched': []}
+    media = config.get('media')
+    out = []
+    for al in db.q(ALBUM_SQL + ' WHERE al.artist_id=?', (aid,)):
+        if not al['file_count']:
+            continue
+        al = decorate_album(al)
+        if al['status'] == 'mismatch':
+            continue
+        medium_count = (db.q1('SELECT MAX(medium) m FROM tracks WHERE album_id=?', (al['id'],)) or {}).get('m') or 1
+        target = os.path.join(a['path'], naming.album_folder(media, a, al))
+        linked = {t['track_file_id']: t for t in db.q('SELECT * FROM tracks WHERE album_id=? AND track_file_id IS NOT NULL',
+                                                       (al['id'],))}
+        moves, used = [], set()
+        for f in db.q('SELECT * FROM track_files WHERE album_id=? ORDER BY path', (al['id'],)):
+            ext = os.path.splitext(f['path'])[1]
+            t = linked.get(f['id'])
+            if media['rename_tracks'] and t:
+                name = naming.track_filename(media, a, al, t, f['quality'], ext, medium_count)
+            elif media['rename_tracks'] and f.get('tag_track') and f.get('tag_title'):
+                name = naming.track_filename(media, a, al, {'number': f['tag_track'], 'title': f['tag_title'],
+                                                            'medium': f.get('tag_disc') or 1}, f['quality'], ext, medium_count)
+            else:
+                name = os.path.basename(f['path'])
+            new = os.path.join(target, name)
+            taken = new in used or (new != f['path'] and os.path.exists(new))
+            if taken and os.path.dirname(f['path']) == target:
+                used.add(f['path'])                       # already in place; its ideal name is a duplicate's -> leave it
+                continue
+            n = 2
+            while new in used or (new != f['path'] and os.path.exists(new)):
+                new = os.path.join(target, '%s (%d)%s' % (os.path.splitext(name)[0], n, ext)); n += 1
+            used.add(new)
+            if new != f['path']:
+                moves.append({'track_file_id': f['id'], 'old': f['path'], 'new': new})
+        sources = sorted({os.path.dirname(m['old']) for m in moves} - {target})
+        if moves:
+            out.append({'album_id': al['id'], 'album': al['title'], 'target': target, 'sources': sources,
+                        'files': moves})
+    unmatched = [u['path'] for u in db.q("SELECT path FROM unmapped_folders WHERE artist_id=? AND kind='album'", (aid,))]
+    return {'artist_id': aid, 'artist': a['name'], 'albums': out, 'unmatched': unmatched,
+            'folders': sum(len(x['sources']) for x in out), 'files': sum(len(x['files']) for x in out)}

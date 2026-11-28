@@ -457,6 +457,22 @@ def artist_delete(h, q, b, aid):
     return {'ok': True}
 
 
+@route('GET', '/organize')
+def organize_all_preview(h, q, b):
+    out = []
+    for a in db.q('SELECT id FROM artists ORDER BY sort_name'):
+        p = library.organize_preview(a['id'])
+        if p['files'] or p['unmatched']:
+            out.append({'artist_id': a['id'], 'artist': p['artist'], 'albums': len(p['albums']), 'folders': p['folders'],
+                        'files': p['files'], 'unmatched': len(p['unmatched'])})
+    return out
+
+
+@route('GET', '/artist/{aid}/organize')
+def artist_organize_preview(h, q, b, aid):
+    return library.organize_preview(_int(aid))
+
+
 @route('GET', '/artist/{aid}/rename')
 def artist_rename_preview(h, q, b, aid):
     return library.rename_preview(_int(aid))

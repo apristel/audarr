@@ -29,7 +29,7 @@ TASKS = {
     'Housekeeping': (1440, 'Trim logs/history, empty old recycle-bin items'),
     'Backup': (10080, 'Back up the database and settings'),
 }
-UNIQUE = {'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
+UNIQUE = {'OrganizeAll', 'OrganizeArtist', 'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
           'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch'}
 
 
@@ -248,8 +248,29 @@ def _rescan(artist_id=None):
 
 @handler('RenameArtist')
 def _rename(artist_id):
+    return _organize(artist_id)
+
+
+@handler('OrganizeArtist')
+def _organize(artist_id):
     from . import importer, library
-    return {'renamed': importer.rename_files(library.rename_preview(artist_id))}
+    r = importer.organize_apply(library.organize_preview(artist_id))
+    library.scan_artist(artist_id)
+    return r
+
+
+@handler('OrganizeAll')
+def _organize_all():
+    from . import importer, library
+    moved = removed = 0
+    for a in db.q('SELECT id FROM artists ORDER BY sort_name'):
+        try:
+            r = importer.organize_apply(library.organize_preview(a['id']))
+            library.scan_artist(a['id'])
+            moved += r['moved']; removed += r['folders_removed']
+        except Exception as e:
+            L.warning('organize failed for artist %s: %s', a['id'], e)
+    return {'files_moved': moved, 'folders_removed': removed}
 
 
 @handler('ManualImport')

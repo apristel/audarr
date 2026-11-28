@@ -23,7 +23,7 @@ function libRender(el, arts) {
   list.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * LIB.dir; });
   const tot = arts.reduce((t, a) => { t.tracks += a.track_file_count; t.size += a.size_on_disk; t.mon += a.monitored ? 1 : 0; return t; }, { tracks: 0, size: 0, mon: 0 });
   el.innerHTML = '<div class="toolbar">' +
-    tbtn('lib-refresh', 'refresh', 'Update all') + tbtn('lib-rss', 'activity', 'RSS sync') + tbtn('lib-search', 'search', 'Search all missing') +
+    tbtn('lib-refresh', 'refresh', 'Update all') + tbtn('lib-rss', 'activity', 'RSS sync') + tbtn('lib-search', 'search', 'Search all missing') + tbtn('lib-organize', 'folder', 'Organize library') +
     '<span class="sep"></span>' + tbtn('lib-select', 'select', LIB.select ? 'Done editing' : 'Mass editor', LIB.select ? 'class="tbtn on"' : '') +
     (LIB.select ? tbtn('lib-edit', 'edit', 'Edit ' + libSelected.size, libSelected.size ? '' : 'disabled') + tbtn('lib-del', 'trash', 'Delete', libSelected.size ? '' : 'disabled') : '') +
     '<span class="grow"></span>' +
@@ -200,7 +200,7 @@ page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
   const groups = {};
   a.albums.forEach(al => { const g = al.album_type + (al.secondary_types.length ? ' · ' + al.secondary_types.join(', ') : ''); (groups[g] = groups[g] || []).push(al); });
   const order = Object.keys(groups).sort((x, y) => (x === 'Album' ? -1 : y === 'Album' ? 1 : x.localeCompare(y)));
-  el.innerHTML = '<div class="toolbar">' + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + tbtn('ar-rename', 'rename', 'Preview rename') +
+  el.innerHTML = '<div class="toolbar">' + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + tbtn('ar-rename', 'folder', 'Organize') +
     '<span class="sep"></span>' + tbtn('ar-edit', 'edit', 'Edit') + tbtn('ar-delete', 'trash', 'Delete') + '<span class="grow"></span>' +
     tbtn('ar-expand', 'chevd', 'Expand all') + tbtn('ar-collapse', 'chevron', 'Collapse all') + '</div>' +
     '<div class="hero"><div class="bg" style="background-image:url(' + B + '/api/v1/mediacover/artist/' + a.id + ')"></div><div class="in">' +
@@ -284,12 +284,30 @@ ACT['ar-delete'] = async () => {
   await DEL('/artist/' + a.id + (r.files ? '?deleteFiles=1' : '')); S.artists = null; toast('Deleted ' + a.name); location.hash = '#/';
 };
 ACT['ar-rename'] = async () => {
-  const a = window._artist, items = await GET('/artist/' + a.id + '/rename');
-  if (!items.length) { modal('Preview rename', '<div class="empty">' + icon('ok') + '<p>All files already follow your naming format.</p></div>'); return; }
-  const m = modal('Rename ' + items.length + ' files', '<p class="muted">Naming format: <span class="mono">' + esc(S.config.media.standard_track_format) + '</span></p>' +
-    items.map(i => '<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid var(--line)"><div class="mono small" style="color:var(--err)">− ' + esc(i.existing) + '</div><div class="mono small" style="color:var(--ok)">+ ' + esc(i.new) + '</div></div>').join(''),
-    { cls: 'wide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Rename</button>' });
-  m.querySelector('[data-ok]').onclick = () => { closeModal(m); command('RenameArtist', { artist_id: a.id }, 'Rename files'); };
+  const a = window._artist, p = await GET('/artist/' + a.id + '/organize');
+  const fmt = S.config.media;
+  if (!p.albums.length && !p.unmatched.length) { modal('Organize ' + esc(a.name), '<div class="empty">' + icon('ok') + '<p>Every album is already in its own folder and named by your format.</p></div>'); return; }
+  const body = '<p class="muted">Each album goes into <span class="mono">' + esc(fmt.album_folder_format) + '</span> inside <span class="mono">' + esc(a.path) + '</span>, tracks are named <span class="mono">' + esc(fmt.standard_track_format) + '</span>, duplicate folders of the same album are merged and emptied folders removed. Nothing is deleted; albums marked <i>Wrong files?</i> are left alone.</p>' +
+    (p.albums.length ? '<div class="tablewrap"><table class="t"><thead><tr><th>Album</th><th>From</th><th>To</th><th>Files</th></tr></thead><tbody>' +
+      p.albums.map((x, i) => '<tr><td><b>' + esc(x.album) + '</b></td><td class="mono small">' + (x.sources.length ? x.sources.map(z => esc(z.split('/').pop())).join('<br>') : '<span class="dim">(same folder)</span>') + '</td>' +
+        '<td class="mono small" style="color:var(--ok)">' + esc(x.target.split('/').pop()) + '</td><td class="nowrap"><a href="#" data-act="org-files" data-i="' + i + '">' + x.files.length + ' file' + (x.files.length === 1 ? '' : 's') + '</a></td></tr>' +
+        '<tr class="orgf" data-i="' + i + '" style="display:none"><td colspan="4">' + x.files.map(f => '<div class="mono small" style="color:var(--err)">− ' + esc(f.old) + '</div><div class="mono small" style="color:var(--ok);margin-bottom:6px">+ ' + esc(f.new) + '</div>').join('') + '</td></tr>').join('') +
+      '</tbody></table></div>' : '<div class="notice ok">' + icon('ok') + '<div>All matched albums are already organized.</div></div>') +
+    (p.unmatched.length ? '<div class="notice warn" style="margin-top:14px">' + icon('warn') + '<div><b>' + p.unmatched.length + ' folder(s) don\'t match any album on MusicBrainz</b> and are left as they are:<br>' + p.unmatched.map(u => '<span class="mono small">' + esc(u.split('/').pop()) + '</span>').join('<br>') + '</div></div>' : '');
+  const m = modal('Organize ' + esc(a.name) + ' — ' + p.albums.length + ' albums, ' + p.files + ' files', body,
+    { cls: 'xwide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok ' + (p.albums.length ? '' : 'disabled') + '>' + icon('folder', 16) + ' Organize</button>' });
+  m.querySelector('[data-ok]').onclick = () => { closeModal(m); command('OrganizeArtist', { artist_id: a.id }, 'Organize ' + a.name); };
+};
+ACT['org-files'] = b => { const r = b.closest('.overlay').querySelector('tr.orgf[data-i="' + b.dataset.i + '"]'); r.style.display = r.style.display === 'none' ? '' : 'none'; };
+ACT['lib-organize'] = async () => {
+  const rows = await GET('/organize');
+  const todo = rows.filter(r => r.files);
+  if (!rows.length) { modal('Organize library', '<div class="empty">' + icon('ok') + '<p>Everything is organized.</p></div>'); return; }
+  const m = modal('Organize library', '<p class="muted">Puts every matched album into its own folder named <span class="mono">' + esc(S.config.media.album_folder_format) + '</span>, renames tracks to your format and merges duplicate album folders, for every artist below. Open an artist and use <b>Organize</b> there to see the exact file list first.</p>' +
+    '<div class="tablewrap"><table class="t"><thead><tr><th>Artist</th><th>Albums</th><th>Folders merged/renamed</th><th>Files</th><th>Unmatched folders</th></tr></thead><tbody>' +
+    rows.map(r => '<tr><td><a href="#/artist/' + r.artist_id + '">' + esc(r.artist) + '</a></td><td>' + r.albums + '</td><td>' + r.folders + '</td><td>' + r.files + '</td><td>' + (r.unmatched ? '<span class="pill warn">' + r.unmatched + '</span>' : '0') + '</td></tr>').join('') + '</tbody></table></div>',
+    { cls: 'wide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok ' + (todo.length ? '' : 'disabled') + '>' + icon('folder', 16) + ' Organize ' + todo.length + ' artists</button>' });
+  m.querySelector('[data-ok]').onclick = () => { closeModal(m); command('OrganizeAll', {}, 'Organize library'); };
 };
 ACT['ar-mi'] = b => manualImport(b.dataset.path, window._artist);
 

@@ -200,6 +200,11 @@ class Folders(unittest.TestCase):
         eds = [{'id': 20, 'title': 'The Paradigm Shift', 'release_date': '2013'}, {'id': 21, 'title': 'Untitled', 'release_date': '2007'}]
         self.assertEqual(f('The Paradigm Shift (World Tour Edition) (2014)', eds, 'Korn')['id'], 20)
         self.assertEqual(f('Untitled (Deluxe) (2023)', eds, 'Korn')['id'], 21)
+        eps = [{'id': 30, 'title': 'Honey', 'release_date': '1997'}, {'id': 31, 'title': 'Mariah en español', 'release_date': '1998'},
+               {'id': 32, 'title': '#1’s', 'release_date': '1998'}]
+        self.assertEqual(f('Honey EP (1997)', eps, 'Mariah Carey')['id'], 30)
+        self.assertEqual(f('Mariah En Español EP (1998)', eps, 'Mariah Carey')['id'], 31)
+        self.assertEqual(f("#1's (1998)", eps, 'Mariah Carey')['id'], 32)
 
 
 class Database(unittest.TestCase):

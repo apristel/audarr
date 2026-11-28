@@ -101,7 +101,7 @@ def _browse(path, params, key):
 
 def discography(mbid, profile):
     """Release groups for the artist that pass the metadata profile. Returns albums sorted by date."""
-    statuses = {s.lower() for s in profile.get('release_statuses') or ['Official']}
+    statuses = set() if profile.get('any_status') else {s.lower() for s in profile.get('release_statuses') or ['Official']}
     prims = {p.lower() for p in profile.get('primary_types') or ['Album']}
     secs = {x.lower() for x in profile.get('secondary_types') or ['Studio']}
     groups = {}

@@ -364,3 +364,68 @@ def rename_files(items):
         done += 1
     return done
 
+
+
+def organize_apply(preview):
+    """Carry out library.organize_preview(): move/rename files, bring cover art & extras along, remove emptied folders."""
+    moved, folders = 0, set()
+    for al in preview['albums']:
+        _makedirs(al['target'])
+        for m in al['files']:
+            f = db.q1('SELECT * FROM track_files WHERE id=?', (m['track_file_id'],))
+            if not f or f['path'] != m['old'] or not os.path.exists(m['old']):
+                continue
+            if os.path.exists(m['new']) and os.path.abspath(m['new']) != os.path.abspath(m['old']):
+                continue                                   # never overwrite
+            _makedirs(os.path.dirname(m['new']))
+            try:
+                os.rename(m['old'], m['new'])
+            except OSError:
+                shutil.move(m['old'], m['new'])
+            db.x('UPDATE track_files SET path=? WHERE id=?', (m['new'], f['id']))
+            folders.add(os.path.dirname(m['old']))
+            moved += 1
+        # non-audio leftovers (cover.jpg, .cue, .log...) follow the album; then drop emptied folders
+        for src in al['sources']:
+            folders.add(src)
+            _move_leftovers(src, al['target'])
+    removed = 0
+    for d in sorted(folders, key=len, reverse=True):
+        removed += _remove_if_empty(d)
+    return {'moved': moved, 'folders_removed': removed}
+
+
+def _move_leftovers(src, target):
+    exts = tuple(config.get('media')['allowed_extensions'])
+    if not os.path.isdir(src):
+        return
+    for root, _d, files in os.walk(src):
+        for fn in files:
+            if fn.lower().endswith(exts):
+                continue                                   # audio not matched to this album stays put
+            p = os.path.join(root, fn)
+            dst = os.path.join(target, fn)
+            if not os.path.exists(dst):
+                try:
+                    shutil.move(p, dst)
+                except OSError:
+                    pass
+
+
+def _remove_if_empty(d):
+    """Remove d (and empty sub-folders) when nothing but junk is left in it."""
+    junk = ('.ds_store', 'thumbs.db', 'desktop.ini')
+    if not os.path.isdir(d):
+        return 0
+    for root, dirs, files in os.walk(d, topdown=False):
+        for fn in files:
+            if fn.lower() in junk or fn.startswith('._'):
+                try:
+                    os.remove(os.path.join(root, fn))
+                except OSError:
+                    pass
+        try:
+            os.rmdir(root)
+        except OSError:
+            pass
+    return 0 if os.path.isdir(d) else 1
