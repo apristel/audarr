@@ -27,6 +27,8 @@ page(/^\/settings\/media$/, async (m, el) => {
     '<div class="section"><h3>' + icon('folder') + ' Root folders</h3>' +
     (roots.length ? '<div class="tablewrap" style="margin-bottom:12px"><table class="t"><thead><tr><th>Path</th><th>Free space</th><th>Unmapped folders</th><th></th></tr></thead><tbody>' +
       roots.map(r => '<tr><td class="mono">' + esc(r.path) + (r.accessible ? '' : ' <span class="pill err">missing</span>') + '</td><td>' + (r.free_space != null ? size(r.free_space) + ' of ' + size(r.total_space) : '—') + '</td><td>' + (r.unmapped ? '<a href="#/import">' + r.unmapped + ' to import</a>' : '0') + '</td><td class="act"><button class="iconbtn" data-act="rf-del" data-id="' + r.id + '" title="Remove">' + icon('trash') + '</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="notice warn">' + icon('warn') + '<div>No root folder yet. Add the folder that holds (or will hold) one sub-folder per artist.</div></div>') +
+    (S.windowsMode === 'service' ? '<div class="notice info" style="margin-bottom:12px">' + icon('info') + '<div><b>Audarr runs as a Windows service.</b> It can use folders on this PC\'s drives, but Windows services can\'t see <b>network shares</b> (<span class="mono">\\\\NAS\\Music</span>) or mapped drives. ' +
+      'If your music is on a NAS, switch Audarr to start when you sign in — it then runs as you and sees everything File Explorer sees.<div style="margin-top:8px"><button class="btn sm" data-act="win-signin">' + icon('refresh', 14) + ' Switch to “Start when I sign in”</button></div></div></div>' : '') +
     '<button class="btn" data-act="rf-add">' + icon('add', 16) + ' Add root folder</button></div>' +
     '<div class="section"><h3>' + icon('rename') + ' Track naming</h3>' + formHtml(pref('media', [
       { k: 'rename_tracks', label: 'Rename tracks', type: 'checkbox', help: 'Off = keep the file names from the download.' },
@@ -64,10 +66,27 @@ page(/^\/settings\/media$/, async (m, el) => {
 });
 ACT.tok = b => { const f = document.getElementById(b.dataset.f); const p = f.selectionStart || f.value.length; f.value = f.value.slice(0, p) + b.dataset.t + f.value.slice(p); f.focus(); f.dispatchEvent(new Event('input')); };
 ACT['rf-add'] = async () => {
-  const p = await browseFolder('/data');
+  const p = await browseFolder(S.platform === 'windows' ? 'Computer' : '/data');
   if (!p) return;
-  await POST('/rootfolder', { path: p, name: p.split('/').pop() });
+  try { await POST('/rootfolder', { path: p, name: p.split(/[\\/]/).filter(Boolean).pop() }); }
+  catch (e) {
+    if (e.message.indexOf('WINDOWS_SERVICE_SHARE') === 0) { winSigninDialog(p); return; }
+    throw e;
+  }
   S.roots = await GET('/rootfolder'); toast('Root folder added'); refreshPage();
+};
+function winSigninDialog(path) {
+  const m = modal('Network folders need “Start when I sign in”', '<p>Audarr is running as a <b>Windows service</b>. Services run as the system account, which has no access to your NAS' +
+    (path ? ' — so it can\'t use <span class="mono">' + esc(path) + '</span>' : '') + '.</p>' +
+    '<p>Switch Audarr to <b>start when you sign in</b>: it then runs as you and can use every share File Explorer can. Your library and settings stay as they are.</p>' +
+    '<p class="muted">What happens: Audarr removes its service and adds itself to Windows start-up. It stops for a moment — then start it from <b>Start → Audarr → Start Audarr</b> (or sign out and back in) and refresh this page.</p>',
+    { footer: '<button class="btn" data-close>Not now</button><button class="btn primary" data-ok>Switch now</button>' });
+  m.querySelector('[data-ok]').onclick = async () => { closeModal(m); await ACT['win-signin'](null, true); };
+}
+ACT['win-signin'] = async (b, confirmed) => {
+  if (!confirmed) { winSigninDialog(null); return; }
+  await POST('/system/windows/signin-mode');
+  modal('Switching…', '<p>Audarr is removing its Windows service now and will stop in a few seconds.</p><ol style="line-height:1.8"><li>Open <b>Start → Audarr → Start Audarr</b> (from now on it starts by itself when you sign in).</li><li>Wait a few seconds and <b>refresh this page</b>.</li><li>Add <span class="mono">\\\\pristel-nas\\…</span>-style network folders as root folders.</li></ol>', { footer: '<button class="btn primary" onclick="location.reload()">Refresh</button>' });
 };
 ACT['rf-del'] = async b => {
   if (!(await confirmBox('Remove root folder', 'Remove this root folder from Audarr? Files are not touched.', 'Remove', true))) return;

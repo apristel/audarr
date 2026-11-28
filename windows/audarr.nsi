@@ -123,6 +123,10 @@ Section "Windows service (starts with Windows)" SecService
   File "stage\AudarrService.exe"
   File "stage\AudarrService.xml"
   Delete "$SMSTARTUP\Audarr.lnk"
+  Delete "$SMPROGRAMS\Audarr\Start Audarr.lnk"
+  SetShellVarContext current
+  Delete "$SMSTARTUP\Audarr.lnk"
+  SetShellVarContext all
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" stop'
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" uninstall'
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" install'
@@ -138,9 +142,8 @@ Section /o "Start when I sign in (music on a NAS share)" SecStartup
       nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" stop'
       nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" uninstall'
       Delete "$INSTDIR\AudarrService.exe"
-    SetShellVarContext current
+    SetOutPath "$INSTDIR\app"
     CreateShortcut "$SMSTARTUP\Audarr.lnk" "$INSTDIR\python\pythonw.exe" "-m audarr" "$INSTDIR\audarr.ico"
-    SetShellVarContext all
     CreateShortcut "$SMPROGRAMS\Audarr\Start Audarr.lnk" "$INSTDIR\python\pythonw.exe" "-m audarr" "$INSTDIR\audarr.ico"
     SetOutPath "$INSTDIR\app"
     Exec '"$INSTDIR\python\pythonw.exe" -m audarr'
@@ -160,9 +163,11 @@ Section "Uninstall"
     Sleep 1500
   nsExec::ExecToLog 'powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''pythonw.exe''\" | Where-Object { $$_.ExecutablePath -like ''$INSTDIR\python\*'' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Audarr"'
+  nsExec::ExecToLog 'schtasks /delete /tn AudarrSwitch /f'
   SetShellVarContext current
   Delete "$SMSTARTUP\Audarr.lnk"
   SetShellVarContext all
+  Delete "$SMSTARTUP\Audarr.lnk"
   RMDir /r "$SMPROGRAMS\Audarr"
   RMDir /r "$INSTDIR\python"
   RMDir /r "$INSTDIR\app"

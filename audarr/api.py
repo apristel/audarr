@@ -8,6 +8,7 @@ import mimetypes
 import os
 import re
 import shutil
+import sys
 import time
 import traceback
 import urllib.parse
@@ -311,7 +312,8 @@ def system_status(h, q, b):
             'startTime': STARTED, 'uptime': time.time() - STARTED, 'python': sys.version.split()[0],
             'os': platform.platform(), 'configDir': config.CONFIG_DIR, 'urlBase': config.get('host')['url_base'],
             'database': os.path.getsize(config.path('audarr.db')) if os.path.exists(config.path('audarr.db')) else 0,
-            'authentication': config.get('host')['auth_method'], 'platform': 'windows' if config.WINDOWS else 'linux'}
+            'authentication': config.get('host')['auth_method'], 'platform': 'windows' if config.WINDOWS else 'linux',
+            'windows_mode': ('service' if config.WINDOWS_SERVICE else 'signin') if config.WINDOWS else None}
 
 
 @route('GET', '/health')
@@ -398,6 +400,33 @@ def backup_delete(h, q, b, kind, name):
     p = config.path('Backups', kind, name)
     if kind in ('scheduled', 'manual') and '/' not in name and os.path.isfile(p):
         os.remove(p)
+    return {'ok': True}
+
+
+@route('POST', '/system/windows/signin-mode')
+def windows_signin_mode(h, q, b):
+    """Windows service -> start at sign-in (so Audarr runs as the user and can see NAS shares). A one-time scheduled
+    task does the work, because Audarr cannot remove the service it is running in."""
+    import subprocess
+    if not config.WINDOWS_SERVICE:
+        raise ApiError(400, 'Audarr is not running as a Windows service')
+    inst = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))      # ...\Audarr\python\python.exe
+    lnk = '$ws=New-Object -ComObject WScript.Shell; ' + '; '.join(
+        "$s=$ws.CreateShortcut('%s'); $s.TargetPath='%s\\python\\pythonw.exe'; $s.Arguments='-m audarr'; "
+        "$s.WorkingDirectory='%s\\app'; $s.IconLocation='%s\\audarr.ico'; $s.Save()" % (target, inst, inst, inst)
+        for target in (os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), r'Microsoft\Windows\Start Menu\Programs\StartUp\Audarr.lnk'),
+                       os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), r'Microsoft\Windows\Start Menu\Programs\Audarr\Start Audarr.lnk')))
+    script = config.path('switch-to-signin.cmd')
+    with open(script, 'w', newline='') as f:              # exact \r\n line endings for cmd.exe
+        f.write('@echo off\r\ntimeout /t 3 /nobreak >nul\r\n'
+                'powershell -NoProfile -Command "%s"\r\n'
+                '"%s\\AudarrService.exe" stop\r\n"%s\\AudarrService.exe" uninstall\r\n'
+                'del /q "%s\\AudarrService.exe" "%s\\AudarrService.xml"\r\n'
+                'schtasks /delete /tn AudarrSwitch /f\r\n' % (lnk, inst, inst, inst, inst))
+    subprocess.run(['schtasks', '/create', '/tn', 'AudarrSwitch', '/tr', 'cmd /c "%s"' % script, '/sc', 'once',
+                    '/st', '23:59', '/ru', 'SYSTEM', '/f'], check=True, capture_output=True, timeout=30)
+    subprocess.run(['schtasks', '/run', '/tn', 'AudarrSwitch'], check=True, capture_output=True, timeout=30)
+    L.info('Switching to sign-in mode: service will be removed in a few seconds')
     return {'ok': True}
 
 
@@ -879,10 +908,25 @@ def _crud(table, list_fields=(), json_fields=('settings',), validate=None, after
     return lst, add, put, delete
 
 
+def _network_path(p):
+    if p.startswith('\\\\') or p.startswith('//'):
+        return True
+    if config.WINDOWS and len(p) >= 2 and p[1] == ':':
+        try:
+            import ctypes
+            return ctypes.windll.kernel32.GetDriveTypeW(p[:2] + '\\') == 4      # DRIVE_REMOTE (mapped drive)
+        except Exception:
+            return False
+    return False
+
+
 def _validate_root(row, b):
     p = row.get('path')
     if p is not None:
         p = os.path.normpath(p)
+        if config.WINDOWS_SERVICE and _network_path(p):
+            raise ApiError(409, 'WINDOWS_SERVICE_SHARE: Audarr is running as a Windows service, which cannot see network '
+                                'shares or mapped drives. Switch Audarr to "Start when I sign in" to use %s.' % p)
         if not os.path.isdir(p):
             raise ApiError(400, 'folder does not exist inside the container: %s' % p)
         if not os.access(p, os.W_OK):
@@ -1018,9 +1062,17 @@ def manual_import(h, q, b):
 
 @route('GET', '/filesystem')
 def filesystem(h, q, b):
-    p = os.path.normpath(q.get('path') or '/')
+    raw = q.get('path') or ''
+    if config.WINDOWS and raw in ('', '/', '\\', 'Computer'):
+        import string
+        drives = [{'name': '%s:\\' % d, 'path': '%s:\\' % d} for d in string.ascii_uppercase if os.path.isdir('%s:\\' % d)]
+        return {'path': 'Computer', 'parent': None, 'directories': drives,
+                'hint': 'Network share? Type its path above, e.g. \\\\NAS\\Music, and press Enter.'}
+    p = os.path.normpath(raw or '/')
     if not os.path.isdir(p):
-        p = os.path.dirname(p) if os.path.isdir(os.path.dirname(p)) else '/'
+        p = os.path.dirname(p) if os.path.isdir(os.path.dirname(p)) else ('Computer' if config.WINDOWS else '/')
+        if p == 'Computer':
+            return filesystem(h, {'path': 'Computer'}, b)
     dirs = []
     try:
         for e in sorted(os.listdir(p), key=str.lower):
@@ -1029,7 +1081,10 @@ def filesystem(h, q, b):
                 dirs.append({'name': e, 'path': fp})
     except OSError as e:
         raise ApiError(400, str(e))
-    return {'path': p, 'parent': os.path.dirname(p) if p != '/' else None, 'directories': dirs[:2000]}
+    parent = os.path.dirname(p) if p != '/' else None
+    if config.WINDOWS and parent == p:                     # C:\ -> drive list
+        parent = 'Computer'
+    return {'path': p, 'parent': parent, 'directories': dirs[:2000]}
 
 
 # ================================================================== media covers (cached on disk)

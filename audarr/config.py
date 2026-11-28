@@ -9,6 +9,7 @@ import threading
 
 VERSION = '0.9.1'
 WINDOWS = os.name == 'nt'
+WINDOWS_SERVICE = WINDOWS and os.environ.get('AUDARR_SERVICE') == '1'    # set by AudarrService.xml
 CONFIG_DIR = os.environ.get('AUDARR_CONFIG') or (
     os.path.join(os.environ.get('ProgramData', r'C:\ProgramData'), 'Audarr') if WINDOWS else '/config')
 _lock = threading.RLock()

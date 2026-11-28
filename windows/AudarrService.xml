@@ -8,6 +8,7 @@
   <workingdirectory>%BASE%\app</workingdirectory>
   <env name="AUDARR_CONFIG" value="%ProgramData%\Audarr"/>
   <env name="PYTHONUNBUFFERED" value="1"/>
+  <env name="AUDARR_SERVICE" value="1"/>
   <startmode>Automatic</startmode>
   <delayedAutoStart>true</delayedAutoStart>
   <onfailure action="restart" delay="10 sec"/>

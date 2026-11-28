@@ -218,14 +218,15 @@ function browseFolder(start) {
     const load = async p => {
       try {
         const r = await GET('/filesystem?path=' + encodeURIComponent(p));
-        cur = r.path; $('#bpath', m).value = r.path;
+        cur = r.path; $('#bpath', m).value = r.path === 'Computer' ? '' : r.path;
+        $('#bpath', m).placeholder = r.path === 'Computer' ? 'This PC — pick a drive, or type \\\\server\\share and press Enter' : '';
         $('#blist', m).innerHTML = (r.parent ? '<a href="#" data-p="' + esc(r.parent) + '">' + icon('folder', 16) + ' ..</a>' : '') +
-          r.directories.map(d => '<a href="#" data-p="' + esc(d.path) + '">' + icon('folder', 16) + esc(d.name) + '</a>').join('') || '<div class="dim" style="padding:10px">No sub-folders</div>';
+          r.directories.map(d => '<a href="#" data-p="' + esc(d.path) + '">' + icon('folder', 16) + esc(d.name) + '</a>').join('') + (r.hint ? '<div class="dim small" style="padding:10px">' + esc(r.hint) + '</div>' : '') || '<div class="dim" style="padding:10px">No sub-folders</div>';
       } catch (e) { toast(e.message, 'err'); }
     };
     $('#blist', m).addEventListener('click', e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); load(a.dataset.p); } });
     $('#bpath', m).addEventListener('keydown', e => { if (e.key === 'Enter') load(e.target.value); });
-    m.querySelector('[data-ok]').onclick = () => { m._onClose = null; closeModal(m); res($('#bpath', m).value || cur); };
+    m.querySelector('[data-ok]').onclick = () => { m._onClose = null; closeModal(m); const v = $('#bpath', m).value || cur; res(v === 'Computer' ? null : v); };
     load(start);
   });
 }
@@ -375,7 +376,7 @@ async function boot() {
   try {
     const st = await GET('/system/status');
     $('#ver').textContent = 'v' + st.version;
-    S.platform = st.platform;
+    S.platform = st.platform; S.windowsMode = st.windows_mode;
     if (st.authentication !== 'none') $('#logoutbtn').style.display = '';
     document.title = st.instanceName || 'Audarr';
   } catch (e) { /* route() will show the error */ }
