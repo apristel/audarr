@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audarr</title>
+<link rel="icon" href="__URL_BASE__/logo.svg">
+<link rel="stylesheet" href="__URL_BASE__/app.css?v=0.9.0">
+<script>window.URL_BASE = '__URL_BASE__'; try { var t = localStorage.getItem('audarr.theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+</head>
+<body>
+<header id="top">
+  <button class="iconbtn" id="burger" data-act="nav-toggle" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+  <a class="brand" href="#/"><img src="__URL_BASE__/logo.svg" alt=""> Audarr <small id="ver"></small></a>
+  <div id="search">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Search your library…" autocomplete="off">
+    <div class="drop" id="qdrop"></div>
+  </div>
+  <div class="right">
+    <a class="iconbtn" href="#/system/status" id="healthbtn" title="Health"></a>
+    <button class="iconbtn" data-act="theme" title="Light / dark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <a class="iconbtn" href="__URL_BASE__/logout" id="logoutbtn" title="Log out" style="display:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></a>
+  </div>
+</header>
+<nav id="side"></nav>
+<main id="main"><div class="loading">Loading</div></main>
+<div id="toasts"></div>
+<script src="__URL_BASE__/core.js?v=0.9.0"></script>
+<script src="__URL_BASE__/library.js?v=0.9.0"></script>
+<script src="__URL_BASE__/activity.js?v=0.9.0"></script>
+<script src="__URL_BASE__/settings.js?v=0.9.0"></script>
+<script src="__URL_BASE__/system.js?v=0.9.0"></script>
+</body>
+</html>

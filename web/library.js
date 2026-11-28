@@ -1,0 +1,401 @@
+/* Library: artist index, add new, library import, artist details, album details, interactive search. */
+'use strict';
+
+/* ================================================================ artist index */
+const LIB = Object.assign({ view: 'posters', sort: 'name', dir: 1, filter: 'all', size: 170, select: false }, store('lib') || {});
+let libSelected = new Set();
+const SORTS = [['name', 'Name'], ['added', 'Date added'], ['size', 'Size on disk'], ['progress', 'Track progress'], ['albums', 'Albums'], ['last', 'Latest release']];
+const FILTERS = [['all', 'All'], ['monitored', 'Monitored only'], ['unmonitored', 'Unmonitored'], ['missing', 'Missing tracks'], ['complete', 'Complete'], ['empty', 'No files']];
+
+page(/^\/$/, async (m, el) => {
+  const arts = S.artists = await GET('/artist');
+  libRender(el, arts);
+});
+function libRender(el, arts) {
+  store('lib', LIB);
+  let list = arts.slice();
+  const f = LIB.filter;
+  list = list.filter(a => f === 'all' || (f === 'monitored' && a.monitored) || (f === 'unmonitored' && !a.monitored) ||
+    (f === 'missing' && a.track_file_count < a.track_count) || (f === 'complete' && a.track_count && a.track_file_count >= a.track_count) ||
+    (f === 'empty' && !a.track_file_count));
+  const key = { name: a => (a.sort_name || a.name).toLowerCase(), added: a => a.added || 0, size: a => a.size_on_disk, albums: a => a.album_count,
+    progress: a => a.track_count ? a.track_file_count / a.track_count : 0, last: a => a.last_album || '' }[LIB.sort];
+  list.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * LIB.dir; });
+  const tot = arts.reduce((t, a) => { t.tracks += a.track_file_count; t.size += a.size_on_disk; t.mon += a.monitored ? 1 : 0; return t; }, { tracks: 0, size: 0, mon: 0 });
+  el.innerHTML = '<div class="toolbar">' +
+    tbtn('lib-refresh', 'refresh', 'Update all') + tbtn('lib-rss', 'activity', 'RSS sync') + tbtn('lib-search', 'search', 'Search all missing') +
+    '<span class="sep"></span>' + tbtn('lib-select', 'select', LIB.select ? 'Done editing' : 'Mass editor', LIB.select ? 'class="tbtn on"' : '') +
+    (LIB.select ? tbtn('lib-edit', 'edit', 'Edit ' + libSelected.size, libSelected.size ? '' : 'disabled') + tbtn('lib-del', 'trash', 'Delete', libSelected.size ? '' : 'disabled') : '') +
+    '<span class="grow"></span>' +
+    (LIB.view === 'posters' ? '<input type="range" min="120" max="260" value="' + LIB.size + '" id="psize" title="Poster size" class="hide-sm" style="width:90px">' : '') +
+    tbtn('lib-view', LIB.view === 'posters' ? 'table' : 'grid', LIB.view === 'posters' ? 'Table' : 'Posters') +
+    '<select id="lsort" style="width:auto">' + SORTS.map(s => '<option value="' + s[0] + '" ' + (s[0] === LIB.sort ? 'selected' : '') + '>Sort: ' + s[1] + '</option>').join('') + '</select>' +
+    '<button class="tbtn" data-act="lib-dir" title="Reverse order">' + icon('sort', 20) + '<span>' + (LIB.dir > 0 ? 'Asc' : 'Desc') + '</span></button>' +
+    '<select id="lfilter" style="width:auto">' + FILTERS.map(s => '<option value="' + s[0] + '" ' + (s[0] === LIB.filter ? 'selected' : '') + '>' + s[1] + '</option>').join('') + '</select>' +
+    '</div><div class="page">' +
+    (!arts.length ? '<div class="empty">' + icon('library') + '<h2>Your library is empty</h2><p>Add an artist, or import the folders you already have.</p><a class="btn primary" href="#/add">' + icon('add', 16) + ' Add New Artist</a> &nbsp; <a class="btn" href="#/import">' + icon('import', 16) + ' Library Import</a></div>' :
+      (LIB.view === 'posters' ? libPosters(list) : libTable(list)) +
+      '<div class="row muted small" style="margin-top:22px;justify-content:center;gap:22px"><span><b>' + arts.length + '</b> artists</span><span><b>' + tot.mon + '</b> monitored</span><span><b>' + tot.tracks.toLocaleString() + '</b> tracks</span><span><b>' + size(tot.size) + '</b> on disk</span>' + (list.length !== arts.length ? '<span>showing ' + list.length + '</span>' : '') + '</div>') +
+    '</div>';
+  const rerender = () => libRender(el, arts);
+  $('#lsort', el) && ($('#lsort', el).onchange = e => { LIB.sort = e.target.value; rerender(); });
+  $('#lfilter', el) && ($('#lfilter', el).onchange = e => { LIB.filter = e.target.value; rerender(); });
+  const ps = $('#psize', el);
+  if (ps) ps.oninput = e => { LIB.size = +e.target.value; $('.grid', el) && $('.grid', el).style.setProperty('--poster', LIB.size + 'px'); store('lib', LIB); };
+  ACT['lib-view'] = () => { LIB.view = LIB.view === 'posters' ? 'table' : 'posters'; rerender(); };
+  ACT['lib-dir'] = () => { LIB.dir = -LIB.dir; rerender(); };
+  ACT['lib-select'] = () => { LIB.select = !LIB.select; libSelected.clear(); rerender(); };
+  ACT['lib-pick'] = (b, e) => { const id = +b.dataset.id; libSelected.has(id) ? libSelected.delete(id) : libSelected.add(id); rerender(); };
+  ACT['lib-pickall'] = () => { if (libSelected.size === list.length) libSelected.clear(); else list.forEach(a => libSelected.add(a.id)); rerender(); };
+  ACT['lib-sorth'] = b => { const k = b.dataset.k; if (LIB.sort === k) LIB.dir = -LIB.dir; else { LIB.sort = k; LIB.dir = 1; } rerender(); };
+  ACT['lib-edit'] = () => massEdit([...libSelected]);
+  ACT['lib-del'] = async () => {
+    const r = await confirmBox('Delete ' + libSelected.size + ' artists', 'Remove the selected artists from Audarr?', 'Delete', true,
+      '<label class="chk" style="margin-top:14px"><input type="checkbox" name="files"> Also delete their folders and files</label>');
+    if (!r) return;
+    for (const id of libSelected) await DEL('/artist/' + id + (r.files ? '?deleteFiles=1' : ''));
+    toast('Deleted ' + libSelected.size + ' artists'); libSelected.clear(); route();
+  };
+}
+function libPosters(list) {
+  return '<div class="grid" style="--poster:' + LIB.size + 'px">' + list.map(a => {
+    const pct = a.track_count ? Math.round(100 * a.track_file_count / a.track_count) : 0;
+    const sel = LIB.select ? '<input type="checkbox" class="sel" data-act="lib-pick" data-id="' + a.id + '" ' + (libSelected.has(a.id) ? 'checked' : '') + '>' : '';
+    return '<div class="poster" ' + (LIB.select ? 'data-act="lib-pick" data-id="' + a.id + '"' : 'onclick="location.hash=\'#/artist/' + a.id + '\'"') + ' title="' + esc(a.name) + '">' + sel +
+      '<div class="img">' + artistImg(a) + (a.monitored ? '' : '<div class="unmon" title="Unmonitored"></div>') + '</div>' +
+      '<div class="bar ' + (pct >= 100 ? '' : a.track_file_count ? 'warn' : 'err') + '"><i style="width:' + (a.track_count ? Math.max(pct, 2) : 0) + '%"></i></div>' +
+      '<div class="cap"><b>' + esc(a.name) + '</b><span>' + a.album_count + ' albums · ' + a.track_file_count + '/' + a.track_count + ' tracks</span></div></div>';
+  }).join('') + '</div>';
+}
+function libTable(list) {
+  const th = (k, l, cls) => '<th class="sort ' + (cls || '') + '" data-act="lib-sorth" data-k="' + k + '">' + l + (LIB.sort === k ? (LIB.dir > 0 ? ' ▲' : ' ▼') : '') + '</th>';
+  return '<div class="tablewrap"><table class="t"><thead><tr>' + (LIB.select ? '<th><input type="checkbox" data-act="lib-pickall" ' + (libSelected.size && libSelected.size === list.length ? 'checked' : '') + '></th>' : '') +
+    '<th></th>' + th('name', 'Artist') + '<th class="hide-sm">Quality profile</th><th class="hide-sm">Metadata profile</th>' + th('albums', 'Albums') + th('progress', 'Tracks') + th('size', 'Size', 'hide-sm') + '<th class="hide-sm">Path</th></tr></thead><tbody>' +
+    list.map(a => '<tr>' + (LIB.select ? '<td><input type="checkbox" data-act="lib-pick" data-id="' + a.id + '" ' + (libSelected.has(a.id) ? 'checked' : '') + '></td>' : '') +
+      '<td style="width:30px">' + monBtn(a.monitored, 'artist-mon', 'data-id="' + a.id + '"') + '</td>' +
+      '<td><a href="#/artist/' + a.id + '"><b>' + esc(a.name) + '</b></a>' + (a.disambiguation ? ' <span class="dim small">(' + esc(a.disambiguation) + ')</span>' : '') + '</td>' +
+      '<td class="hide-sm">' + esc(a.quality_profile || '') + '</td><td class="hide-sm">' + esc(a.metadata_profile || '') + '</td>' +
+      '<td>' + a.albums_with_files + ' / ' + a.album_count + '</td><td style="width:130px">' + progress(a.track_file_count, a.track_count) + '</td>' +
+      '<td class="nowrap hide-sm">' + size(a.size_on_disk) + '</td><td class="mono small muted hide-sm ellipsis" style="max-width:320px" title="' + esc(a.path) + '">' + esc(a.path) + '</td></tr>').join('') +
+    '</tbody></table></div>';
+}
+ACT['lib-refresh'] = () => command('RefreshAllArtists', {}, 'Update all artists');
+ACT['lib-rss'] = () => command('RssSync', {}, 'RSS sync');
+ACT['lib-search'] = async () => { if (await confirmBox('Search all missing', 'Search the indexers for every monitored album that has no files yet (and cutoff upgrades)?', 'Search')) command('MissingAlbumSearch', {}, 'Missing album search'); };
+ACT['artist-mon'] = async b => {
+  const on = !b.classList.contains('on');
+  await PUT('/artist/' + b.dataset.id, { monitored: on });
+  b.outerHTML = monBtn(on, 'artist-mon', 'data-id="' + b.dataset.id + '"');
+  const a = (S.artists || []).find(x => x.id === +b.dataset.id); if (a) a.monitored = on ? 1 : 0;
+};
+function massEdit(ids) {
+  const m = modal('Edit ' + ids.length + ' artists', formHtml([
+    { k: 'monitored', label: 'Monitored', type: 'select', options: [['', 'No change'], ['1', 'Monitored'], ['0', 'Unmonitored']] },
+    { k: 'quality_profile_id', label: 'Quality profile', type: 'select', options: [['', 'No change']].concat(S.profiles.map(p => [p.id, p.name])) },
+    { k: 'metadata_profile_id', label: 'Metadata profile', type: 'select', options: [['', 'No change']].concat(S.mprofiles.map(p => [p.id, p.name])) },
+    { k: 'monitor_new', label: 'Monitor new albums', type: 'select', options: [['', 'No change'], ['all', 'All new albums'], ['none', 'None']] },
+    { k: 'root_folder_id', label: 'Root folder', type: 'select', options: [['', 'No change']].concat(S.roots.map(r => [r.id, r.path])), help: 'Changing the root folder points the artists at the new location; tick "move files" to move them.' },
+    { k: 'move_files', label: 'Move files', type: 'checkbox' }
+  ]), { footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Apply</button>' });
+  m.querySelector('[data-ok]').onclick = async () => {
+    const v = readForm(m), body = { ids: ids };
+    if (v.monitored !== '') body.monitored = v.monitored === '1';
+    ['quality_profile_id', 'metadata_profile_id', 'root_folder_id', 'monitor_new'].forEach(k => { if (v[k] !== '') body[k] = v[k]; });
+    body.move_files = v.move_files;
+    await PUT('/artist/editor', body);
+    closeModal(m); toast('Updated ' + ids.length + ' artists'); libSelected.clear(); route();
+  };
+}
+
+/* ================================================================ add new */
+page(/^\/add(?:\?term=(.*))?$/, async (m, el) => {
+  el.innerHTML = '<div class="page"><h1>Add New Artist</h1><div class="row" style="max-width:760px"><input type="search" id="addq" placeholder="Artist name, or mbid:… (MusicBrainz id)" style="font-size:16px;padding:11px 14px"><button class="btn primary" data-act="add-search">' + icon('search', 16) + ' Search</button></div>' +
+    '<div class="help dim" style="margin-top:6px">Searches MusicBrainz. Tip: albums are filtered by the metadata profile you choose (e.g. studio albums only).</div><div id="addres" style="margin-top:20px"></div></div>';
+  const q = $('#addq', el);
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') ACT['add-search'](); });
+  if (m[1]) { q.value = decodeURIComponent(m[1]); ACT['add-search'](); } else q.focus();
+});
+ACT['add-search'] = async () => {
+  const t = $('#addq').value.trim(); if (!t) return;
+  const box = $('#addres');
+  box.innerHTML = '<div class="loading">Searching MusicBrainz</div>';
+  let res;
+  try { res = await GET('/artist/lookup?term=' + encodeURIComponent(t)); } catch (e) { box.innerHTML = '<div class="notice err">' + esc(e.message) + '</div>'; return; }
+  if (!res.length) { box.innerHTML = '<div class="empty">No artists found for “' + esc(t) + '”.</div>'; return; }
+  window._addres = res;
+  box.innerHTML = '<div class="col">' + res.map((a, i) => '<div class="section row" style="margin:0;padding:12px 16px;gap:16px">' +
+    '<img src="' + B + '/api/v1/mediacover/lookup?name=' + encodeURIComponent(a.name) + '" style="width:72px;height:72px;border-radius:8px;object-fit:cover;background:var(--panel2)" onerror="this.style.visibility=\'hidden\'" loading="lazy">' +
+    '<div style="flex:1;min-width:0"><b style="font-size:16px">' + esc(a.name) + '</b> ' + (a.disambiguation ? '<span class="muted">(' + esc(a.disambiguation) + ')</span>' : '') +
+    '<div class="muted small">' + [a.type, a.country, a.begin ? 'since ' + a.begin.slice(0, 4) : ''].filter(Boolean).map(esc).join(' · ') + ' · <a href="https://musicbrainz.org/artist/' + a.mbid + '" target="_blank" rel="noopener">MusicBrainz</a></div></div>' +
+    '<span class="pill" title="Search relevance">' + a.score + '%</span>' +
+    (a.in_library ? '<a class="btn" href="#/artist/' + a.in_library + '">' + icon('check', 16) + ' In library</a>' : '<button class="btn primary" data-act="add-open" data-i="' + i + '">' + icon('add', 16) + ' Add</button>') + '</div>').join('') + '</div>';
+};
+ACT['add-open'] = b => addArtistModal(window._addres[+b.dataset.i]);
+function addArtistModal(a, opts) {
+  opts = opts || {};
+  if (!S.roots.length) { toast('Add a root folder first (Settings > Media Management)', 'warn'); location.hash = '#/settings/media'; return; }
+  const last = store('addDefaults') || {};
+  const fields = [
+    { k: 'root_folder_id', label: 'Root folder', type: 'select', options: S.roots.map(r => [r.id, r.path]), def: last.root_folder_id || S.roots[0].id },
+    { k: 'monitor', label: 'Monitor', type: 'select', def: last.monitor || 'all', options: [['all', 'All albums'], ['future', 'Future albums only'], ['missing', 'Missing albums'], ['existing', 'Existing albums'], ['first', 'First album'], ['latest', 'Latest album'], ['none', 'None']], help: 'Which of the artist\'s albums Audarr should look for.' },
+    { k: 'monitor_new', label: 'Monitor new albums', type: 'select', def: last.monitor_new || 'all', options: [['all', 'All new albums'], ['none', 'None']] },
+    { k: 'quality_profile_id', label: 'Quality profile', type: 'select', options: S.profiles.map(p => [p.id, p.name]), def: last.quality_profile_id || S.profiles[0].id },
+    { k: 'metadata_profile_id', label: 'Metadata profile', type: 'select', options: S.mprofiles.map(p => [p.id, p.name]), def: last.metadata_profile_id || S.mprofiles[0].id, help: 'Decides which release types count as albums (studio, EPs, live, compilations…).' },
+    { k: 'search', label: 'Start search for missing albums', type: 'checkbox', def: last.search !== undefined ? last.search : true }
+  ];
+  const m = modal('Add ' + esc(a.name), '<div class="row" style="margin-bottom:16px"><img src="' + B + '/api/v1/mediacover/lookup?name=' + encodeURIComponent(a.name) + '" style="width:80px;height:80px;border-radius:8px;object-fit:cover" onerror="this.remove()"><div><b style="font-size:18px">' + esc(a.name) + '</b><div class="muted">' + esc(a.disambiguation || a.type || '') + '</div></div></div>' + formHtml(fields), {
+    footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>' + icon('add', 16) + ' Add ' + esc(a.name) + '</button>', noFocus: true
+  });
+  m.querySelector('[data-ok]').onclick = async e => {
+    const v = readForm(m); e.target.disabled = true;
+    store('addDefaults', v);
+    try {
+      const body = Object.assign({ mbid: a.mbid }, v);
+      const r = opts.path ? await POST('/libraryimport', Object.assign(body, { path: opts.path })) : await POST('/artist', body);
+      closeModal(m); toast('Added ' + a.name + ' — fetching the discography'); S.artists = null;
+      if (opts.done) opts.done(r); else location.hash = '#/artist/' + r.id;
+    } catch (err) { e.target.disabled = false; toast(err.message, 'err'); }
+  };
+}
+
+/* ================================================================ library import */
+page(/^\/import$/, async (m, el) => {
+  el.innerHTML = '<div class="toolbar">' + tbtn('imp-rescan', 'refresh', 'Rescan folders') + '</div><div class="page"><h1>Library Import</h1>' +
+    '<p class="muted">Folders in your root folders that don\'t belong to any artist yet. Pick the right MusicBrainz artist and Audarr adopts the existing folder (nothing is moved or renamed).</p><div id="implist"><div class="loading">Scanning</div></div></div>';
+  const rows = await GET('/unmapped');
+  if (!S.roots.length) { $('#implist').innerHTML = '<div class="notice warn">' + icon('warn') + '<div>Add a root folder first: <a href="#/settings/media">Settings › Media Management</a></div></div>'; return; }
+  if (!rows.length) { $('#implist').innerHTML = '<div class="empty">' + icon('ok') + '<h2>Nothing to import</h2><p>Every folder in your root folders belongs to an artist.</p></div>'; return; }
+  $('#implist').innerHTML = '<div class="tablewrap"><table class="t"><thead><tr><th>Folder</th><th>MusicBrainz match</th><th></th></tr></thead><tbody>' +
+    rows.map((r, i) => '<tr data-i="' + i + '"><td class="mono small">' + esc(r.path) + '</td><td class="match"><button class="btn sm" data-act="imp-match" data-i="' + i + '">' + icon('search', 14) + ' Find match</button></td><td class="act"></td></tr>').join('') + '</tbody></table></div>';
+  window._imp = rows;
+  // auto-match the first 25 (MusicBrainz search is rate-limited)
+  for (let i = 0; i < Math.min(rows.length, 25); i++) { if (location.hash !== '#/import') break; await impMatch(i); }
+});
+async function impMatch(i) {
+  const tr = $('tr[data-i="' + i + '"]'); if (!tr) return;
+  const r = window._imp[i];
+  $('.match', tr).innerHTML = '<span class="dim">searching…</span>';
+  try {
+    const res = await GET('/libraryimport/match?path=' + encodeURIComponent(r.path));
+    r.cands = res.candidates;
+    if (!r.cands.length) { $('.match', tr).innerHTML = '<span class="muted">No match</span> <button class="btn sm" data-act="imp-manual" data-i="' + i + '">Search…</button>'; return; }
+    $('.match', tr).innerHTML = '<select data-i="' + i + '">' + r.cands.map((c, j) => '<option value="' + j + '">' + esc(c.name) + (c.disambiguation ? ' (' + esc(c.disambiguation) + ')' : '') + ' — ' + c.score + '%</option>').join('') + '</select>';
+    $('.act', tr).innerHTML = '<button class="btn sm primary" data-act="imp-add" data-i="' + i + '">Import</button>';
+  } catch (e) { $('.match', tr).innerHTML = '<span class="rej">' + esc(e.message) + '</span>'; }
+}
+ACT['imp-match'] = b => impMatch(+b.dataset.i);
+ACT['imp-rescan'] = () => route();
+ACT['imp-manual'] = b => { const r = window._imp[+b.dataset.i]; location.hash = '#/add?term=' + encodeURIComponent(r.path.split('/').pop()); };
+ACT['imp-add'] = b => {
+  const i = +b.dataset.i, r = window._imp[i], sel = $('tr[data-i="' + i + '"] select');
+  const c = r.cands[+sel.value];
+  addArtistModal(c, { path: r.path, done: () => { $('tr[data-i="' + i + '"]').remove(); S.artists = null; } });
+};
+
+/* ================================================================ artist details */
+page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
+  const a = await GET('/artist/' + m[1]);
+  const st = a.statistics;
+  const open = store('groupsClosed') || {};
+  const groups = {};
+  a.albums.forEach(al => { const g = al.album_type + (al.secondary_types.length ? ' · ' + al.secondary_types.join(', ') : ''); (groups[g] = groups[g] || []).push(al); });
+  const order = Object.keys(groups).sort((x, y) => (x === 'Album' ? -1 : y === 'Album' ? 1 : x.localeCompare(y)));
+  el.innerHTML = '<div class="toolbar">' + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + tbtn('ar-rename', 'rename', 'Preview rename') +
+    '<span class="sep"></span>' + tbtn('ar-edit', 'edit', 'Edit') + tbtn('ar-delete', 'trash', 'Delete') + '<span class="grow"></span>' +
+    tbtn('ar-expand', 'chevd', 'Expand all') + tbtn('ar-collapse', 'chevron', 'Collapse all') + '</div>' +
+    '<div class="hero"><div class="bg" style="background-image:url(' + B + '/api/v1/mediacover/artist/' + a.id + ')"></div><div class="in">' +
+    '<img class="pic" src="' + B + '/api/v1/mediacover/artist/' + a.id + '" onerror="this.style.visibility=\'hidden\'">' +
+    '<div style="min-width:0;flex:1"><h1>' + monBtn(a.monitored, 'ar-mon') + esc(a.name) + '</h1>' +
+    (a.disambiguation ? '<div style="color:#b9c2cf">' + esc(a.disambiguation) + '</div>' : '') +
+    '<div class="meta">' +
+    '<span class="chip" title="Artist folder">' + icon('folder', 14) + '<b class="mono" style="font-size:12px">' + esc(a.path) + '</b>' + (a.path_exists ? '' : ' <span class="pill warn">not created yet</span>') + '</span>' +
+    '<span class="chip">' + icon('disc', 14) + '<b>' + size(st.size) + '</b></span>' +
+    '<span class="chip">Quality <b>' + esc(a.quality_profile) + '</b></span><span class="chip">Metadata <b>' + esc(a.metadata_profile) + '</b></span>' +
+    '<span class="chip">' + (a.monitor_new === 'all' ? 'Monitors new albums' : 'Ignores new albums') + '</span>' +
+    (a.artist_type ? '<span class="chip">' + esc(a.artist_type) + (a.country ? ' · ' + esc(a.country) : '') + '</span>' : '') +
+    '<span class="chip"><a href="https://musicbrainz.org/artist/' + a.mbid + '" target="_blank" rel="noopener" style="color:#fff">' + icon('link', 14) + ' MusicBrainz</a></span>' +
+    '</div><div class="row" style="gap:18px;margin-bottom:12px;color:#dfe5ec"><span><b style="font-size:20px">' + st.tracks_have + '</b> / ' + st.tracks + ' tracks</span><span><b style="font-size:20px">' + a.albums.filter(x => x.file_count).length + '</b> / ' + a.albums.length + ' albums</span>' +
+    '<div style="flex:1;max-width:300px">' + progress(st.tracks_have, st.tracks) + '</div></div>' +
+    (a.overview ? '<div class="ov" id="ov">' + esc(a.overview) + '</div><a href="#" class="small" data-act="ar-ov">more</a>' : '') +
+    (a.status === 'refreshing' ? '<div class="notice info" style="margin-top:12px">' + icon('info') + '<div>Fetching the discography from MusicBrainz…</div></div>' : '') +
+    '</div></div></div><div class="page" style="padding-top:6px">' +
+    (a.unmapped && a.unmapped.length ? '<div class="notice warn">' + icon('warn') + '<div><b>' + a.unmapped.length + ' folder(s) in this artist\'s directory don\'t match any album</b> (not in the metadata profile, or named differently):<br>' + a.unmapped.map(u => '<span class="mono small">' + esc(u.path) + '</span> <a href="#" data-act="ar-mi" data-path="' + esc(u.path) + '" class="small">manual import</a>').join('<br>') + '</div></div>' : '') +
+    (!a.albums.length ? '<div class="empty">' + icon('disc') + '<h2>' + (a.status === 'refreshing' ? 'Loading albums…' : 'No albums match the metadata profile') + '</h2>' + (a.status === 'refreshing' ? '' : '<p>Try a broader metadata profile (Edit).</p>') + '</div>' : '') +
+    order.map(g => {
+      const als = groups[g], closed = open[g];
+      const have = als.filter(x => x.file_count).length;
+      return '<div class="albumgroup ' + (closed ? 'closed' : '') + '" data-g="' + esc(g) + '"><div class="gh" data-act="ar-group" data-g="' + esc(g) + '">' + icon(closed ? 'chevron' : 'chevd', 16) + '<h3>' + esc(g) + '</h3><span class="muted small">' + have + ' / ' + als.length + '</span><span class="spacer"></span>' +
+        '<button class="btn sm ghost" data-act="ar-monall" data-g="' + esc(g) + '" data-on="1">Monitor all</button><button class="btn sm ghost" data-act="ar-monall" data-g="' + esc(g) + '" data-on="0">Unmonitor all</button></div>' +
+        '<div class="tablewrap"><table class="t"><thead><tr><th style="width:30px"></th><th style="width:50px"></th><th>Title</th><th>Released</th><th>Tracks</th><th class="hide-sm">Quality</th><th class="hide-sm">Size</th><th>Status</th><th></th></tr></thead><tbody>' +
+        als.map(al => albumRow(al)).join('') + '</tbody></table></div></div>';
+    }).join('') + '</div>';
+  window._artist = a;
+  if (a.status === 'refreshing' && !refresh) setTimeout(() => { if (location.hash === '#/artist/' + a.id) refreshPage(); }, 4000);
+});
+function albumRow(al) {
+  const dl = al.download_status;
+  const st = dl ? (dl === 'blocked' ? 'blocked' : 'downloading') : al.status;
+  return '<tr data-al="' + al.id + '"><td>' + monBtn(al.monitored, 'al-mon', 'data-id="' + al.id + '"') + '</td><td>' + albumImg(al) + '</td>' +
+    '<td><a href="#" data-act="al-open" data-id="' + al.id + '"><b>' + esc(al.title) + '</b></a>' + (al.disambiguation ? ' <span class="dim small">(' + esc(al.disambiguation) + ')</span>' : '') + '</td>' +
+    '<td class="nowrap">' + fdate(al.release_date) + '</td><td style="width:110px">' + progress(al.tracks_have, al.track_count) + '</td>' +
+    '<td class="hide-sm">' + qpill(al.quality, al.quality_title) + (al.quality && !al.cutoff_met ? ' <span class="pill warn" title="Below the profile cutoff — Audarr will look for an upgrade">↑</span>' : '') + '</td>' +
+    '<td class="nowrap hide-sm">' + (al.size_on_disk ? size(al.size_on_disk) : '') + '</td><td>' + spill(st) + '</td>' +
+    '<td class="act"><button class="iconbtn" title="Automatic search" data-act="al-search" data-id="' + al.id + '">' + icon('search') + '</button>' +
+    '<button class="iconbtn" title="Interactive search (pick a release)" data-act="al-isearch" data-id="' + al.id + '">' + icon('user') + '</button>' +
+    '<button class="iconbtn" title="Tracks & files" data-act="al-open" data-id="' + al.id + '">' + icon('list') + '</button></td></tr>';
+}
+ACT['ar-ov'] = (b) => { $('#ov').classList.toggle('full'); b.textContent = $('#ov').classList.contains('full') ? 'less' : 'more'; };
+ACT['ar-group'] = (b, e) => { if (e.target.closest('button')) return; const g = b.dataset.g, o = store('groupsClosed') || {}; o[g] = !o[g]; store('groupsClosed', o); b.parentElement.classList.toggle('closed'); };
+ACT['ar-expand'] = () => { store('groupsClosed', {}); $$('.albumgroup').forEach(x => x.classList.remove('closed')); };
+ACT['ar-collapse'] = () => { const o = {}; $$('.albumgroup').forEach(x => { o[x.dataset.g] = true; x.classList.add('closed'); }); store('groupsClosed', o); };
+ACT['ar-mon'] = async () => { const a = window._artist; await PUT('/artist/' + a.id, { monitored: !a.monitored }); toast(a.name + (a.monitored ? ' unmonitored' : ' monitored')); refreshPage(); };
+ACT['ar-refresh'] = b => { b.classList.add('spin'); return command('RefreshArtist', { artist_id: window._artist.id }, 'Refresh ' + window._artist.name); };
+ACT['ar-search'] = () => command('ArtistSearch', { artist_id: window._artist.id }, 'Search ' + window._artist.name);
+ACT['ar-monall'] = async b => {
+  const ids = window._artist.albums.filter(al => (al.album_type + (al.secondary_types.length ? ' · ' + al.secondary_types.join(', ') : '')) === b.dataset.g).map(al => al.id);
+  await PUT('/album/monitor', { ids: ids, monitored: b.dataset.on === '1' }); refreshPage();
+};
+ACT['al-mon'] = async b => {
+  const on = !b.classList.contains('on');
+  await PUT('/album/monitor', { ids: [+b.dataset.id], monitored: on });
+  b.outerHTML = monBtn(on, 'al-mon', 'data-id="' + b.dataset.id + '"');
+};
+ACT['al-search'] = async b => {
+  b.disabled = true;
+  await command('AlbumSearch', { album_id: +b.dataset.id }, 'Album search');
+};
+ACT['ar-edit'] = () => {
+  const a = window._artist;
+  const m = modal('Edit ' + esc(a.name), formHtml([
+    { k: 'monitored', label: 'Monitored', type: 'checkbox' },
+    { k: 'monitor_new', label: 'Monitor new albums', type: 'select', options: [['all', 'All new albums'], ['none', 'None']] },
+    { k: 'quality_profile_id', label: 'Quality profile', type: 'select', options: S.profiles.map(p => [p.id, p.name]) },
+    { k: 'metadata_profile_id', label: 'Metadata profile', type: 'select', options: S.mprofiles.map(p => [p.id, p.name]), help: 'Changing it re-fetches the discography.' },
+    { k: 'path', label: 'Path', type: 'path', help: 'Where this artist\'s albums live.' },
+    { k: 'move_files', label: 'Move files to the new path', type: 'checkbox' }
+  ], a), { footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+  m.querySelector('[data-ok]').onclick = async () => { await PUT('/artist/' + a.id, readForm(m)); closeModal(m); toast('Saved'); refreshPage(); };
+};
+ACT['ar-delete'] = async () => {
+  const a = window._artist;
+  const r = await confirmBox('Delete ' + a.name, 'Remove <b>' + esc(a.name) + '</b> from Audarr?', 'Delete', true,
+    '<label class="chk" style="margin-top:14px"><input type="checkbox" name="files"> Delete the artist folder and its files <span class="dim small mono">' + esc(a.path) + '</span></label>');
+  if (!r) return;
+  await DEL('/artist/' + a.id + (r.files ? '?deleteFiles=1' : '')); S.artists = null; toast('Deleted ' + a.name); location.hash = '#/';
+};
+ACT['ar-rename'] = async () => {
+  const a = window._artist, items = await GET('/artist/' + a.id + '/rename');
+  if (!items.length) { modal('Preview rename', '<div class="empty">' + icon('ok') + '<p>All files already follow your naming format.</p></div>'); return; }
+  const m = modal('Rename ' + items.length + ' files', '<p class="muted">Naming format: <span class="mono">' + esc(S.config.media.standard_track_format) + '</span></p>' +
+    items.map(i => '<div style="margin:8px 0;padding-bottom:8px;border-bottom:1px solid var(--line)"><div class="mono small" style="color:var(--err)">− ' + esc(i.existing) + '</div><div class="mono small" style="color:var(--ok)">+ ' + esc(i.new) + '</div></div>').join(''),
+    { cls: 'wide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Rename</button>' });
+  m.querySelector('[data-ok]').onclick = () => { closeModal(m); command('RenameArtist', { artist_id: a.id }, 'Rename files'); };
+};
+ACT['ar-mi'] = b => manualImport(b.dataset.path, window._artist);
+
+/* ================================================================ album details (tracks + files + history + search) */
+ACT['al-open'] = b => albumModal(+b.dataset.id);
+ACT['al-isearch'] = b => albumModal(+b.dataset.id, 'search');
+async function albumModal(id, tab) {
+  const al = await GET('/album/' + id);
+  const m = modal(esc(al.title) + ' <span class="muted" style="font-weight:400">· ' + esc(al.artist_name) + '</span>', '<div id="altabs"></div>', { cls: 'xwide', noFocus: true,
+    footerLeft: '<button class="btn" data-act="al-search" data-id="' + al.id + '">' + icon('search', 16) + ' Automatic search</button><button class="btn" data-act="mi-open" data-id="' + al.id + '">' + icon('import', 16) + ' Manual import</button>' + (al.extra_files.length + al.tracks.filter(t => t.track_file_id).length ? '<button class="btn" data-act="al-delfiles" data-id="' + al.id + '">' + icon('trash', 16) + ' Delete files</button>' : '') });
+  m._album = al;
+  const tabs = [['tracks', 'Tracks & files'], ['search', 'Interactive search'], ['history', 'History'], ['release', 'Edition']];
+  const show = t => {
+    $('#altabs', m).innerHTML = '<div class="tabs">' + tabs.map(x => '<button data-tab="' + x[0] + '" class="' + (x[0] === t ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div><div id="altab"></div>';
+    $$('.tabs button', m).forEach(bt => bt.onclick = () => show(bt.dataset.tab));
+    ({ tracks: albumTracks, search: albumSearch, history: albumHistory, release: albumRelease })[t](m, al);
+  };
+  show(tab || 'tracks');
+}
+function albumTracks(m, al) {
+  const media = [...new Set(al.tracks.map(t => t.medium))];
+  $('#altab', m).innerHTML = '<div class="row" style="align-items:flex-start;gap:22px"><img src="' + B + '/api/v1/mediacover/album/' + al.id + '" style="width:180px;height:180px;border-radius:8px;object-fit:cover;background:var(--panel2);flex:none" onerror="this.style.visibility=\'hidden\'" class="hide-sm">' +
+    '<div style="flex:1;min-width:0"><div class="kv small" style="margin-bottom:12px"><div>Released</div><div>' + (fdate(al.release_date) || '—') + '</div><div>Type</div><div>' + esc(al.album_type) + (al.secondary_types.length ? ' · ' + esc(al.secondary_types.join(', ')) : '') + '</div>' +
+    '<div>Status</div><div>' + spill(al.download_status || al.status) + ' ' + qpill(al.quality, al.quality_title) + '</div><div>Tracks</div><div>' + al.tracks_have + ' of ' + al.track_count + ' · ' + size(al.size_on_disk) + '</div>' +
+    '<div>MusicBrainz</div><div><a href="https://musicbrainz.org/release-group/' + al.mbid + '" target="_blank" rel="noopener">release group</a>' + (al.release_mbid ? ' · <a href="https://musicbrainz.org/release/' + al.release_mbid + '" target="_blank" rel="noopener">tracklist release</a>' : '') + '</div></div>' +
+    '<div class="pathbox"><span class="k">Folder on disk</span>' + (al.folder ? esc(al.folder) : '<span class="dim">no files yet</span>') + '</div>' +
+    '<div class="pathbox" style="margin-top:6px"><span class="k">New imports go to</span>' + esc(al.expected_folder) + '</div></div></div>' +
+    '<table class="tracks" style="margin-top:16px"><tbody>' + al.tracks.map(t => (media.length > 1 && t.number === 1 ? '<tr><td colspan="5" style="padding-top:14px"><b>Disc ' + t.medium + '</b></td></tr>' : '') +
+      '<tr class="' + (t.track_file_id ? '' : 'miss') + '"><td class="n">' + (media.length > 1 ? t.medium + '-' : '') + t.number + '</td><td style="width:36%"><b>' + esc(t.title) + '</b> <span class="dim small">' + dur(t.duration) + '</span></td>' +
+      '<td class="path">' + (t.file_path ? esc(t.file_path) : '<span class="dim">missing</span>') + '</td><td class="nowrap small">' + (t.file_size ? size(t.file_size) : '') + '</td><td class="nowrap">' + qpill(t.file_quality, t.file_quality_title) + (t.bits ? ' <span class="dim small">' + t.bits + '-bit</span>' : t.bitrate ? ' <span class="dim small">' + t.bitrate + 'k</span>' : '') + '</td></tr>').join('') +
+    '</tbody></table>' + (!al.tracks.length ? '<div class="empty small">No tracklist yet (MusicBrainz has no release for this album).</div>' : '') +
+    (al.extra_files.length ? '<h3 style="margin:18px 0 6px;font-size:14px">Other files in this album (not matched to a track — often a duplicate copy in another format)</h3><table class="tracks"><tbody>' + al.extra_files.map(f => '<tr><td class="path">' + esc(f.path) + '</td><td class="nowrap small">' + size(f.size) + '</td><td>' + qpill(f.quality) + '</td><td class="act"><button class="iconbtn" title="Delete this file" data-act="tf-del" data-id="' + f.id + '">' + icon('trash', 16) + '</button></td></tr>').join('') + '</tbody></table>' : '');
+}
+async function albumSearch(m, al) {
+  const box = $('#altab', m);
+  box.innerHTML = '<div class="loading">Searching indexers</div>';
+  let r;
+  try { r = await GET('/release?albumId=' + al.id); } catch (e) { box.innerHTML = '<div class="notice err">' + esc(e.message) + '</div>'; return; }
+  const rels = r.releases;
+  m._rels = rels;
+  box.innerHTML = (r.errors.length ? '<div class="notice warn">' + icon('warn') + '<div>' + r.errors.map(esc).join('<br>') + '</div></div>' : '') +
+    (!rels.length ? '<div class="empty">' + icon('search') + '<h2>No results</h2><p>The indexers have nothing for “' + esc(al.artist_name + ' ' + al.title) + '”.</p></div>' :
+      '<div class="muted small" style="margin-bottom:8px">' + rels.length + ' results · ' + rels.filter(x => x.approved).length + ' acceptable. Rejected releases can still be grabbed manually.</div><div class="tablewrap"><table class="t"><thead><tr><th>Source</th><th>Title</th><th>Size</th><th class="hide-sm">Age</th><th>Quality</th><th>Score</th><th></th><th></th></tr></thead><tbody>' +
+      rels.map((x, i) => '<tr style="' + (x.approved ? '' : 'opacity:.72') + '"><td class="small nowrap">' + esc(x.indexer) + '</td><td style="word-break:break-word">' + (x.info_url ? '<a href="' + esc(x.info_url) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : esc(x.title)) + '</td>' +
+        '<td class="nowrap">' + size(x.size) + '</td><td class="nowrap hide-sm small">' + (x.age_days != null ? Math.round(x.age_days) + 'd' : '') + '</td><td class="nowrap">' + qpill(x.quality, x.quality_title) + (x.quality_inferred ? ' <span class="dim small" title="Not in the release name — estimated from the size">est.</span>' : '') + '</td><td class="score">' + x.score + '</td>' +
+        '<td>' + (x.approved ? '<span style="color:var(--ok)" title="Accepted">' + icon('ok') + '</span>' : '<span class="tip" style="color:var(--err)" title="' + esc(x.rejections.join('\n')) + '">' + icon('block') + '</span>') + '</td>' +
+        '<td class="act"><button class="btn sm ' + (x.approved ? 'primary' : '') + '" data-act="rel-grab" data-i="' + i + '">' + icon('download', 14) + '</button></td></tr>' +
+        (x.approved ? '' : '<tr><td></td><td colspan="7" style="padding-top:0"><ul class="rej" style="margin:0;padding-left:16px">' + x.rejections.map(j => '<li>' + esc(j) + '</li>').join('') + '</ul></td></tr>')).join('') + '</tbody></table></div>');
+}
+ACT['rel-grab'] = async b => {
+  const m = b.closest('.overlay'), x = m._rels[+b.dataset.i];
+  if (!x.approved && !(await confirmBox('Grab rejected release?', 'Audarr rejected this release:<ul class="rej">' + x.rejections.map(j => '<li>' + esc(j) + '</li>').join('') + '</ul>Grab it anyway?', 'Grab anyway'))) return;
+  b.disabled = true;
+  await POST('/release', { album_id: m._album.id, release: x });
+  toast('Sent to the download client: ' + x.title);
+  b.innerHTML = icon('check', 14);
+};
+async function albumHistory(m, al) {
+  $('#altab', m).innerHTML = !al.history.length ? '<div class="empty">No history yet.</div>' : historyTable(al.history, true);
+}
+function albumRelease(m, al) {
+  const rels = al.releases || [];
+  $('#altab', m).innerHTML = '<p class="muted">The tracklist comes from one release (edition) of this album. Audarr picks the most common official one; choose another if your copy has a different track list (deluxe, bonus tracks…).</p>' +
+    (!rels.length ? '<div class="empty">No releases loaded.</div>' : '<div class="tablewrap"><table class="t"><thead><tr><th></th><th>Title</th><th>Date</th><th>Country</th><th>Format</th><th>Tracks</th><th>Status</th></tr></thead><tbody>' +
+      rels.map(r => '<tr><td><input type="radio" name="rel" value="' + r.mbid + '" ' + (r.mbid === al.release_mbid ? 'checked' : '') + '></td><td>' + esc(r.title) + (r.disambiguation ? ' <span class="dim">(' + esc(r.disambiguation) + ')</span>' : '') + '</td><td>' + fdate(r.date) + '</td><td>' + esc(r.country) + '</td><td>' + esc(r.format) + '</td><td>' + r.tracks + '</td><td class="small">' + esc(r.status) + '</td></tr>').join('') +
+      '</tbody></table></div><div style="margin-top:12px"><button class="btn primary" data-act="rel-set">Use selected edition</button></div>');
+}
+ACT['rel-set'] = async b => {
+  const m = b.closest('.overlay'), v = $('input[name=rel]:checked', m);
+  if (!v) return;
+  await PUT('/album/' + m._album.id + '/release', { release_mbid: v.value });
+  toast('Tracklist updated'); closeModal(m); albumModal(m._album.id); refreshPage();
+};
+ACT['tf-del'] = async b => {
+  const m = b.closest('.overlay');
+  if (!(await confirmBox('Delete file', 'Delete this file from disk' + (S.config.media.recycle_bin ? ' (to the recycle bin)' : '') + '?', 'Delete', true))) return;
+  await POST('/trackfile/delete', { ids: [+b.dataset.id] }); toast('File deleted'); b.closest('tr').remove(); refreshPage();
+  if (m) { closeModal(m); albumModal(m._album.id); }
+};
+ACT['al-delfiles'] = async b => {
+  const m = b.closest('.overlay'), al = m._album;
+  const ids = al.tracks.filter(t => t.track_file_id).map(t => t.track_file_id).concat(al.extra_files.map(f => f.id));
+  if (!(await confirmBox('Delete files', 'Delete the ' + ids.length + ' files of <b>' + esc(al.title) + '</b> from disk' + (S.config.media.recycle_bin ? ' (to the recycle bin)' : '') + '?', 'Delete', true))) return;
+  await POST('/trackfile/delete', { ids: ids }); toast('Deleted ' + ids.length + ' files'); closeModal(m); refreshPage();
+};
+
+/* manual import: pick a folder (or use one), check the files, import into an album */
+ACT['mi-open'] = async b => {
+  const m = b.closest('.overlay'), al = m._album;
+  const p = await browseFolder('/data/downloads');
+  if (p) manualImport(p, null, al);
+};
+async function manualImport(path, artist, album) {
+  const r = await GET('/manualimport?path=' + encodeURIComponent(path));
+  const albums = album ? [album] : (artist ? artist.albums : []);
+  const m = modal('Manual import', '<div class="pathbox" style="margin-bottom:12px"><span class="k">From</span>' + esc(path) + '</div>' +
+    (r.executables.length ? '<div class="notice err">' + icon('warn') + '<div>This folder contains executables — possible malware. Audarr will not import it.</div></div>' : '') +
+    '<div class="form" style="grid-template-columns:120px 1fr;margin-bottom:12px"><label>Album</label><select id="mialbum">' + albums.map(x => '<option value="' + x.id + '">' + esc(x.title) + ' (' + year(x.release_date) + ')</option>').join('') + '</select>' +
+    '<label>Mode</label><select id="mimode"><option value="1">Import all files (skip the track-match check)</option><option value="0">Only if the tracks match the album</option></select></div>' +
+    '<div class="tablewrap"><table class="t"><thead><tr><th>File</th><th>Track</th><th>Title (tag)</th><th>Quality</th><th>Size</th></tr></thead><tbody>' +
+    r.files.map(f => '<tr><td class="mono small">' + esc(f.path.slice(path.length).replace(/^\//, '')) + '</td><td>' + (f.disc ? f.disc + '-' : '') + (f.track || '') + '</td><td>' + esc(f.title || '') + '</td><td>' + qpill(f.quality, f.quality_title) + '</td><td class="nowrap">' + size(f.size) + '</td></tr>').join('') +
+    '</tbody></table></div>' + (!r.files.length ? '<div class="empty">No audio files here.</div>' : ''),
+    { cls: 'wide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok ' + (r.files.length && !r.executables.length && albums.length ? '' : 'disabled') + '>Import ' + r.files.length + ' files</button>' });
+  const ok = m.querySelector('[data-ok]');
+  if (ok) ok.onclick = async () => {
+    await POST('/manualimport', { album_id: +$('#mialbum', m).value, path: path, force: $('#mimode', m).value === '1' });
+    closeModal(m); toast('Import queued'); setTimeout(refreshPage, 2500);
+  };
+}

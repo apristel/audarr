@@ -1,0 +1,296 @@
+"""Searching, grabbing, RSS sync and completed/failed download handling."""
+import threading
+import time
+
+from . import clients, config, db, decision, importer, indexers, library, notify, quality
+from .util import HttpError, log
+
+L = log('search')
+_grab_lock = threading.Lock()
+
+
+def _blocklist_for(album_id):
+    return [r['source_title'] for r in db.q('SELECT source_title FROM blocklist WHERE album_id=?', (album_id,))] + \
+           [r['guid'] for r in db.q('SELECT guid FROM blocklist WHERE album_id=? AND guid IS NOT NULL', (album_id,))]
+
+
+def _context(album_id):
+    al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
+    if not al:
+        raise ValueError('album not found')
+    ar = db.q1('SELECT * FROM artists WHERE id=?', (al['artist_id'],))
+    prof = library.quality_profile(ar['quality_profile_id'])
+    others = [r['title'] for r in db.q('SELECT title FROM albums WHERE artist_id=? AND id<>?', (ar['id'], al['id']))]
+    have = db.q1('''SELECT quality, COUNT(*) n FROM track_files WHERE album_id=? GROUP BY quality ORDER BY n DESC LIMIT 1''',
+                 (album_id,))
+    complete = False
+    if have:
+        st = library.get_album(album_id, with_tracks=False)
+        complete = st['status'] == 'downloaded'
+    return al, ar, prof, others, (have or {}).get('quality') if complete else None
+
+
+def evaluate_releases(album_id, releases):
+    al, ar, prof, others, have_q = _context(album_id)
+    bl = _blocklist_for(album_id)
+    s = config.get('search')
+    out = [decision.evaluate(r, ar, al, prof, others, have_q, bl, s, al.get('track_count') or 0) for r in releases]
+    return decision.rank(out)
+
+
+def search_album(album_id, interactive=False):
+    al, ar, _p, _o, _h = _context(album_id)
+    results, errors = [], []
+    for ix in indexers.enabled('search'):
+        try:
+            results.extend(indexers.search(ix, ar['name'], al['title']))
+        except HttpError as e:
+            errors.append('%s: %s' % (ix['name'], e))
+            L.warning('search on %s failed: %s', ix['name'], e)
+    db.x('UPDATE albums SET last_search=? WHERE id=?', (db.now(), album_id))
+    ranked = evaluate_releases(album_id, results)
+    if interactive:
+        return {'releases': [d.to_dict() for d in ranked], 'errors': errors}
+    best = next((d for d in ranked if d.approved), None)
+    if not best:
+        reason = ranked[0].rejections[0] if ranked else ('no results' if not errors else errors[0])
+        db.insert('history', {'date': db.now(), 'event': 'searchFailed', 'artist_id': ar['id'], 'album_id': album_id,
+                              'source_title': '', 'quality': None,
+                              'data': db.json_dumps({'results': len(results), 'reason': reason, 'errors': errors})})
+        return {'grabbed': False, 'results': len(results), 'reason': reason}
+    grab(album_id, best.release, best.quality)
+    return {'grabbed': True, 'title': best.release['title'], 'quality': best.quality}
+
+
+def active_download(album_id):
+    return db.q1("SELECT * FROM downloads WHERE album_id=? AND status IN ('queued','downloading','completed','importing')",
+                 (album_id,))
+
+
+def grab(album_id, release, qid=None, client_id=None):
+    with _grab_lock:
+        if active_download(album_id):
+            raise ValueError('album already has an active download')
+        al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
+        row, cli = clients.get(client_id) if client_id else clients.first_enabled()
+        if not cli:
+            raise ValueError('no download client configured (Settings > Download Clients)')
+        nzb = indexers.download_nzb(release)
+        did = cli.add(nzb, release['title'], clients.category(row))
+        qid = qid or quality.from_title(release['title'])
+        db.insert('downloads', {'album_id': album_id, 'artist_id': al['artist_id'], 'client_id': row['id'],
+                                'download_id': did, 'title': release['title'], 'indexer': release.get('indexer'),
+                                'quality': qid, 'size': release.get('size'), 'status': 'queued', 'added': db.now(),
+                                'updated': db.now(), 'guid': release.get('guid')})
+        db.insert('history', {'date': db.now(), 'event': 'grabbed', 'artist_id': al['artist_id'], 'album_id': album_id,
+                              'source_title': release['title'], 'quality': qid,
+                              'data': db.json_dumps({'indexer': release.get('indexer'), 'size': release.get('size'),
+                                                     'client': row['name'], 'download_id': did,
+                                                     'guid': release.get('guid')})})
+        L.info('Grabbed %s for album %s', release['title'], al['title'])
+    notify.send('grab', album_id=album_id, title=release['title'], quality=qid)
+    return did
+
+
+def search_missing(limit=None, cutoff=True):
+    """Scheduled 'search all missing' (+ cutoff unmet). Skips albums searched in the last 12h."""
+    limit = limit or config.get('search')['max_grabs_per_run']
+    rows, _ = library.wanted_missing(limit=1000)
+    if cutoff:
+        cut, _ = library.wanted_cutoff(limit=1000)
+        rows += cut
+    grabbed, searched = 0, 0
+    recent = time.time() - 12 * 3600
+    for al in rows:
+        if grabbed >= limit:
+            break
+        if (al.get('last_search') or 0) > recent or active_download(al['id']):
+            continue
+        searched += 1
+        try:
+            r = search_album(al['id'])
+            grabbed += 1 if r.get('grabbed') else 0
+        except Exception as e:
+            L.warning('search for %s failed: %s', al['title'], e)
+    return {'searched': searched, 'grabbed': grabbed}
+
+
+def rss_sync():
+    """Pull each indexer's newest audio posts and grab any that match a wanted album."""
+    rows, _ = library.wanted_missing(limit=5000)
+    cut, _ = library.wanted_cutoff(limit=5000)
+    wanted = {r['id']: r for r in rows + cut}
+    if not wanted:
+        return {'items': 0, 'grabbed': 0}
+    from .util import tokens
+    by_artist = {}
+    for al in wanted.values():
+        by_artist.setdefault(al['artist_id'], []).append(al)
+    artists = {a['id']: a for a in db.q('SELECT * FROM artists WHERE id IN (%s)' % ','.join(str(i) for i in by_artist))}
+    items, grabbed = 0, 0
+    for ix in indexers.enabled('rss'):
+        try:
+            feed = indexers.rss(ix)
+        except HttpError as e:
+            L.warning('RSS on %s failed: %s', ix['name'], e)
+            continue
+        items += len(feed)
+        for rel in feed:
+            rt = set(tokens(rel['title']))
+            for aid, als in by_artist.items():
+                at = [w for w in tokens(artists[aid]['name']) if w != 'the']
+                if not at or not all(w in rt for w in at):
+                    continue
+                for al in als:
+                    if active_download(al['id']):
+                        continue
+                    ds = evaluate_releases(al['id'], [rel])
+                    if ds and ds[0].approved:
+                        try:
+                            grab(al['id'], rel, ds[0].quality); grabbed += 1
+                        except Exception as e:
+                            L.warning('RSS grab failed: %s', e)
+                        break
+    return {'items': items, 'grabbed': grabbed}
+
+
+# ------------------------------------------------------------------ download handling
+def check_downloads():
+    """Poll clients, import completed downloads, handle failures. Safe to call often."""
+    active = db.q("SELECT * FROM downloads WHERE status IN ('queued','downloading','completed','importing')")
+    by_client = {}
+    for d in active:
+        by_client.setdefault(d['client_id'], []).append(d)
+    dl = config.get('download')
+    for cid, dls in by_client.items():
+        row, cli = clients.get(cid)
+        if not cli:
+            for d in dls:
+                _fail(d, 'download client was removed', blocklist=False)
+            continue
+        try:
+            st = cli.status([d['download_id'] for d in dls])
+        except HttpError as e:
+            L.warning('cannot reach %s: %s', row['name'], e)
+            continue
+        host = (db.jload(row['settings'], {}) or {}).get('host', '')
+        for d in dls:
+            s = st.get(str(d['download_id'])) or {'state': 'missing'}
+            state = s['state']
+            if state in ('queued', 'downloading', 'paused', 'processing'):
+                db.update('downloads', d['id'], {'status': 'downloading' if state != 'queued' else 'queued',
+                                                 'status_message': s.get('message'), 'updated': db.now()})
+            elif state == 'failed':
+                _fail(d, 'download failed in %s (%s)' % (row['name'], s.get('message')), blocklist=True,
+                      client=cli if dl['remove_failed'] else None)
+            elif state == 'missing':
+                if time.time() - (d['added'] or 0) > 300:
+                    _fail(d, 'download disappeared from %s' % row['name'], blocklist=False)
+            elif state == 'completed' and dl['enable_completed_handling']:
+                path = importer.map_remote_path(host, s.get('path'))
+                _import(d, path, cli if dl['remove_completed'] else None)
+
+
+def _import(d, path, cli=None, force=False):
+    db.update('downloads', d['id'], {'status': 'importing', 'output_path': path, 'updated': db.now()})
+    try:
+        r = importer.import_album(d['album_id'], path, d['title'], force=force, download_id=d['download_id'])
+    except importer.ImportBlocked as e:
+        db.update('downloads', d['id'], {'status': 'blocked', 'status_message': str(e), 'updated': db.now()})
+        db.insert('history', {'date': db.now(), 'event': 'importBlocked', 'artist_id': d['artist_id'],
+                              'album_id': d['album_id'], 'source_title': d['title'], 'quality': d['quality'],
+                              'data': db.json_dumps({'reason': str(e), 'path': path})})
+        L.warning('Import blocked for %s: %s', d['title'], e)
+        notify.send('failure', album_id=d['album_id'], title=d['title'], reason=str(e))
+        return {'ok': False, 'reason': str(e)}
+    except Exception as e:
+        db.update('downloads', d['id'], {'status': 'blocked', 'status_message': 'import error: %s' % e, 'updated': db.now()})
+        L.exception('Import error for %s', d['title'])
+        return {'ok': False, 'reason': str(e)}
+    db.update('downloads', d['id'], {'status': 'imported', 'status_message': '%d files' % r['imported'],
+                                     'updated': db.now()})
+    if cli:
+        try:
+            cli.remove(d['download_id'], delete_files=True)
+        except Exception as e:
+            L.warning('could not remove %s from client: %s', d['title'], e)
+    notify.send('import', album_id=d['album_id'], title=d['title'], quality=r.get('quality'))
+    return {'ok': True, 'result': r}
+
+
+def _fail(d, reason, blocklist=True, client=None):
+    db.update('downloads', d['id'], {'status': 'failed', 'status_message': reason, 'updated': db.now()})
+    db.insert('history', {'date': db.now(), 'event': 'downloadFailed', 'artist_id': d['artist_id'],
+                          'album_id': d['album_id'], 'source_title': d['title'], 'quality': d['quality'],
+                          'data': db.json_dumps({'reason': reason})})
+    if blocklist:
+        add_blocklist(d, reason)
+    if client:
+        try:
+            client.remove(d['download_id'], delete_files=True)
+        except Exception:
+            pass
+    L.warning('Download failed: %s (%s)', d['title'], reason)
+    notify.send('failure', album_id=d['album_id'], title=d['title'], reason=reason)
+    if blocklist and config.get('download')['redownload_failed']:
+        from . import jobs
+        jobs.enqueue('AlbumSearch', {'album_id': d['album_id']}, trigger='redownload')
+
+
+def add_blocklist(d, reason):
+    if not db.q1('SELECT id FROM blocklist WHERE album_id=? AND source_title=?', (d['album_id'], d['title'])):
+        db.insert('blocklist', {'date': db.now(), 'artist_id': d['artist_id'], 'album_id': d['album_id'],
+                                'source_title': d['title'], 'guid': d.get('guid'), 'indexer': d.get('indexer'),
+                                'reason': reason})
+
+
+def queue():
+    """Activity > Queue: active + blocked downloads with live progress."""
+    rows = db.q("""SELECT d.*, al.title album_title, ar.name artist_name, al.artist_id FROM downloads d
+                   LEFT JOIN albums al ON al.id=d.album_id LEFT JOIN artists ar ON ar.id=d.artist_id
+                   WHERE d.status IN ('queued','downloading','completed','importing','blocked') ORDER BY d.id DESC""")
+    by_client = {}
+    for r in rows:
+        if r['status'] in ('queued', 'downloading'):
+            by_client.setdefault(r['client_id'], []).append(r)
+    for cid, rs in by_client.items():
+        row, cli = clients.get(cid)
+        if not cli:
+            continue
+        try:
+            st = cli.status([r['download_id'] for r in rs])
+        except HttpError:
+            continue
+        for r in rs:
+            s = st.get(str(r['download_id'])) or {}
+            r['progress'] = s.get('progress')
+            r['left'] = s.get('left')
+            r['eta'] = s.get('eta')
+            r['client_state'] = s.get('state')
+    for r in rows:
+        r['quality_title'] = quality.title(r['quality'])
+    return rows
+
+
+def remove_from_queue(did, blocklist=False, remove_from_client=True):
+    d = db.q1('SELECT * FROM downloads WHERE id=?', (did,))
+    if not d:
+        return
+    if remove_from_client:
+        row, cli = clients.get(d['client_id'])
+        if cli:
+            try:
+                cli.remove(d['download_id'], delete_files=True)
+            except Exception as e:
+                L.warning('remove from client failed: %s', e)
+    if blocklist:
+        add_blocklist(d, 'removed by user')
+    db.update('downloads', did, {'status': 'removed', 'updated': db.now()})
+
+
+def retry_import(did, force=False):
+    d = db.q1('SELECT * FROM downloads WHERE id=?', (did,))
+    if not d:
+        raise ValueError('download not found')
+    row, cli = clients.get(d['client_id'])
+    return _import(d, d['output_path'], cli if config.get('download')['remove_completed'] else None, force=force)

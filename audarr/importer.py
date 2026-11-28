@@ -1,0 +1,366 @@
+"""Import a finished download into the library: unpack, sanity-check, match files to the album's tracks, rename,
+move/copy/hardlink, set permissions, replace lower-quality files (to the recycle bin), record history."""
+import os
+import shutil
+import subprocess
+import tarfile
+import time
+import zipfile
+
+from . import config, db, library, naming, quality, tags
+from .util import log, title_match
+
+L = log('import')
+ARCHIVES = ('.zip', '.rar', '.7z', '.tar', '.tgz', '.tar.gz')
+EXECUTABLE = ('.exe', '.scr', '.msi', '.bat', '.cmd', '.com', '.vbs', '.js', '.jar', '.lnk', '.ps1', '.apk')
+
+
+class ImportBlocked(Exception):
+    pass
+
+
+def map_remote_path(host, path):
+    """Download client reports its own path; translate with Settings > Download Clients > Remote Path Mappings."""
+    if not path:
+        return path
+    for m in db.q('SELECT * FROM remote_path_mappings ORDER BY LENGTH(remote_path) DESC'):
+        if m['host'] in (host, '*', '') and path.startswith(m['remote_path'].rstrip('/')):
+            return m['local_path'].rstrip('/') + path[len(m['remote_path'].rstrip('/')):]
+    return path
+
+
+def unpack(folder):
+    """Extract archives NZBGet/SAB left untouched (some posters zip the whole album)."""
+    did = 0
+    for root, _d, files in os.walk(folder):
+        for fn in files:
+            p = os.path.join(root, fn)
+            low = fn.lower()
+            if '.part' in low and not low.endswith('.part1.rar') and not low.endswith('.part01.rar') and low.endswith('.rar'):
+                continue
+            try:
+                if low.endswith('.zip'):
+                    with zipfile.ZipFile(p) as z:
+                        for m in z.infolist():
+                            target = os.path.realpath(os.path.join(root, m.filename))
+                            if not target.startswith(os.path.realpath(root) + os.sep):
+                                raise ImportBlocked('archive tries to write outside the download folder')
+                        z.extractall(root)
+                    did += 1
+                elif low.endswith(('.tar', '.tgz', '.tar.gz')):
+                    with tarfile.open(p) as t:
+                        t.extractall(root, filter='data')
+                    did += 1
+                elif low.endswith('.rar') and shutil.which('unrar'):
+                    subprocess.run(['unrar', 'x', '-o+', '-inul', p, root + '/'], timeout=600, check=False)
+                    did += 1
+                elif low.endswith(('.rar', '.7z')) and (shutil.which('7z') or shutil.which('7za')):
+                    subprocess.run([shutil.which('7z') or shutil.which('7za'), 'x', '-y', '-bd', '-o' + root, p],
+                                   timeout=600, check=False, stdout=subprocess.DEVNULL)
+                    did += 1
+            except ImportBlocked:
+                raise
+            except Exception as e:
+                L.warning('could not extract %s: %s', p, e)
+    return did
+
+
+def scan_download(folder):
+    exts = tuple(config.get('media')['allowed_extensions'])
+    audio, extras, bad = [], [], []
+    extra_exts = tuple(config.get('media')['extra_files'])
+    if os.path.isfile(folder):
+        return ([folder] if folder.lower().endswith(exts) else []), [], []
+    for root, _d, files in os.walk(folder):
+        for fn in files:
+            low = fn.lower()
+            p = os.path.join(root, fn)
+            if low.endswith(EXECUTABLE):
+                bad.append(p)
+            elif low.endswith(exts) and not fn.startswith('._') and 'sample' not in low.split('.')[0][-7:]:
+                audio.append(p)
+            elif low.endswith(extra_exts):
+                extras.append(p)
+    return sorted(audio), extras, bad
+
+
+def match_files(album_id, files):
+    """[(file, info, track|None)] matching each audio file to a track of the album."""
+    tracks = db.q('SELECT * FROM tracks WHERE album_id=? ORDER BY medium, number', (album_id,))
+    media = {t['medium'] for t in tracks} or {1}
+    by_pos = {(t['medium'], t['number']): t for t in tracks}
+    used, out = set(), []
+    infos = [(f, tags.read(f)) for f in files]
+    # disc numbers from folders when tags lack them
+    for f, info in infos:
+        if not info.get('disc'):
+            info['disc'] = library._disc_from_path(f + '/') or library._disc_from_path(f)
+    for f, info in infos:
+        t = None
+        disc = info.get('disc') or 1
+        if len(media) == 1:
+            disc = min(media)
+        cand = by_pos.get((disc, info.get('track')))
+        if cand and cand['id'] not in used and (not info.get('title') or not cand['title']
+                                                or title_match(info['title'], cand['title']) >= 0.5):
+            t = cand
+        if t is None and info.get('title'):
+            best, bs = None, 0.0
+            for c in tracks:
+                if c['id'] in used:
+                    continue
+                sc = title_match(info['title'], c['title'])
+                if sc > bs:
+                    best, bs = c, sc
+            if best and bs >= 0.6:
+                t = best
+        if t:
+            used.add(t['id'])
+        out.append((f, info, t))
+    return out, tracks
+
+
+def _set_perms(path, is_dir):
+    m = config.get('media')
+    if not m.get('set_permissions'):
+        return
+    try:
+        os.chmod(path, int(m['chmod_folder' if is_dir else 'chmod_file'], 8))
+        if m.get('chown') and ':' in m['chown']:
+            u, g = m['chown'].split(':', 1)
+            os.chown(path, int(u) if u else -1, int(g) if g else -1)
+    except (OSError, ValueError):
+        pass
+
+
+def _makedirs(path):
+    parts = []
+    p = path
+    while p and not os.path.isdir(p):
+        parts.append(p)
+        p = os.path.dirname(p)
+    for d in reversed(parts):
+        os.mkdir(d)
+        _set_perms(d, True)
+
+
+def _transfer(src, dst, mode):
+    if os.path.exists(dst):
+        recycle(dst)
+    if mode == 'hardlink':
+        try:
+            os.link(src, dst)
+            return 'hardlinked'
+        except OSError:
+            mode = 'copy'
+    if mode == 'move':
+        try:
+            os.rename(src, dst)
+            return 'moved'
+        except OSError:
+            pass                                    # cross-device: copy then delete
+        shutil.copy2(src, dst)
+        if os.path.getsize(dst) != os.path.getsize(src):
+            raise OSError('copy of %s is incomplete' % src)
+        os.remove(src)
+        return 'moved'
+    shutil.copy2(src, dst)
+    return 'copied'
+
+
+def recycle(path):
+    """Delete via the recycle bin when one is configured (Settings > Media Management)."""
+    bin_ = config.get('media').get('recycle_bin')
+    if not os.path.exists(path):
+        return
+    if bin_:
+        os.makedirs(bin_, exist_ok=True)
+        dst = os.path.join(bin_, os.path.basename(path.rstrip('/')))
+        if os.path.exists(dst):
+            dst += '.%d' % int(time.time())
+        shutil.move(path, dst)
+        try:
+            os.utime(dst, None)
+        except OSError:
+            pass
+    elif os.path.isdir(path):
+        shutil.rmtree(path)
+    else:
+        os.remove(path)
+
+
+def free_space_ok(path, need_bytes):
+    m = config.get('media')
+    if m.get('skip_free_space_check'):
+        return True
+    p = path
+    while p and not os.path.exists(p):
+        p = os.path.dirname(p)
+    try:
+        st = os.statvfs(p or '/')
+    except OSError:
+        return True
+    return st.f_bavail * st.f_frsize - need_bytes > m.get('min_free_space_mb', 1000) * 1e6
+
+
+def import_album(album_id, source, release_title='', force=False, mode=None, download_id=None):
+    """Returns a dict summary; raises ImportBlocked with a human reason when it refuses."""
+    al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
+    if not al:
+        raise ImportBlocked('album no longer in the library')
+    ar = db.q1('SELECT * FROM artists WHERE id=?', (al['artist_id'],))
+    media = config.get('media')
+    dl = config.get('download')
+    if not source or not os.path.exists(source):
+        raise ImportBlocked('download folder not found: %s (check Remote Path Mappings / container mounts)' % source)
+    if os.path.isdir(source):
+        unpack(source)
+    audio, extras, bad = scan_download(source)
+    if bad:
+        raise ImportBlocked('release contains executables (%s) — possible malware, not imported' % os.path.basename(bad[0]))
+    if not audio:
+        raise ImportBlocked('no audio files in the download')
+    if not al['track_count']:
+        try:
+            library.load_tracks(al)
+            al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
+        except Exception:
+            pass
+    matched, tracks = match_files(album_id, audio)
+    hits = [m for m in matched if m[2]]
+    expected = len(tracks)
+    if not force:
+        if len(audio) < min(dl['min_tracks_for_album'], expected or 99) and (al['album_type'] or '').lower() != 'single':
+            raise ImportBlocked('only %d audio file(s) — looks like a single/track, not the album' % len(audio))
+        if expected and len(hits) < max(1, int(expected * dl['min_track_match'] + 0.5)):
+            raise ImportBlocked('only %d of %d tracks match the album tracklist — probably a different release'
+                                % (len(hits), expected))
+    total = sum(os.path.getsize(f) for f in audio)
+    medium_count = max([t['medium'] for t in tracks] or [1])
+    folder = os.path.join(ar['path'], naming.album_folder(media, ar, al))
+    existing_folder = library.album_folder_on_disk(album_id)
+    if existing_folder and os.path.isdir(existing_folder):
+        folder = existing_folder                    # keep files together when upgrading/filling in
+    if not free_space_ok(folder, total):
+        raise ImportBlocked('not enough free space for %s' % folder)
+    _makedirs(folder)
+    mode = mode or media['import_mode']
+    imported, replaced, results = 0, 0, []
+    # unmatched files are bonus tracks of a deluxe edition only when there are a few of them; in a box set or
+    # discography they are other albums and must not be dumped into this album's folder
+    keep_unmatched = force or not expected or len(audio) <= max(expected * 1.6, expected + 6)
+    for f, info, t in matched:
+        ext = os.path.splitext(f)[1].lower()
+        if not t and not keep_unmatched:
+            results.append({'file': f, 'result': 'skipped', 'reason': 'not on this album\'s tracklist'})
+            continue
+        q = quality.from_file(ext, info.get('bits'), info.get('bitrate'), info.get('vbr'), info.get('codec'))
+        if t and media['rename_tracks']:
+            name = naming.track_filename(media, ar, al, t, q, ext, medium_count, original=f)
+        elif media['rename_tracks'] and info.get('track') and info.get('title'):
+            # bonus/extra track not on the tracklist: same naming, from its own tags
+            pseudo = {'number': info['track'], 'title': info['title'], 'medium': info.get('disc') or 1}
+            name = naming.track_filename(media, ar, al, pseudo, q, ext, medium_count, original=f)
+        else:
+            name = naming.clean_component(os.path.splitext(os.path.basename(f))[0], media['colon_replacement']) + ext
+        dst = os.path.join(folder, name)
+        if t and t.get('track_file_id'):
+            old = db.q1('SELECT * FROM track_files WHERE id=?', (t['track_file_id'],))
+            if old:
+                if not force and quality.rank(old['quality']) >= quality.rank(q) and os.path.exists(old['path']):
+                    results.append({'file': f, 'result': 'skipped', 'reason': 'existing file is as good or better'})
+                    continue
+                if os.path.exists(old['path']) and old['path'] != dst:
+                    recycle(old['path'])
+                db.x('UPDATE tracks SET track_file_id=NULL WHERE track_file_id=?', (old['id'],))
+                db.x('DELETE FROM track_files WHERE id=?', (old['id'],))
+                replaced += 1
+        if os.path.abspath(f) == os.path.abspath(dst):
+            how = 'in place'
+        else:
+            how = _transfer(f, dst, mode)
+        _set_perms(dst, False)
+        row = {'album_id': album_id, 'artist_id': ar['id'], 'path': dst, 'size': os.path.getsize(dst), 'quality': q,
+               'bits': info.get('bits'), 'bitrate': info.get('bitrate'), 'tag_title': (t or {}).get('title') or info.get('title'),
+               'tag_track': (t or {}).get('number') or info.get('track'), 'tag_disc': (t or {}).get('medium') or info.get('disc'),
+               'added': db.now(), 'release_group': release_title[:200]}
+        existing = db.q1('SELECT id FROM track_files WHERE path=?', (dst,))
+        if existing:
+            db.update('track_files', existing['id'], row)
+            fid = existing['id']
+        else:
+            fid = db.insert('track_files', row)
+        if t:
+            db.x('UPDATE tracks SET track_file_id=? WHERE id=?', (fid, t['id']))
+        imported += 1
+        results.append({'file': f, 'result': how, 'path': dst, 'track': (t or {}).get('title'), 'quality': q})
+    if media.get('import_extra_files'):
+        for e in extras:
+            low = os.path.basename(e).lower()
+            if low.endswith(('.jpg', '.png')) and not any(k in low for k in ('cover', 'folder', 'front')):
+                continue
+            dst = os.path.join(folder, 'cover' + os.path.splitext(low)[1] if low.endswith(('.jpg', '.png'))
+                               else os.path.basename(e))
+            if not os.path.exists(dst):
+                try:
+                    shutil.copy2(e, dst); _set_perms(dst, False)
+                except OSError:
+                    pass
+    library.link_tracks(album_id)
+    qs = [r['quality'] for r in results if r.get('quality')]
+    qmain = max(set(qs), key=qs.count) if qs else None
+    db.insert('history', {'date': db.now(), 'event': 'imported', 'artist_id': ar['id'], 'album_id': album_id,
+                          'source_title': release_title, 'quality': qmain,
+                          'data': db.json_dumps({'files': imported, 'replaced': replaced, 'folder': folder,
+                                                 'matched': len(hits), 'expected': expected,
+                                                 'download_id': download_id})})
+    L.info('Imported %s - %s: %d files (%d replaced) -> %s', ar['name'], al['title'], imported, replaced, folder)
+    if mode == 'move' and os.path.isdir(source) and media.get('delete_empty_folders'):
+        _cleanup_source(source)
+    return {'imported': imported, 'replaced': replaced, 'folder': folder, 'matched': len(hits), 'expected': expected,
+            'quality': qmain, 'files': results}
+
+
+def _cleanup_source(source):
+    exts = tuple(config.get('media')['allowed_extensions'])
+    for root, _d, files in os.walk(source):
+        if any(f.lower().endswith(exts) for f in files):
+            return
+    try:
+        shutil.rmtree(source)
+    except OSError:
+        pass
+
+
+def manual_import_candidates(path):
+    """For the Manual Import dialog: list audio files under a path with tags + guessed album."""
+    audio, _x, bad = scan_download(path)
+    out = []
+    for f in audio[:500]:
+        info = tags.read(f)
+        q, _ = library.file_quality(f, info)
+        out.append({'path': f, 'size': os.path.getsize(f), 'quality': q, 'quality_title': quality.title(q),
+                    'artist': info.get('artist'), 'album': info.get('album'), 'title': info.get('title'),
+                    'track': info.get('track'), 'disc': info.get('disc')})
+    return {'files': out, 'executables': bad}
+
+
+def rename_files(items):
+    """Apply a rename preview (list of {track_file_id,new})."""
+    done = 0
+    for it in items:
+        f = db.q1('SELECT * FROM track_files WHERE id=?', (it['track_file_id'],))
+        if not f or not os.path.exists(f['path']) or os.path.exists(it['new']):
+            continue
+        _makedirs(os.path.dirname(it['new']))
+        os.rename(f['path'], it['new'])
+        db.x('UPDATE track_files SET path=? WHERE id=?', (it['new'], f['id']))
+        old_dir = os.path.dirname(f['path'])
+        try:
+            if not os.listdir(old_dir):
+                os.rmdir(old_dir)
+        except OSError:
+            pass
+        done += 1
+    return done
+

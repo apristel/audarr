@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audarr — Log in</title><link rel="icon" href="__URL_BASE__/logo.svg"><link rel="stylesheet" href="__URL_BASE__/app.css">
+<style>body{display:flex;align-items:center;justify-content:center;min-height:100vh;background:radial-gradient(circle at 30% 20%,#1f3a32,var(--bg) 60%)}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:34px 32px;width:100%;max-width:360px;box-shadow:var(--shadow)}
+.box h1{display:flex;gap:10px;align-items:center;margin:0 0 22px;font-size:22px}.box img{width:36px}.box label{display:block;margin:12px 0 5px;color:var(--muted)}
+.box .btn{width:100%;justify-content:center;margin-top:20px;padding:10px}.err{color:var(--err);margin-top:12px;display:none}</style></head>
+<body><form class="box" method="post" action="__URL_BASE__/login">
+<h1><img src="__URL_BASE__/logo.svg" alt="">Audarr</h1>
+<label for="u">Username</label><input id="u" name="username" type="text" autocomplete="username" autofocus required>
+<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+<button class="btn primary" type="submit">Log in</button>
+<div class="err" id="err">Incorrect username or password.</div>
+</form><script>if (location.search.indexOf('failed') >= 0) document.getElementById('err').style.display = 'block';</script></body></html>

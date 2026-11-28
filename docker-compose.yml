@@ -1,0 +1,16 @@
+# Example: Audarr next to NZBGet. Mount the SAME paths NZBGet uses for downloads so no remote path mapping is needed.
+services:
+  audarr:
+    image: audarr:0.9.0
+    build: .
+    container_name: audarr
+    user: "1000:1000"                 # the user that owns your music library (PUID:PGID)
+    environment:
+      - TZ=America/Chicago
+    volumes:
+      - ./config:/config
+      - /path/to/downloads:/data/downloads
+      - /path/to/music:/data/media/Audio
+    ports:
+      - "8690:8690"
+    restart: unless-stopped

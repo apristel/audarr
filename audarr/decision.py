@@ -1,0 +1,196 @@
+"""Decision engine: is this indexer release the album we want, is it allowed, and how good is it?
+Every check yields a human-readable rejection so interactive search can show exactly why something was skipped.
+Built from a year of real-world misgrabs: TV episodes named after albums, singles, lone tracks, VA compilations,
+"feat." appearances, another album by the same band, malware .exe "FLAC"s, per-file indexer results."""
+import re
+
+from . import quality
+from .util import fold, tokens
+
+VIDEO = re.compile(
+    r'\bs\d{1,2}e\d{1,3}\b|\b\d{1,2}x\d{2}\b|\b(480|576|720|1080|2160)[pi]\b|\b(x26[45]|h\.?26[45]|hevc|xvid|divx|web-?dl|'
+    r'webrip|bluray|blu-ray|bdrip|brrip|hdtv|pdtv|dvdrip|tvrip|hdr|micro-hd|remux|documentary)\b|'
+    r'\.(mkv|mp4|avi|m4v|wmv|mov)\b', re.I)
+MALWARE = re.compile(r'\.(exe|scr|msi|bat|cmd|com|vbs|js|jar|lnk|ps1|apk|iso)\b|passworded|password protected', re.I)
+SINGLE = re.compile(r'(^|[\s._\-\[(])(single|cdm|cds|maxi)([\s._\-\])]|$)', re.I)
+TRACKISH = re.compile(r'^\d{1,2}[\s._-]')
+AUDIO_FILE = re.compile(r'\.(mp3|flac|m4a|ogg|opus|wav|wma)\s*$')    # case-sensitive: scene names end in .FLAC
+VA = re.compile(r'^(va|v\.a\.|various[ ._-]artists?)[\s._-]', re.I)
+FEAT = re.compile(r'[\[(\s._-](feat|ft|featuring)[\s._]', re.I)
+DISCOG = re.compile(r'\b(discography|anthology|collection|box[ ._-]?set|complete[ ._-]works|the[ ._-]complete|'
+                    r'greatest[ ._-]hits|best[ ._-]of|essential)\b', re.I)
+STOP = {'the', 'a', 'an', 'of', 'and', 'in', 'on', 'to', 'for'}
+NOISE = {'flac', 'mp3', 'aac', 'alac', 'ogg', 'web', 'webflac', 'cd', 'cdda', 'vinyl', 'lp', 'ep', 'album', 'remastered', 'remaster',
+         'deluxe', 'edition', 'expanded', 'reissue', 'retail', 'proper', 'repack', 'bonus', 'tracks', 'lossless', 'hi', 'res',
+         'hires', 'bit', 'khz', 'vbr', 'v0', 'cbr', 'kbps', 'us', 'uk', 'jp', 'eu', 'japan', 'japanese', 'german', 'germany',
+         'promo', 'advance', 'internal', 'limited', 'special', 'anniversary', 'version', 'stereo', 'mono', 'discography'}
+
+
+class Decision:
+    __slots__ = ('release', 'quality', 'score', 'rejections', 'approved')
+
+    def __init__(self, release):
+        self.release = release
+        self.quality = quality.from_title(release.get('title'))
+        self.score = 0.0
+        self.rejections = []
+        self.approved = False
+
+    def reject(self, why):
+        self.rejections.append(why)
+
+    def to_dict(self):
+        r = dict(self.release)
+        r.update({'quality': self.quality, 'quality_title': quality.title(self.quality), 'score': round(self.score, 1),
+                  'rejections': self.rejections, 'approved': self.approved})
+        return r
+
+
+def _contains_seq(hay, needle):
+    n = len(needle)
+    for i in range(len(hay) - n + 1):
+        if hay[i:i + n] == needle:
+            return i
+    return -1
+
+
+def evaluate(release, artist, album, profile, other_titles=(), have_quality=None, blocklist=(), settings=None,
+             expected_tracks=0):
+    """release: {title,size,indexer,guid,grabs,age_days,...}. Returns a Decision."""
+    s = settings or {}
+    d = Decision(release)
+    title = release.get('title') or ''
+    ft = fold(title)
+    tl = tokens(title)
+    tset = set(tl)
+    size_mb = (release.get('size') or 0) / 1e6
+
+    # --- safety + not-music checks
+    if MALWARE.search(title):
+        d.reject('Possible malware / executable in name')
+    cats = [int(c) for c in (release.get('categories') or []) if str(c).isdigit()]
+    if any((c // 1000) % 100 in (2, 5, 6) for c in cats):
+        d.reject('Indexer filed it under Movies/TV')
+    if VIDEO.search(title):
+        d.reject('Looks like a video / TV episode')
+    if VA.search(title):
+        d.reject('Various-artists compilation')
+    if AUDIO_FILE.search(title.strip()):
+        d.reject('A single audio file, not an album post')
+    if SINGLE.search(ft) and (album.get('album_type') or '').lower() != 'single':
+        d.reject('Release is a single')
+    if TRACKISH.match(ft):
+        d.reject('Looks like one track ("01-…")')
+    for w in s.get('reject_words') or []:
+        if w and w.lower() in ft:
+            d.reject('Contains rejected word "%s"' % w)
+    for w in s.get('required_words') or []:
+        if w and w.lower() not in ft:
+            d.reject('Missing required word "%s"' % w)
+
+    # --- size
+    if size_mb:
+        if size_mb < (s.get('min_size_mb') or 20):
+            d.reject('Too small (%.0f MB)' % size_mb)
+        elif s.get('max_size_mb') and size_mb > s['max_size_mb']:
+            d.reject('Too large (%.0f MB)' % size_mb)
+
+    # --- artist must be named, as whole words, before any "feat." and before the album words
+    atoks = [w for w in tokens(artist.get('name')) if w != 'the'] or tokens(artist.get('name'))
+    m = FEAT.search(ft)
+    head = tokens(ft[:m.start()]) if m else tl
+    ap = _contains_seq(head, atoks) if atoks else 0
+    if ap < 0:
+        # tolerate "Artist & The Band" credits: all artist words present in head in order-ish
+        if not atoks or not all(w in set(head) for w in atoks):
+            d.reject('Artist name not found (or only as "feat.")')
+            ap = None
+    # what follows the credited artist(s) is where the album title should be ("Ryan Bingham And The Dead Horses-Junky Star")
+    rest = tl
+    if ap is not None and ap >= 0:
+        ctoks = tokens(album.get('artist_credit') or '')
+        if ctoks and len(ctoks) > len(atoks) and _contains_seq(tl, ctoks) == ap:
+            rest = tl[ap + len(ctoks):]
+        else:
+            rest = tl[ap + len(atoks):]
+    rset = set(rest)
+    words = tokens(album.get('title'))
+    core = [w for w in words if w not in STOP] or words
+    self_titled = set(core) <= set(atoks)
+    if self_titled and core and ap is not None and ap >= 0:
+        # "Beyonce-BEYONCE-2013" or "Skid Row - 1989 - FLAC" are the self-titled album; "Beyonce-BDay-…" is not
+        twice = _contains_seq(tl[ap + len(atoks):], atoks) >= 0
+        extra = [w for w in rest[:-1] if w not in NOISE and not re.match(r'^(19|20)\d\d$|^\d+(bit|khz|k)?$', w)]
+        if not twice and extra:
+            d.reject('Not the self-titled album (another title follows the artist name)')
+    if core:
+        hit = sum(1 for w in core if w in (tset if self_titled else rset))
+        need = len(core) - (1 if len(core) > 3 else 0)
+        joined = ''.join(words)
+        if hit < need and not (len(joined) >= 4 and joined in ''.join(rest if not self_titled else tl)):     # "E=MC²" vs "EMC2"
+            d.reject('Album title not found')
+    alt = [w for w in words if w not in atoks]
+    aq = next((i for i, w in enumerate(tl) if w in alt), None)
+    if ap is not None and ap >= 0 and aq is not None and ap > aq and core:
+        d.reject('Artist name appears after the album title (different artist?)')
+
+    # --- another album by the same artist?
+    mine = set(words)
+
+    def start(ws):
+        i = _contains_seq(rest, ws)
+        return i if i >= 0 else min((rest.index(w) for w in ws if w in rest), default=-1)
+    my_start = start([w for w in words if w not in STOP] or words)
+    for o in other_titles:
+        ot = set(tokens(o)) - STOP
+        if ot and not ot <= mine and ot <= rset and len(''.join(ot)) >= 5 and len(ot) >= len(mine - STOP):
+            # both titles in the name ("…And The Dead Horses-Junky Star"): the LATER one is the album
+            if my_start >= 0 and core and all(w in rset for w in core) and start([w for w in tokens(o) if w not in STOP]) < my_start:
+                continue
+            d.reject('Looks like a different album: %s' % o)
+            break
+
+    if DISCOG.search(ft) and not DISCOG.search(fold(album.get('title'))):
+        d.reject('Discography / box set / best-of')
+
+    # --- unknown quality (scene "WEB" posts without a codec): infer from size per track
+    if d.quality == 'unknown' and size_mb and expected_tracks:
+        per = size_mb / float(expected_tracks)
+        d.quality = 'flac' if per >= 18 else ('mp3-320' if per >= 6 else 'mp3-vbr')
+        release['quality_inferred'] = True
+
+    # --- profile
+    if profile:
+        if not quality.allowed(profile, d.quality) and not (d.quality == 'unknown' and 'mp3-vbr' in profile['items']):
+            d.reject('%s is not allowed by profile "%s"' % (quality.title(d.quality), profile.get('name')))
+        if have_quality:
+            if not quality.is_upgrade(profile, have_quality, d.quality):
+                d.reject('Not an upgrade over existing %s' % quality.title(have_quality))
+
+    # --- blocklist
+    bl = {b.lower() for b in blocklist}
+    if title.lower() in bl or (release.get('guid') or '').lower() in bl:
+        d.reject('Blocklisted (failed or rejected before)')
+
+    # --- score: quality first, then sanity
+    d.score = quality.rank(d.quality) * 10.0 - (20 if release.get('quality_inferred') else 0)
+    if ap == 0:
+        d.score += 25                                  # "Artist - Album" form is the most reliable
+    if size_mb:
+        per_track = size_mb / max(expected_tracks or 10, 1)
+        if quality.lossless(d.quality):
+            d.score += 15 if 12 <= per_track <= 150 else -10
+        else:
+            d.score += 15 if 3 <= per_track <= 25 else -10
+    d.score += min(release.get('grabs') or 0, 100) * 0.1
+    if re.search(r'\b(web|cd)\b', ft):
+        d.score += 3
+    if re.search(r'\b(vinyl|lp)\b', ft) and quality.lossless(d.quality):
+        d.score -= 5                                   # vinyl rips: more often noisy/odd track splits
+    d.score -= min(release.get('age_days') or 0, 3650) / 365.0
+    d.approved = not d.rejections
+    return d
+
+
+def rank(decisions):
+    return sorted(decisions, key=lambda d: (d.approved, d.score), reverse=True)

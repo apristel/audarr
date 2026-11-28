@@ -1,0 +1,261 @@
+"""Metadata: MusicBrainz (public server or a local mirror) for artists, albums (release groups) and tracklists;
+Cover Art Archive for covers; Deezer (no key) for artist photos; Wikipedia for overviews.
+
+The discography resolver is the part Lidarr gets wrong. Rules:
+  * one entry per MusicBrainz release GROUP (editions/reissues/remasters are releases inside it, never separate albums)
+  * only groups that have at least one release with an allowed status (Official by default -> no bootlegs)
+  * filtered by the metadata profile's primary + secondary types ("Studio" = no secondary type)
+  * the tracklist comes from the most representative release (official, digital/CD, earliest, common track count)"""
+import threading
+import time
+import urllib.parse
+
+from . import config
+from .util import RateLimiter, http, HttpError, log, norm, similarity
+
+L = log('metadata')
+_limiters = {}
+_lim_lock = threading.Lock()
+_cache = {}
+_cache_lock = threading.Lock()
+
+
+def _limiter(kind, rate):
+    with _lim_lock:
+        k = (kind, rate)
+        if k not in _limiters:
+            _limiters[k] = RateLimiter(rate)
+        return _limiters[k]
+
+
+def _mb(path, params, search=False):
+    m = config.get('metadata')
+    base = (m['musicbrainz_search_url'] if search else m['musicbrainz_url']).rstrip('/')
+    rate = m['search_rate_limit'] if search else m['musicbrainz_rate_limit']
+    params = dict(params or {}, fmt='json')
+    url = '%s/%s?%s' % (base, path.lstrip('/'), urllib.parse.urlencode(params))
+    with _cache_lock:
+        hit = _cache.get(url)
+        if hit and time.time() - hit[0] < 600:
+            return hit[1]
+    last = None
+    for attempt in range(4):
+        _limiter(base, rate).wait()
+        try:
+            r = http(url, timeout=30)
+            with _cache_lock:
+                if len(_cache) > 2000:
+                    _cache.clear()
+                _cache[url] = (time.time(), r)
+            return r
+        except HttpError as e:
+            last = e
+            if e.status in (503, 429, 502, 504) or e.status is None:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    raise last
+
+
+# ------------------------------------------------------------------ search
+def search_artist(term, limit=15):
+    term = (term or '').strip()
+    if not term:
+        return []
+    if term.lower().startswith('mbid:') or (len(term) == 36 and term.count('-') == 4):
+        mbid = term.split(':', 1)[-1].strip()
+        a = _mb('artist/%s' % mbid, {})
+        return [_artist_summary(a, 100)]
+    r = _mb('artist', {'query': term, 'limit': limit}, search=True) or {}
+    out = [_artist_summary(a, a.get('score', 0)) for a in r.get('artists', [])]
+    return out
+
+
+def _artist_summary(a, score):
+    return {'mbid': a.get('id'), 'name': a.get('name'), 'sort_name': a.get('sort-name'),
+            'disambiguation': a.get('disambiguation') or '', 'type': a.get('type') or '',
+            'country': a.get('country') or (a.get('area') or {}).get('name') or '',
+            'score': int(score or 0), 'begin': (a.get('life-span') or {}).get('begin') or ''}
+
+
+def artist(mbid):
+    a = _mb('artist/%s' % mbid, {'inc': 'url-rels+aliases'})
+    out = _artist_summary(a, 100)
+    out['urls'] = [r.get('url', {}).get('resource') for r in a.get('relations', []) if r.get('url')]
+    return out
+
+
+# ------------------------------------------------------------------ discography
+def _browse(path, params, key):
+    items, offset = [], 0
+    while True:
+        r = _mb(path, dict(params, limit=100, offset=offset)) or {}
+        page = r.get(key, [])
+        items.extend(page)
+        total = r.get('%s-count' % key.rstrip('s')) or r.get('count') or len(items)
+        offset += len(page)
+        if not page or offset >= total or offset > 5000:
+            break
+    return items
+
+
+def discography(mbid, profile):
+    """Release groups for the artist that pass the metadata profile. Returns albums sorted by date."""
+    statuses = {s.lower() for s in profile.get('release_statuses') or ['Official']}
+    prims = {p.lower() for p in profile.get('primary_types') or ['Album']}
+    secs = {x.lower() for x in profile.get('secondary_types') or ['Studio']}
+    groups = {}
+    # all release groups (fast, gives types + first-release-date)
+    for rg in _browse('release-group', {'artist': mbid, 'inc': 'artist-credits'}, 'release-groups'):
+        groups[rg['id']] = {'rg': rg, 'statuses': set()}
+    # which groups have a release with an allowed status (bootleg-only groups drop out)
+    for rel in _browse('release', {'artist': mbid, 'inc': 'release-groups+artist-credits',
+                                   'status': '|'.join(sorted(statuses)) or 'official'}, 'releases'):
+        rg = rel.get('release-group') or {}
+        if not rg.get('id'):
+            continue
+        if rg['id'] not in groups:
+            groups[rg['id']] = {'rg': rg, 'statuses': set()}
+        g = groups[rg['id']]
+        g['statuses'].add((rel.get('status') or '').lower())
+        if not g['rg'].get('artist-credit') and rel.get('artist-credit'):
+            g['rg']['artist-credit'] = rel['artist-credit']        # groups only reachable via a release (band credits)
+    out = []
+    for gid, g in groups.items():
+        rg = g['rg']
+        prim = (rg.get('primary-type') or 'Other')
+        sec = [x for x in (rg.get('secondary-types') or [])]
+        if prim.lower() not in prims:
+            continue
+        if not sec and 'studio' not in secs:
+            continue
+        if sec and not all(x.lower() in secs for x in sec):
+            continue
+        if statuses and not (g['statuses'] & statuses):
+            continue
+        credit = ''.join((c.get('name') or '') + (c.get('joinphrase') or '') for c in rg.get('artist-credit') or [])
+        out.append({'mbid': gid, 'title': rg.get('title'), 'disambiguation': rg.get('disambiguation') or '',
+                    'artist_credit': credit,
+                    'album_type': prim, 'secondary_types': sec, 'release_date': rg.get('first-release-date') or ''})
+    out.sort(key=lambda a: (a['release_date'] or '9999', a['title']))
+    return out
+
+
+def releases(rg_mbid):
+    """All releases of a group with media/track counts (for picking the tracklist / letting the user choose)."""
+    rels = _browse('release', {'release-group': rg_mbid, 'inc': 'media'}, 'releases')
+    out = []
+    for r in rels:
+        media = r.get('media') or []
+        out.append({'mbid': r['id'], 'title': r.get('title'), 'status': r.get('status') or '',
+                    'date': r.get('date') or '', 'country': r.get('country') or '',
+                    'format': ', '.join(sorted({m.get('format') or '?' for m in media})),
+                    'tracks': sum(m.get('track-count') or 0 for m in media), 'media': len(media),
+                    'disambiguation': r.get('disambiguation') or ''})
+    return out
+
+
+def pick_release(rels):
+    """Most representative release: official, then the most common track count, then digital/CD, then earliest."""
+    if not rels:
+        return None
+    official = [r for r in rels if r['status'].lower() == 'official'] or rels
+    counts = {}
+    for r in official:
+        counts[r['tracks']] = counts.get(r['tracks'], 0) + 1
+    common = max(counts.items(), key=lambda kv: (kv[1], -kv[0]))[0]
+    pool = [r for r in official if r['tracks'] == common] or official
+
+    def key(r):
+        fmt = r['format'].lower()
+        pref = 0 if 'digital' in fmt else (1 if 'cd' in fmt else 2)
+        ctry = 0 if r['country'] in ('XW', 'US', 'GB', 'XE') else 1
+        return (pref, ctry, r['date'] or '9999', r['disambiguation'] != '')
+    return sorted(pool, key=key)[0]
+
+
+def tracklist(release_mbid):
+    r = _mb('release/%s' % release_mbid, {'inc': 'recordings'}) or {}
+    out = []
+    for mi, m in enumerate(r.get('media') or [], 1):
+        for t in m.get('tracks') or []:
+            try:
+                num = int(t.get('position') or t.get('number') or 0)
+            except ValueError:
+                num = 0
+            out.append({'mbid': (t.get('recording') or {}).get('id'), 'medium': m.get('position') or mi,
+                        'number': num, 'title': t.get('title') or (t.get('recording') or {}).get('title') or '',
+                        'duration': int((t.get('length') or 0) / 1000) or None})
+    return out
+
+
+# ------------------------------------------------------------------ images + overview
+def cover_url(rg_mbid, size=500):
+    return 'https://coverartarchive.org/release-group/%s/front-%d' % (rg_mbid, size)
+
+
+def deezer_artist_image(name):
+    if not config.get('metadata')['use_deezer_images']:
+        return None
+    try:
+        r = http('https://api.deezer.com/search/artist?q=%s&limit=5' % urllib.parse.quote(name), timeout=10) or {}
+        best = None
+        for a in r.get('data') or []:
+            if norm(a.get('name')) == norm(name):
+                best = a; break
+            if best is None and similarity(a.get('name'), name) >= 0.8:
+                best = a
+        if best and 'artist/images//' not in (best.get('picture_xl') or ''):
+            return best.get('picture_xl') or best.get('picture_big')
+    except HttpError:
+        pass
+    return None
+
+
+def deezer_album_cover(artist_name, title):
+    try:
+        r = http('https://api.deezer.com/search/album?q=%s&limit=5' % urllib.parse.quote('%s %s' % (artist_name, title)),
+                 timeout=10) or {}
+        for a in r.get('data') or []:
+            if similarity((a.get('artist') or {}).get('name'), artist_name) >= 0.6 and similarity(a.get('title'), title) >= 0.6:
+                return a.get('cover_xl') or a.get('cover_big')
+    except HttpError:
+        pass
+    return None
+
+
+def wikipedia_overview(urls):
+    if not config.get('metadata')['use_wikipedia_overview']:
+        return None
+    title = None
+    for u in urls or []:
+        if u and 'en.wikipedia.org/wiki/' in u:
+            title = u.rsplit('/wiki/', 1)[1]
+    if not title:
+        for u in urls or []:
+            if u and 'wikidata.org/wiki/' in u:
+                qid = u.rstrip('/').rsplit('/', 1)[1]
+                try:
+                    wd = http('https://www.wikidata.org/wiki/Special:EntityData/%s.json' % qid, timeout=15) or {}
+                    ent = (wd.get('entities') or {}).get(qid) or {}
+                    title = ((ent.get('sitelinks') or {}).get('enwiki') or {}).get('title')
+                except HttpError:
+                    pass
+    if not title:
+        return None
+    try:
+        s = http('https://en.wikipedia.org/api/rest_v1/page/summary/%s' % urllib.parse.quote(title.replace(' ', '_')),
+                 timeout=15) or {}
+        return s.get('extract')
+    except HttpError:
+        return None
+
+
+def test():
+    """Settings > Metadata 'Test' button."""
+    t0 = time.time()
+    a = artist('b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d')      # The Beatles
+    t1 = time.time()
+    s = search_artist('radiohead', limit=1)
+    return {'ok': True, 'lookup_ms': int((t1 - t0) * 1000), 'search_ms': int((time.time() - t1) * 1000),
+            'lookup_name': a.get('name'), 'search_hit': (s[0]['name'] if s else None)}

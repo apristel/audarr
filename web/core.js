@@ -1,0 +1,348 @@
+/* Audarr web UI — core: API, router, icons, modals, toasts, forms, shared caches. No build step, no framework. */
+'use strict';
+const B = window.URL_BASE || '';
+const $ = (s, el) => (el || document).querySelector(s);
+const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ACT = {};          // data-act handlers
+const PAGES = [];        // [regex, render]
+const S = { profiles: null, mprofiles: null, roots: null, config: null, health: [], artists: null };
+
+/* ---------------------------------------------------------------- API */
+async function api(path, opts) {
+  opts = opts || {};
+  const init = { method: opts.method || 'GET', headers: { 'Accept': 'application/json' }, credentials: 'same-origin' };
+  if (opts.body !== undefined) { init.body = JSON.stringify(opts.body); init.headers['Content-Type'] = 'application/json'; }
+  let r;
+  try { r = await fetch(B + '/api/v1' + path, init); }
+  catch (e) { throw new Error('Cannot reach Audarr — is it running?'); }
+  if (r.status === 401) { location.href = B + '/login'; throw new Error('Not logged in'); }
+  let data = null;
+  const txt = await r.text();
+  try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = txt; }
+  if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+  return data;
+}
+const GET = p => api(p);
+const POST = (p, b) => api(p, { method: 'POST', body: b || {} });
+const PUT = (p, b) => api(p, { method: 'PUT', body: b || {} });
+const DEL = (p, b) => api(p, { method: 'DELETE', body: b });
+
+async function command(name, body, label) {
+  const c = await POST('/command', Object.assign({ name: name }, body || {}));
+  toast((label || name) + ' started', 'info');
+  watchCommand(c.id, label || name);
+  return c;
+}
+function watchCommand(id, label, onDone) {
+  let n = 0;
+  const tick = async () => {
+    n++;
+    let c;
+    try { c = await GET('/command/' + id); } catch (e) { return; }
+    if (c.status === 'completed') { toast(label + ' finished' + (c.message && c.message !== 'done' ? ' — ' + c.message : '')); (onDone || refreshPage)(c); return; }
+    if (c.status === 'failed') { toast(label + ' failed: ' + c.message, 'err'); return; }
+    setTimeout(tick, n < 10 ? 1500 : 4000);
+  };
+  setTimeout(tick, 1200);
+}
+
+/* ---------------------------------------------------------------- formatting */
+function size(n) {
+  n = Number(n || 0); if (!n) return '0 B';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i < 2 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
+}
+function fdate(d) {
+  if (!d) return '';
+  if (typeof d === 'number') d = new Date(d * 1000);
+  else if (/^\d{4}$/.test(d)) return d;
+  else if (/^\d{4}-\d{2}$/.test(d)) { const x = new Date(d + '-01T00:00:00'); return x.toLocaleDateString(undefined, { year: 'numeric', month: 'short' }); }
+  else d = new Date(String(d).length === 10 ? d + 'T00:00:00' : d);
+  if (isNaN(d)) return '';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+function ago(ts) {
+  if (!ts) return 'never';
+  const s = Date.now() / 1000 - ts, f = Math.abs(s), fut = s < 0;
+  const v = f < 60 ? [Math.round(f), 'second'] : f < 3600 ? [Math.round(f / 60), 'minute'] : f < 86400 ? [Math.round(f / 3600), 'hour'] : [Math.round(f / 86400), 'day'];
+  const t = v[0] + ' ' + v[1] + (v[0] === 1 ? '' : 's');
+  return fut ? 'in ' + t : t + ' ago';
+}
+function dur(s) { s = Math.round(s || 0); if (!s) return ''; return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function year(d) { return d ? String(d).slice(0, 4) : ''; }
+const LOSSLESS = ['flac', 'flac-24', 'alac', 'wav', 'wavpack'];
+function qpill(q, title) { if (!q) return ''; return '<span class="pill ' + (LOSSLESS.includes(q) ? 'q-lossless' : 'blue') + '">' + esc(title || q) + '</span>'; }
+const STATUS = {
+  downloaded: ['ok', 'Downloaded'], partial: ['warn', 'Partial'], missing: ['err', 'Missing'], upcoming: ['blue', 'Upcoming'],
+  unmonitored: ['', 'Unmonitored'], queued: ['purple', 'Queued'], downloading: ['purple', 'Downloading'], importing: ['purple', 'Importing'],
+  completed: ['purple', 'Importing'], blocked: ['warn', 'Import blocked'], failed: ['err', 'Failed'], imported: ['ok', 'Imported'],
+  mismatch: ['err', 'Wrong files?']
+};
+function spill(st) { const s = STATUS[st] || ['', st]; return '<span class="pill ' + s[0] + '"' + (st === 'mismatch' ? ' title="The files in this album\'s folder don\'t match its tracklist — probably a different album was downloaded. Open it to compare, then search again."' : '') + '>' + esc(s[1]) + '</span>'; }
+function initials(n) { return esc((n || '?').replace(/^the\s+/i, '').split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase()); }
+function artistImg(a, cls) {
+  return '<img class="' + (cls || '') + '" loading="lazy" src="' + B + '/api/v1/mediacover/artist/' + a.id + '" alt="" onerror="this.replaceWith(phEl(\'' + initials(a.name).replace(/'/g, '') + '\'))">';
+}
+function albumImg(al, cls) {
+  return '<img class="' + (cls || 'thumb') + '" loading="lazy" src="' + B + '/api/v1/mediacover/album/' + al.id + '" alt="" onerror="this.style.visibility=\'hidden\'">';
+}
+window.phEl = function (t) { const d = document.createElement('div'); d.className = 'ph'; d.textContent = t; return d; };
+function progress(have, total, st) {
+  const pct = total ? Math.min(100, Math.round(100 * have / total)) : (have ? 100 : 0);
+  const cls = pct >= 100 ? '' : (have ? 'partial' : 'none');
+  return '<div class="progress-label" title="' + have + ' of ' + total + ' tracks"><i class="' + cls + '" style="width:' + (have ? pct : 100) + '%"></i><span>' + have + ' / ' + total + '</span></div>';
+}
+
+/* ---------------------------------------------------------------- icons (inline SVG, stroke style) */
+const IC = {
+  library: '<path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"/>',
+  add: '<path d="M12 5v14M5 12h14"/>', import: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>', wanted: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>', rename: '<path d="M4 7V4h16v3M9 20h6M12 4v16"/>',
+  grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+  table: '<path d="M3 5h18M3 12h18M3 19h18"/>', sort: '<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>',
+  filter: '<path d="M3 4h18l-7 9v6l-4 2v-8z"/>', check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>', bookmarkf: '<path d="M6 3h12v18l-6-4-6 4z" fill="currentColor"/>',
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/>', heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 1 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>',
+  warn: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>',
+  ok: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>', play: '<path d="M6 4l14 8-14 8z"/>', list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>', chevd: '<path d="m6 9 6 6 6-6"/>', select: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/>',
+  backup: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>', copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  block: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>', link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'
+};
+function icon(n, s) { return '<svg width="' + (s || 18) + '" height="' + (s || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (IC[n] || '') + '</svg>'; }
+function tbtn(act, ic, label, attrs) { return '<button class="tbtn" data-act="' + act + '" ' + (attrs || '') + '>' + icon(ic, 20) + '<span>' + esc(label) + '</span></button>'; }
+function monBtn(on, act, attrs) { return '<button class="mon ' + (on ? 'on' : '') + '" title="' + (on ? 'Monitored — click to unmonitor' : 'Unmonitored — click to monitor') + '" data-act="' + act + '" ' + (attrs || '') + '>' + icon(on ? 'bookmarkf' : 'bookmark') + '</button>'; }
+
+/* ---------------------------------------------------------------- toasts / modals */
+function toast(msg, kind) {
+  const t = document.createElement('div');
+  t.className = 'toast ' + (kind || '');
+  t.textContent = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .4s'; }, kind === 'err' ? 7000 : 3500);
+  setTimeout(() => t.remove(), kind === 'err' ? 7500 : 4000);
+}
+let modalStack = [];
+function modal(title, body, opts) {
+  opts = opts || {};
+  const o = document.createElement('div');
+  o.className = 'overlay';
+  o.innerHTML = '<div class="modal ' + (opts.cls || '') + '"><header><h2>' + title + '</h2>' + (opts.headerRight || '') +
+    '<button class="iconbtn" data-close>' + icon('x') + '</button></header><div class="body">' + body + '</div>' +
+    (opts.footer !== false ? '<footer>' + (opts.footerLeft ? '<div class="left">' + opts.footerLeft + '</div>' : '') + (opts.footer || '<button class="btn" data-close>Close</button>') + '</footer>' : '') + '</div>';
+  o.addEventListener('mousedown', e => { if (e.target === o) closeModal(o); });
+  o.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(o); });
+  document.body.appendChild(o);
+  modalStack.push(o);
+  const f = o.querySelector('input:not([type=checkbox]):not([readonly]), select, textarea');
+  if (f && !opts.noFocus) setTimeout(() => f.focus(), 30);
+  if (opts.onClose) o._onClose = opts.onClose;
+  return o;
+}
+function closeModal(o) {
+  o = o || modalStack[modalStack.length - 1];
+  if (!o) return;
+  modalStack = modalStack.filter(x => x !== o);
+  if (o._onClose) o._onClose();
+  o.remove();
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalStack.length) closeModal(); });
+function confirmBox(title, text, okLabel, danger, extra) {
+  return new Promise(res => {
+    const m = modal(esc(title), '<p style="margin:0">' + text + '</p>' + (extra || ''), {
+      footer: '<button class="btn" data-close>Cancel</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-ok>' + esc(okLabel || 'OK') + '</button>',
+      onClose: () => res(null), noFocus: true
+    });
+    m.querySelector('[data-ok]').onclick = () => { const vals = readForm(m); m._onClose = null; closeModal(m); res(vals); };
+  });
+}
+
+/* ---------------------------------------------------------------- form builder
+   field: {k, label, type: text|number|password|select|checkbox|textarea|list|path|info, options:[[v,l]], help, ph, warn} */
+function formHtml(fields, vals) {
+  vals = vals || {};
+  return '<div class="form">' + fields.map(f => {
+    if (f.type === 'heading') return '<div></div><h3 style="margin:10px 0 0">' + esc(f.label) + '</h3>';
+    const v = vals[f.k] !== undefined ? vals[f.k] : (f.def !== undefined ? f.def : '');
+    let inp;
+    const id = 'f_' + f.k.replace(/\W/g, '_');
+    if (f.type === 'checkbox') inp = '<label class="switch"><input type="checkbox" name="' + f.k + '" id="' + id + '" ' + (v ? 'checked' : '') + '><span></span></label>';
+    else if (f.type === 'select') inp = '<select name="' + f.k + '" id="' + id + '">' + f.options.map(o => '<option value="' + esc(o[0]) + '" ' + (String(o[0]) === String(v) ? 'selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
+    else if (f.type === 'textarea') inp = '<textarea name="' + f.k + '" id="' + id + '" placeholder="' + esc(f.ph || '') + '">' + esc(v) + '</textarea>';
+    else if (f.type === 'list') inp = '<input type="text" name="' + f.k + '" id="' + id + '" data-list value="' + esc((v || []).join(', ')) + '" placeholder="' + esc(f.ph || 'comma separated') + '">';
+    else if (f.type === 'info') inp = '<div style="padding-top:7px">' + (f.html || esc(v)) + '</div>';
+    else if (f.type === 'path') inp = '<div class="inline"><input type="text" name="' + f.k + '" id="' + id + '" value="' + esc(v) + '" placeholder="' + esc(f.ph || '/data/media/Audio') + '"><button class="btn" type="button" data-act="browse" data-target="' + id + '">' + icon('folder', 16) + '</button></div>';
+    else inp = '<input type="' + (f.type || 'text') + '" name="' + f.k + '" id="' + id + '" value="' + esc(v) + '" placeholder="' + esc(f.ph || '') + '"' + (f.ro ? ' readonly' : '') + (f.type === 'number' ? ' step="any"' : '') + '>';
+    return '<label for="' + id + '">' + esc(f.label) + '</label><div class="field">' + inp + (f.extra || '') +
+      (f.help ? '<div class="help">' + f.help + '</div>' : '') + (f.warn ? '<div class="help warn">' + f.warn + '</div>' : '') + '</div>';
+  }).join('') + '</div>';
+}
+function readForm(root) {
+  const out = {};
+  $$('input[name], select[name], textarea[name]', root).forEach(el => {
+    const k = el.name;
+    let v;
+    if (el.type === 'checkbox') v = el.checked;
+    else if (el.dataset.list !== undefined) v = el.value.split(',').map(s => s.trim()).filter(Boolean);
+    else if (el.type === 'number') v = el.value === '' ? null : Number(el.value);
+    else v = el.value;
+    setPath(out, k, v);
+  });
+  return out;
+}
+function setPath(o, k, v) { const p = k.split('.'); let c = o; p.slice(0, -1).forEach(x => { c = c[x] = c[x] || {}; }); c[p[p.length - 1]] = v; }
+function flat(o, pre, out) { out = out || {}; Object.keys(o || {}).forEach(k => { const v = o[k]; if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, (pre || '') + k + '.', out); else out[(pre || '') + k] = v; }); return out; }
+
+/* folder browser (for root folders, paths, manual import) */
+ACT.browse = async el => {
+  const target = document.getElementById(el.dataset.target);
+  const pick = await browseFolder(target.value || '/');
+  if (pick) { target.value = pick; target.dispatchEvent(new Event('input')); target.dispatchEvent(new Event('change')); }
+};
+function browseFolder(start) {
+  return new Promise(res => {
+    let cur = start;
+    const m = modal('Choose a folder', '<input type="text" id="bpath"><div class="browser" id="blist" style="margin-top:10px"></div><div class="help dim" style="margin-top:8px">Paths are inside the Audarr container.</div>', {
+      footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Choose</button>', onClose: () => res(null)
+    });
+    const load = async p => {
+      try {
+        const r = await GET('/filesystem?path=' + encodeURIComponent(p));
+        cur = r.path; $('#bpath', m).value = r.path;
+        $('#blist', m).innerHTML = (r.parent ? '<a href="#" data-p="' + esc(r.parent) + '">' + icon('folder', 16) + ' ..</a>' : '') +
+          r.directories.map(d => '<a href="#" data-p="' + esc(d.path) + '">' + icon('folder', 16) + esc(d.name) + '</a>').join('') || '<div class="dim" style="padding:10px">No sub-folders</div>';
+      } catch (e) { toast(e.message, 'err'); }
+    };
+    $('#blist', m).addEventListener('click', e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); load(a.dataset.p); } });
+    $('#bpath', m).addEventListener('keydown', e => { if (e.key === 'Enter') load(e.target.value); });
+    m.querySelector('[data-ok]').onclick = () => { m._onClose = null; closeModal(m); res($('#bpath', m).value || cur); };
+    load(start);
+  });
+}
+
+/* ---------------------------------------------------------------- caches */
+async function loadShared(force) {
+  if (force || !S.profiles) {
+    const r = await Promise.all([GET('/qualityprofile'), GET('/metadataprofile'), GET('/rootfolder'), GET('/config'), GET('/qualitydefinition')]);
+    S.profiles = r[0]; S.mprofiles = r[1]; S.roots = r[2]; S.config = r[3]; S.qdefs = r[4];
+  }
+}
+function pname(list, id) { const p = (list || []).find(x => x.id === id); return p ? p.name : '—'; }
+
+/* ---------------------------------------------------------------- navigation */
+const NAV = [
+  ['#/', 'library', 'Library', [['#/', 'Artists'], ['#/add', 'Add New'], ['#/import', 'Library Import']]],
+  ['#/calendar', 'calendar', 'Calendar'],
+  ['#/activity/queue', 'activity', 'Activity', [['#/activity/queue', 'Queue'], ['#/activity/history', 'History'], ['#/activity/blocklist', 'Blocklist']], 'queue'],
+  ['#/wanted/missing', 'wanted', 'Wanted', [['#/wanted/missing', 'Missing'], ['#/wanted/cutoff', 'Cutoff Unmet'], ['#/wanted/mismatch', 'Wrong Files']]],
+  ['#/settings/media', 'settings', 'Settings', [['#/settings/media', 'Media Management'], ['#/settings/profiles', 'Profiles'], ['#/settings/indexers', 'Indexers'],
+    ['#/settings/clients', 'Download Clients'], ['#/settings/search', 'Search'], ['#/settings/connect', 'Connect'], ['#/settings/metadata', 'Metadata'], ['#/settings/general', 'General'], ['#/settings/ui', 'UI']]],
+  ['#/system/status', 'system', 'System', [['#/system/status', 'Status'], ['#/system/tasks', 'Tasks'], ['#/system/backup', 'Backup'], ['#/system/logs', 'Logs']], 'health']
+];
+let badges = { queue: 0, health: 0, healthLevel: '' };
+function renderNav() {
+  const h = location.hash || '#/';
+  const isLib = h === '#/' || h.startsWith('#/artist') || h === '#/add' || h.startsWith('#/import');
+  $('#side').innerHTML = NAV.map(n => {
+    const on = n[0] === '#/' ? isLib : h.split('/')[1] === n[0].split('/')[1];
+    const b = n[4] === 'queue' && badges.queue ? '<span class="badge">' + badges.queue + '</span>' :
+      n[4] === 'health' && badges.health ? '<span class="badge ' + badges.healthLevel + '">' + badges.health + '</span>' : '';
+    return '<div class="grp ' + (on ? 'open' : '') + '"><a class="nav ' + (on ? 'on' : '') + '" href="' + n[0] + '">' + icon(n[1]) + esc(n[2]) + b + '</a>' +
+      (n[3] ? '<div class="sub">' + n[3].map(s => '<a href="' + s[0] + '" class="' + (h === s[0] || (s[0] === '#/' && h.startsWith('#/artist')) ? 'on' : '') + '">' + esc(s[1]) + '</a>').join('') + '</div>' : '') + '</div>';
+  }).join('');
+}
+function page(rx, fn) { PAGES.push([rx, fn]); }
+let currentRender = null, renderSeq = 0;
+async function route() {
+  document.body.classList.remove('nav-open');
+  while (modalStack.length) closeModal();
+  const h = (location.hash || '#/').slice(1) || '/';
+  renderNav();
+  const main = $('#main');
+  for (const [rx, fn] of PAGES) {
+    const m = h.match(rx);
+    if (m) {
+      const seq = ++renderSeq;
+      currentRender = () => fn(m, main, true);
+      main.innerHTML = '<div class="loading">Loading</div>';
+      try { await loadShared(); if (seq === renderSeq) await fn(m, main, false); }
+      catch (e) { if (seq === renderSeq) main.innerHTML = '<div class="page"><div class="notice err">' + icon('warn') + '<div><b>Something went wrong.</b><br>' + esc(e.message) + '</div></div></div>'; }
+      window.scrollTo(0, 0);
+      return;
+    }
+  }
+  main.innerHTML = '<div class="page"><div class="empty">' + icon('warn') + '<h2>Page not found</h2><a href="#/">Back to the library</a></div></div>';
+}
+function refreshPage() { if (currentRender) currentRender().catch(e => toast(e.message, 'err')); }
+window.addEventListener('hashchange', route);
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const fn = ACT[el.dataset.act];
+  if (fn) { e.preventDefault(); e.stopPropagation(); Promise.resolve(fn(el, e)).catch(err => toast(err.message, 'err')); }
+});
+ACT['nav-toggle'] = () => document.body.classList.toggle('nav-open');
+ACT.theme = () => {
+  const r = document.documentElement, t = r.dataset.theme === 'light' ? 'dark' : 'light';
+  r.dataset.theme = t; try { localStorage.setItem('audarr.theme', t); } catch (e) { /* private mode */ }
+};
+function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('audarr.' + k)); localStorage.setItem('audarr.' + k, JSON.stringify(v)); } catch (e) { return null; } }
+
+/* ---------------------------------------------------------------- top search (library jump) */
+(function () {
+  const q = $('#q'), drop = $('#qdrop');
+  let sel = -1, items = [];
+  const render = () => {
+    const t = q.value.trim().toLowerCase();
+    if (!t || !S.artists) { drop.style.display = 'none'; return; }
+    const fold = s => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    items = S.artists.filter(a => fold(a.name).includes(fold(t))).slice(0, 10);
+    drop.innerHTML = items.map((a, i) => '<a href="#/artist/' + a.id + '" class="' + (i === sel ? 'sel' : '') + '">' + '<img src="' + B + '/api/v1/mediacover/artist/' + a.id + '" onerror="this.style.visibility=\'hidden\'">' + esc(a.name) + '</a>').join('') +
+      '<a href="#/add?term=' + encodeURIComponent(q.value) + '">' + icon('add', 16) + ' Search MusicBrainz for “' + esc(q.value) + '”</a>';
+    drop.style.display = 'block';
+  };
+  q.addEventListener('input', async () => { sel = -1; if (!S.artists) { try { S.artists = await GET('/artist'); } catch (e) { return; } } render(); });
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, items.length); render(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, -1); render(); e.preventDefault(); }
+    else if (e.key === 'Enter') { const a = $$('a', drop)[sel < 0 ? 0 : sel]; if (a) { location.hash = a.getAttribute('href'); q.value = ''; drop.style.display = 'none'; q.blur(); } }
+    else if (e.key === 'Escape') { q.value = ''; drop.style.display = 'none'; }
+  });
+  q.addEventListener('blur', () => setTimeout(() => { drop.style.display = 'none'; }, 150));
+  drop.addEventListener('mousedown', e => { const a = e.target.closest('a'); if (a) { location.hash = a.getAttribute('href'); q.value = ''; drop.style.display = 'none'; } });
+  document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
+})();
+
+/* ---------------------------------------------------------------- health + badges poll */
+async function pollStatus() {
+  try {
+    const [h, st] = await Promise.all([GET('/health'), GET('/stats')]);
+    S.health = h;
+    const errs = h.filter(x => x.type === 'error').length, warns = h.filter(x => x.type === 'warning').length;
+    badges = { queue: st.queue + st.blocked, health: errs + warns, healthLevel: errs ? 'err' : 'warn' };
+    $('#healthbtn').innerHTML = (errs || warns) ? '<span style="color:var(--' + (errs ? 'err' : 'warn') + ')">' + icon('warn') + '</span>' : '';
+    $('#healthbtn').title = h.map(x => x.message).join('\n') || 'All good';
+    renderNav();
+  } catch (e) { /* offline: keep last state */ }
+}
+async function boot() {
+  try {
+    const st = await GET('/system/status');
+    $('#ver').textContent = 'v' + st.version;
+    if (st.authentication !== 'none') $('#logoutbtn').style.display = '';
+    document.title = st.instanceName || 'Audarr';
+  } catch (e) { /* route() will show the error */ }
+  route();
+  pollStatus();
+  setInterval(pollStatus, 20000);
+}

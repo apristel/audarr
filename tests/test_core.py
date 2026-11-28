@@ -1,0 +1,214 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from audarr import config, db, decision, naming, quality, tags  # noqa: E402
+
+PROFILE_ANY = {'name': 'Any', 'items': quality.IDS[1:], 'cutoff': 'flac', 'upgrade_allowed': 1}
+PROFILE_LOSSLESS = {'name': 'Lossless', 'items': ['wavpack', 'alac', 'wav', 'flac', 'flac-24'], 'cutoff': 'flac',
+                    'upgrade_allowed': 1}
+S = dict(config.DEFAULTS['search'])
+
+
+def ev(title, album, artist, size=300e6, profile=PROFILE_ANY, others=(), cats=(), have=None, kind='Album'):
+    return decision.evaluate({'title': title, 'size': size, 'categories': list(cats)}, {'name': artist},
+                             {'title': album, 'album_type': kind}, profile, others, have, (), S, 10)
+
+
+class Matching(unittest.TestCase):
+    """Every case here is a real misgrab (or a real good release that a too-strict rule once rejected)."""
+    BAD = [
+        ('Chicago.Party.Aunt.S01E06.Twenty-Six.Point.Tattoo.1080p.NF.WEB-DL', 'Twenty 1', 'Chicago'),
+        ('Chicago Party Aunt (2021) - 1x06 - Twenty-Six Point Tattoo [Micro-HD]', 'Twenty 1', 'Chicago'),
+        ('Rock.and.Roll.Road.Trip.with.Sammy.Hagar.S04E01.On.The.Road.Again.with.Willie.Nelson.1080p', 'On the Road Again', 'Willie Nelson'),
+        ('austin.city.limits.s35e07.willie.and.the.wheel.720p', 'Willie and the Wheel', 'Willie Nelson'),
+        ('07-cyndi_lauper-night_life_(feat_willie_nelson)', 'Night Life', 'Willie Nelson'),
+        ('Redman-Kush [Feat Snoop Dogg]-Single-WEB-2025-UVU', 'Kush', 'Snoop Dogg'),
+        ('BBC.Arena.1998.Frank.Sinatra.The.Voice.Of.The.Century.DVDRip.x264', 'The Voice', 'Frank Sinatra'),
+        ('Beyonce-Cowboy Carter-24BIT-WEB-FLAC-2024-TiMES', '4', 'Beyoncé'),
+        ('Alex Peace-Chicago-[CJAXXX074]-16BIT-WEB-FLAC-2023', 'Chicago XXX', 'Chicago'),
+        ('VA-The House Sound Of Chicago Vol. III Acid Tracks-FFRCD1-CD-FLAC-1987', 'Chicago III', 'Chicago'),
+        ('Morttimer Snerd III-The Chicago Song-[ME374]-16BIT-WEB-FLAC-2026', 'Chicago III', 'Chicago'),
+        ('Willie Nelson - The Early Years CD1 - 01 - Night Life.mp3', 'Night Life', 'Willie Nelson'),
+        ('Ryan Bingham - Mescalito.log', 'Mescalito', 'Ryan Bingham'),
+        ('Frank Sinatra-My Way The Best Of-CD-FLAC-1997', 'My Way', 'Frank Sinatra'),
+        ('Mac Miller - Swimming FLAC.exe', 'Swimming', 'Mac Miller'),
+        ('Beyonce-BDay-20th Anniversary Deluxe Edition-24BIT-WEB-FLAC-2026', 'BEYONCÉ', 'Beyoncé'),
+    ]
+    GOOD = [
+        ('Frank Sinatra-Come Fly With Me-CD-FLAC-1958', 'Come Fly With Me', 'Frank Sinatra'),
+        ('Korn.Take.a.Look.in.the.Mirror.2003.FLAC', 'Take A Look In The Mirror', 'KoЯn'),
+        ('Motley Crue-Saints Of Los Angeles-2008-FLAC', 'Saints of Los Angeles', 'Mötley Crüe'),
+        ('Tadd Dameron John Coltrane-Mating Call-FLAC', 'Mating Call', 'John Coltrane'),
+        ('Beatles - Abbey Road FLAC', 'Abbey Road', 'The Beatles'),
+        ('10000.Maniacs-Our.Time.In.Eden-FLAC', 'Our Time in Eden', '10,000 Maniacs'),
+        ("Snoop Dogg - Malice N Wonderland (2009) FLAC", "Malice 'N Wonderland", 'Snoop Dogg'),
+        ('Chicago-Chicago III-1971-FLAC', 'Chicago III', 'Chicago'),
+        ('Beyonce-4-2011-FLAC', '4', 'Beyoncé'),
+        ('Metallica - Hardwired To Self-Destruct 2016 FLAC', 'Hardwired…To Self-Destruct', 'Metallica'),
+        ('Ryan Bingham And The Dead Horses-Junky Star-2010-MTD', 'Junky Star', 'Ryan Bingham'),
+        ('Mariah Carey-EMC2-(JP Bonus Tracks)-2008-VAG', 'E=MC²', 'Mariah Carey'),
+        ('Beyonce-Beyonce-2013-WEB-FLAC', 'BEYONCÉ', 'Beyoncé'),
+        ('Skid Row - 1989 - FLAC', 'Skid Row', 'Skid Row'),
+        ('Dire Straits - Dire Straits (Remastered) [FLAC]', 'Dire Straits', 'Dire Straits'),
+        ('Guns N Roses-Appetite for Destruction-REMASTERED-24BIT-WEB-FLAC-2018-KLV', 'Appetite for Destruction', 'Guns N’ Roses'),
+    ]
+
+    def test_bad_rejected(self):
+        for t, al, ar in self.BAD:
+            size = 2e6 if t.endswith('.log') else 300e6
+            d = ev(t, al, ar, size=size)
+            self.assertFalse(d.approved, 'should reject: %s' % t)
+
+    def test_good_approved(self):
+        for t, al, ar in self.GOOD:
+            d = ev(t, al, ar)
+            self.assertTrue(d.approved, 'should accept: %s -> %s' % (t, d.rejections))
+
+    def test_other_album_of_artist(self):
+        d = ev('Ryan Bingham And The Dead Horses-Junky Star-2010-MTD', 'Dead Horses', 'Ryan Bingham',
+               others=['Junky Star', 'Mescalito'])
+        self.assertFalse(d.approved)
+        self.assertTrue(any('different album' in r for r in d.rejections))
+
+    def test_tv_category(self):
+        self.assertFalse(ev('Frank Sinatra The Voice 1998', 'The Voice', 'Frank Sinatra', cats=[5000]).approved)
+
+    def test_profile_and_upgrade(self):
+        self.assertFalse(ev('Artist-Album-2010-320', 'Album', 'Artist', profile=PROFILE_LOSSLESS).approved)
+        self.assertTrue(ev('Artist-Album-2010-FLAC', 'Album', 'Artist', profile=PROFILE_LOSSLESS).approved)
+        self.assertFalse(ev('Artist-Album-2010-320', 'Album', 'Artist', have='flac').approved)
+        self.assertTrue(ev('Artist-Album-2010-FLAC', 'Album', 'Artist', have='mp3-320').approved)
+
+    def test_flac_beats_mp3(self):
+        a, b = ev('Artist-Album-FLAC', 'Album', 'Artist'), ev('Artist-Album-320', 'Album', 'Artist')
+        self.assertGreater(a.score, b.score)
+
+
+class TitleMatch(unittest.TestCase):
+    def test_decorations(self):
+        from audarr.util import title_match as m
+        self.assertGreaterEqual(m('Evil Deeds (Produced By Dr. Dre)', 'Evil Deeds'), 0.5)
+        self.assertGreaterEqual(m('Spend Some Time (Feat. Obie Trice)', 'Spend Some Time'), 0.5)
+        self.assertGreaterEqual(m('Comfortably Numb - 2011 Remaster', 'Comfortably Numb'), 0.5)
+        self.assertLess(m('Stan', 'Bad Guy'), 0.5)
+        self.assertLess(m('Insane', 'Blind'), 0.5)
+
+
+class BandCredits(unittest.TestCase):
+    def test_later_title_wins(self):
+        ok = ev('Ryan Bingham And The Dead Horses-Junky Star-2010-MTD', 'Junky Star', 'Ryan Bingham', others=['Dead Horses'])
+        self.assertTrue(ok.approved, ok.rejections)
+        self.assertFalse(ev('Ryan Bingham And The Dead Horses-Junky Star-2010-MTD', 'Dead Horses', 'Ryan Bingham',
+                            others=['Junky Star']).approved)
+        self.assertTrue(ev('Skid Row-Skid Row-1989-FLAC', 'Skid Row', 'Skid Row').approved)
+
+
+class Quality(unittest.TestCase):
+    def test_titles(self):
+        for t, q in [('X-Y-24BIT-WEB-FLAC-2020', 'flac-24'), ('X - Y (2001) [FLAC]', 'flac'), ('X-Y-320-WEB', 'mp3-320'),
+                     ('X-Y-V0-2009', 'mp3-v0'), ('X - Y [MP3]', 'mp3-vbr'), ('X-Y-WEB-2019-ENRiCH', 'unknown'),
+                     ('X - Y (96kHz) FLAC', 'flac-24'), ('X-Y-ALAC', 'alac')]:
+            self.assertEqual(quality.from_title(t), q, t)
+
+    def test_files(self):
+        self.assertEqual(quality.from_file('.flac', bits=24), 'flac-24')
+        self.assertEqual(quality.from_file('.flac', bits=16), 'flac')
+        self.assertEqual(quality.from_file('.mp3', bitrate=320), 'mp3-320')
+        self.assertEqual(quality.from_file('.mp3', bitrate=245, vbr=True), 'mp3-v0')
+
+    def test_cutoff(self):
+        self.assertTrue(quality.cutoff_met(PROFILE_ANY, 'flac'))
+        self.assertFalse(quality.cutoff_met(PROFILE_ANY, 'mp3-320'))
+        self.assertTrue(quality.is_upgrade(PROFILE_ANY, 'mp3-320', 'flac'))
+        self.assertFalse(quality.is_upgrade(PROFILE_ANY, 'flac', 'flac-24'))     # cutoff already met
+
+
+class Naming(unittest.TestCase):
+    M = dict(config.DEFAULTS['media'])
+
+    def test_default(self):
+        a = {'name': 'Metallica'}
+        al = {'title': 'Master of Puppets', 'release_date': '1986-03-03'}
+        t = {'title': 'Battery', 'number': 1, 'medium': 1}
+        self.assertEqual(naming.track_filename(self.M, a, al, t, 'flac', '.FLAC'),
+                         'Metallica - Master of Puppets - 01 - Battery.flac')
+        self.assertEqual(naming.album_folder(self.M, a, al), 'Master of Puppets (1986)')
+
+    def test_empty_year_and_colons(self):
+        a = {'name': 'AC/DC'}
+        al = {'title': 'Live: 1991', 'release_date': ''}
+        self.assertEqual(naming.album_folder(self.M, a, al), 'Live - 1991')
+        self.assertEqual(naming.artist_folder(self.M, a), 'AC-DC')
+
+    def test_multidisc(self):
+        ex = naming.examples(self.M)
+        self.assertIn('2-01 - Back in the U.S.S.R.flac', ex['multi'])
+
+    def test_illegal(self):
+        self.assertNotRegex(naming.clean_component('What? "Yes" <no> | *'), r'[?"<>|*]')
+
+
+class Tags(unittest.TestCase):
+    def test_filenames(self):
+        cases = {'01 - Battery.flac': (1, 'Battery'), '04-etta_james-come_to_mama.flac': (4, 'etta james-come to mama'),
+                 'Metallica - Master of Puppets - 03 - Welcome Home.flac': (3, 'Welcome Home'),
+                 '12-korn-hushabye-2a0217bc.mp3': (12, 'korn-hushabye'), '1-03 - Track.flac': (3, 'Track')}
+        for fn, (num, _title) in cases.items():
+            self.assertEqual(tags.from_filename(fn).get('track'), num, fn)
+
+    def test_flac_streaminfo(self):
+        # synthesise a tiny FLAC header: STREAMINFO (24-bit, 44.1k) + VORBIS_COMMENT with TITLE/TRACKNUMBER
+        import struct
+        sr, ch, bps, total = 44100, 2, 24, 44100 * 10
+        v = (sr << 44) | ((ch - 1) << 41) | ((bps - 1) << 36) | total
+        si = b'\x00' * 10 + v.to_bytes(8, 'big') + b'\x00' * 16
+        vend = b'test'
+        comments = [b'TITLE=Battery', b'TRACKNUMBER=1/8', b'DISCNUMBER=1']
+        vc = struct.pack('<I', len(vend)) + vend + struct.pack('<I', len(comments)) + b''.join(
+            struct.pack('<I', len(c)) + c for c in comments)
+        data = b'fLaC' + bytes([0]) + len(si).to_bytes(3, 'big') + si + bytes([0x84]) + len(vc).to_bytes(3, 'big') + vc
+        with tempfile.NamedTemporaryFile(suffix='.flac', delete=False) as f:
+            f.write(data)
+        try:
+            info = tags.read(f.name)
+            self.assertEqual(info['bits'], 24)
+            self.assertEqual(info['title'], 'Battery')
+            self.assertEqual(info['track'], 1)
+            self.assertEqual(quality.from_file('.flac', info['bits']), 'flac-24')
+        finally:
+            os.remove(f.name)
+
+
+class Folders(unittest.TestCase):
+    def test_match_album_folder(self):
+        from audarr import library
+        albums = [{'id': 1, 'title': 'The Concert Sinatra', 'release_date': '1963-05-01'},
+                  {'id': 2, 'title': 'My Way', 'release_date': '1969-03-01'},
+                  {'id': 3, 'title': 'Come Fly With Me', 'release_date': '1958-01-01'}]
+        f = library.match_album_folder
+        self.assertEqual(f('Frank Sinatra - The Concert Sinatra (1963)', albums, 'Frank Sinatra')['id'], 1)
+        self.assertEqual(f('My Way (1969)', albums, 'Frank Sinatra')['id'], 2)
+        self.assertEqual(f('1958 - Come Fly With Me [FLAC]', albums, 'Frank Sinatra')['id'], 3)
+        self.assertIsNone(f('My Kind of Broadway (1965)', albums, 'Frank Sinatra'))
+        self_titled = [{'id': 9, 'title': 'Coltrane', 'release_date': '1962'}, {'id': 10, 'title': 'Blue Train', 'release_date': '1957'}]
+        self.assertIsNone(f('Coltrane Plays the Blues (1962)', self_titled, 'John Coltrane'))
+        self.assertEqual(f('Coltrane (1962)', self_titled, 'John Coltrane')['id'], 9)
+        self.assertEqual(f('John Coltrane - Blue Train (1957)', self_titled, 'John Coltrane')['id'], 10)
+        eds = [{'id': 20, 'title': 'The Paradigm Shift', 'release_date': '2013'}, {'id': 21, 'title': 'Untitled', 'release_date': '2007'}]
+        self.assertEqual(f('The Paradigm Shift (World Tour Edition) (2014)', eds, 'Korn')['id'], 20)
+        self.assertEqual(f('Untitled (Deluxe) (2023)', eds, 'Korn')['id'], 21)
+
+
+class Database(unittest.TestCase):
+    def test_schema(self):
+        d = tempfile.mkdtemp()
+        db.init(os.path.join(d, 'a.db'))
+        self.assertEqual(db.q1("SELECT value FROM meta WHERE key='schema'")['value'], str(db.SCHEMA_VERSION))
+        db.init(os.path.join(d, 'a.db'))                  # idempotent
+
+
+if __name__ == '__main__':
+    unittest.main()

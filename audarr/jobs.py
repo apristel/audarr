@@ -1,0 +1,322 @@
+"""Durable command queue + scheduler. Commands live in SQLite, so a restart resumes them instead of losing work
+(the prototype's biggest failure). A small worker pool runs them; the scheduler enqueues recurring tasks."""
+import glob
+import os
+import shutil
+import sqlite3
+import threading
+import time
+import traceback
+import zipfile
+
+from . import config, db
+from .util import log
+
+L = log('jobs')
+WORKERS = 3
+_wake = threading.Event()
+_started = False
+_running = {}            # command id -> name
+HANDLERS = {}
+
+# name -> (interval minutes, description); intervals for search/rss/refresh come from settings at runtime
+TASKS = {
+    'CheckDownloads': (1, 'Check download clients, import finished downloads'),
+    'RssSync': (30, 'Grab wanted albums from indexer RSS feeds'),
+    'MissingAlbumSearch': (720, 'Search for missing albums and cutoff upgrades'),
+    'RefreshAllArtists': (1440, 'Refresh artist metadata and discographies'),
+    'RescanLibrary': (720, 'Rescan root folders for added/removed files'),
+    'Housekeeping': (1440, 'Trim logs/history, empty old recycle-bin items'),
+    'Backup': (10080, 'Back up the database and settings'),
+}
+UNIQUE = {'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
+          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch'}
+
+
+def handler(name):
+    def deco(fn):
+        HANDLERS[name] = fn
+        return fn
+    return deco
+
+
+def enqueue(name, body=None, trigger='manual'):
+    bj = db.json_dumps(body or {})
+    if name in UNIQUE:
+        dup = db.q1("SELECT id FROM commands WHERE name=? AND body=? AND status IN ('queued','started')", (name, bj))
+        if dup:
+            return dup['id']
+    cid = db.insert('commands', {'name': name, 'body': bj, 'status': 'queued', 'queued': db.now(), 'trigger': trigger})
+    _wake.set()
+    return cid
+
+
+def _claim():
+    with db.tx() as c:
+        r = c.execute("SELECT * FROM commands WHERE status='queued' ORDER BY "
+                      "CASE name WHEN 'CheckDownloads' THEN 0 WHEN 'AlbumSearch' THEN 1 WHEN 'RefreshArtist' THEN 2 ELSE 3 END, id "
+                      "LIMIT 1").fetchone()
+        if not r:
+            return None
+        c.execute("UPDATE commands SET status='started', started=? WHERE id=?", (time.time(), r['id']))
+        return dict(r)
+
+
+def _worker():
+    while True:
+        cmd = None
+        try:
+            cmd = _claim()
+        except sqlite3.Error as e:
+            L.warning('queue error: %s', e)
+        if not cmd:
+            _wake.wait(5)
+            _wake.clear()
+            continue
+        _running[cmd['id']] = cmd['name']
+        fn = HANDLERS.get(cmd['name'])
+        t0 = time.time()
+        try:
+            if not fn:
+                raise ValueError('unknown command %s' % cmd['name'])
+            res = fn(**db.jload(cmd['body'], {}))
+            msg = _summ(res)
+            db.update('commands', cmd['id'], {'status': 'completed', 'ended': time.time(), 'message': msg})
+        except Exception as e:
+            L.error('%s failed: %s\n%s', cmd['name'], e, traceback.format_exc(limit=4))
+            db.update('commands', cmd['id'], {'status': 'failed', 'ended': time.time(), 'message': str(e)[:500]})
+        finally:
+            _running.pop(cmd['id'], None)
+            if cmd['name'] in TASKS:
+                db.x('INSERT OR REPLACE INTO tasks(name,interval_min,last_run,last_duration) VALUES(?,?,?,?)',
+                     (cmd['name'], interval(cmd['name']), t0, time.time() - t0))
+
+
+def _summ(res):
+    if res is None:
+        return 'done'
+    if isinstance(res, dict):
+        return ', '.join('%s: %s' % (k, v) for k, v in res.items() if not isinstance(v, (list, dict)))[:500]
+    return str(res)[:500]
+
+
+def interval(name):
+    s, m, d = config.get('search'), config.get('metadata'), config.get('download')
+    return {
+        'CheckDownloads': max(1, int(d['check_interval_s'] / 60)),
+        'RssSync': s['rss_interval_min'],
+        'MissingAlbumSearch': int(s['missing_search_interval_h'] * 60),
+        'RefreshAllArtists': int(m['refresh_interval_h'] * 60),
+        'Backup': int(config.get('backup')['interval_days'] * 1440),
+    }.get(name, TASKS[name][0])
+
+
+def _scheduler():
+    while True:
+        try:
+            last = {r['name']: r for r in db.q('SELECT * FROM tasks')}
+            for name in TASKS:
+                iv = interval(name)
+                if iv <= 0:
+                    continue
+                lr = (last.get(name) or {}).get('last_run') or 0
+                if time.time() - lr >= iv * 60:
+                    if not db.q1("SELECT id FROM commands WHERE name=? AND status IN ('queued','started')", (name,)):
+                        enqueue(name, trigger='scheduled')
+                        # record a provisional run so a crash loop doesn't re-enqueue every tick
+                        db.x('INSERT OR REPLACE INTO tasks(name,interval_min,last_run,last_duration) VALUES(?,?,?,?)',
+                             (name, iv, time.time(), (last.get(name) or {}).get('last_duration')))
+        except Exception as e:
+            L.warning('scheduler: %s', e)
+        time.sleep(20)
+
+
+def start():
+    global _started
+    if _started:
+        return
+    _started = True
+    # commands interrupted by a restart go back to the queue
+    db.x("UPDATE commands SET status='queued', started=NULL WHERE status='started'")
+    # first run: don't fire every long task immediately; stagger them
+    if not db.q1('SELECT name FROM tasks LIMIT 1'):
+        now = time.time()
+        for i, name in enumerate(TASKS):
+            delay = {'CheckDownloads': 0, 'RssSync': 5, 'RescanLibrary': 2}.get(name, 30 + i * 10)
+            db.x('INSERT OR REPLACE INTO tasks(name,interval_min,last_run) VALUES(?,?,?)',
+                 (name, interval(name), now - interval(name) * 60 + delay * 60))
+    for _ in range(WORKERS):
+        threading.Thread(target=_worker, daemon=True).start()
+    threading.Thread(target=_scheduler, daemon=True).start()
+
+
+def status():
+    last = {r['name']: r for r in db.q('SELECT * FROM tasks')}
+    out = []
+    for name, (_iv, desc) in TASKS.items():
+        r = last.get(name) or {}
+        iv = interval(name)
+        out.append({'name': name, 'description': desc, 'interval_min': iv, 'last_run': r.get('last_run'),
+                    'last_duration': r.get('last_duration'),
+                    'next_run': (r.get('last_run') or time.time()) + iv * 60,
+                    'running': name in _running.values()})
+    return out
+
+
+def recent(limit=50):
+    return db.q('SELECT * FROM commands ORDER BY id DESC LIMIT ?', (limit,))
+
+
+# ------------------------------------------------------------------ handlers
+@handler('CheckDownloads')
+def _check_downloads():
+    from . import search
+    search.check_downloads()
+
+
+@handler('RssSync')
+def _rss():
+    from . import search
+    return search.rss_sync()
+
+
+@handler('MissingAlbumSearch')
+def _missing():
+    from . import search
+    return search.search_missing()
+
+
+@handler('AlbumSearch')
+def _album_search(album_id=None, album_ids=None):
+    from . import search
+    ids = album_ids or [album_id]
+    grabbed = 0
+    for i in ids:
+        r = search.search_album(i)
+        grabbed += 1 if r.get('grabbed') else 0
+    return {'albums': len(ids), 'grabbed': grabbed}
+
+
+@handler('ArtistSearch')
+def _artist_search(artist_id):
+    from . import search
+    rows = db.q('''SELECT al.id FROM albums al WHERE al.artist_id=? AND al.monitored=1
+                   AND NOT EXISTS (SELECT 1 FROM track_files f WHERE f.album_id=al.id)''', (artist_id,))
+    grabbed = 0
+    for r in rows:
+        if search.active_download(r['id']):
+            continue
+        try:
+            grabbed += 1 if search.search_album(r['id']).get('grabbed') else 0
+        except Exception as e:
+            L.warning('search failed: %s', e)
+    return {'albums': len(rows), 'grabbed': grabbed}
+
+
+@handler('RefreshArtist')
+def _refresh_artist(artist_id, initial_monitor=None, search=False):
+    from . import library
+    n = library.refresh_artist(artist_id, initial_monitor)
+    if search:
+        enqueue('ArtistSearch', {'artist_id': artist_id}, trigger='add')
+    return {'new_albums': n}
+
+
+@handler('RefreshAllArtists')
+def _refresh_all():
+    from . import library
+    n = 0
+    for a in db.q('SELECT id FROM artists ORDER BY last_refreshed'):
+        try:
+            library.refresh_artist(a['id'])
+            n += 1
+        except Exception as e:
+            L.warning('refresh failed for artist %s: %s', a['id'], e)
+    return {'artists': n}
+
+
+@handler('RescanLibrary')
+def _rescan(artist_id=None):
+    from . import library
+    ids = [artist_id] if artist_id else [a['id'] for a in db.q('SELECT id FROM artists')]
+    files = 0
+    for i in ids:
+        files += library.scan_artist(i).get('files', 0)
+    find_unmapped()
+    return {'artists': len(ids), 'files': files}
+
+
+@handler('RenameArtist')
+def _rename(artist_id):
+    from . import importer, library
+    return {'renamed': importer.rename_files(library.rename_preview(artist_id))}
+
+
+@handler('ManualImport')
+def _manual_import(album_id, path, force=True):
+    from . import importer
+    r = importer.import_album(album_id, path, os.path.basename(path.rstrip('/')), force=force)
+    return {'imported': r['imported'], 'folder': r['folder']}
+
+
+@handler('Housekeeping')
+def _housekeeping():
+    cutoff = time.time() - 30 * 86400
+    db.x('DELETE FROM logs WHERE time<?', (cutoff,))
+    db.x('DELETE FROM logs WHERE id NOT IN (SELECT id FROM logs ORDER BY id DESC LIMIT 20000)')
+    db.x("DELETE FROM commands WHERE ended<? AND status IN ('completed','failed')", (time.time() - 7 * 86400,))
+    db.x("DELETE FROM downloads WHERE status IN ('imported','failed','removed') AND updated<?", (time.time() - 30 * 86400,))
+    m = config.get('media')
+    removed = 0
+    if m.get('recycle_bin') and os.path.isdir(m['recycle_bin']) and m.get('recycle_bin_days'):
+        lim = time.time() - m['recycle_bin_days'] * 86400
+        for p in glob.glob(os.path.join(m['recycle_bin'], '*')):
+            try:
+                if os.path.getmtime(p) < lim:
+                    shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+                    removed += 1
+            except OSError:
+                pass
+    db.conn().execute('PRAGMA optimize')
+    return {'recycle_removed': removed}
+
+
+@handler('Backup')
+def backup(manual=False):
+    d = config.path('Backups', 'manual' if manual else 'scheduled')
+    os.makedirs(d, exist_ok=True)
+    name = os.path.join(d, 'audarr_backup_%s.zip' % time.strftime('%Y.%m.%d_%H.%M.%S'))
+    tmpdb = config.path('backup.db.tmp')
+    src = sqlite3.connect(config.path('audarr.db'))
+    dst = sqlite3.connect(tmpdb)
+    src.backup(dst)
+    dst.close(); src.close()
+    with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.write(tmpdb, 'audarr.db')
+        z.write(config.path('config.json'), 'config.json')
+    os.remove(tmpdb)
+    keep = time.time() - config.get('backup')['retention_days'] * 86400
+    for p in glob.glob(config.path('Backups', 'scheduled', '*.zip')):
+        if os.path.getmtime(p) < keep:
+            os.remove(p)
+    return {'file': os.path.basename(name)}
+
+
+def find_unmapped():
+    """Root-folder sub-folders that belong to no artist (for Library Import)."""
+    from .util import norm
+    known = {norm(os.path.basename(a['path'])) for a in db.q('SELECT path FROM artists')}
+    known_paths = {a['path'] for a in db.q('SELECT path FROM artists')}
+    with db.tx() as c:
+        c.execute("DELETE FROM unmapped_folders WHERE kind='artist'")
+        for rf in db.q('SELECT * FROM root_folders'):
+            try:
+                entries = os.listdir(rf['path'])
+            except OSError:
+                continue
+            for e in entries:
+                p = os.path.join(rf['path'], e)
+                if e.startswith('.') or not os.path.isdir(p) or p in known_paths or norm(e) in known:
+                    continue
+                c.execute('INSERT OR REPLACE INTO unmapped_folders(path,root_folder_id,kind,artist_id,files,found) '
+                          'VALUES(?,?,?,?,?,?)', (p, rf['id'], 'artist', None, None, time.time()))

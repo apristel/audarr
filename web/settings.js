@@ -1,0 +1,323 @@
+/* Settings pages. Each section saves to /api/v1/config/<section> or to its own CRUD endpoint. */
+'use strict';
+
+function settingsPage(el, title, intro, body) {
+  el.innerHTML = '<div class="toolbar">' + tbtn('set-save', 'check', 'Save changes') + '<span class="grow"></span><span class="muted small" id="dirty"></span></div><div class="page"><h1>' + esc(title) + '</h1>' +
+    (intro ? '<p class="muted" style="max-width:900px">' + intro + '</p>' : '') + body + '</div>';
+  $$('input,select,textarea', el).forEach(i => i.addEventListener('input', () => { $('#dirty').textContent = 'Unsaved changes'; }));
+}
+async function saveSection(section, el, extra) {
+  const v = readForm($('.page', el));
+  const body = v[section] || {};
+  if (extra) Object.assign(body, extra(v));
+  await PUT('/config/' + section, body);
+  S.config = await GET('/config');
+  $('#dirty') && ($('#dirty').textContent = '');
+  toast('Saved');
+}
+const pref = (sec, fields) => fields.map(f => Object.assign({}, f, { k: f.type === 'heading' ? f.k || f.label : sec + '.' + f.k }));
+
+/* ================================================================ media management */
+page(/^\/settings\/media$/, async (m, el) => {
+  const c = S.config.media;
+  const roots = await GET('/rootfolder/stats');
+  const tokens = ['{Artist Name}', '{Artist CleanName}', '{Album Title}', '{Album Type}', '{Release Year}', '{Release Date}', '{track:00}', '{medium:0}', '{Track Title}', '{Quality Title}', '{Original Title}'];
+  const tk = id => '<div class="tokens">' + tokens.map(t => '<button type="button" data-act="tok" data-t="' + esc(t) + '" data-f="' + id + '">' + esc(t) + '</button>').join('') + '</div>';
+  settingsPage(el, 'Media Management', 'Where your music lives and how Audarr names it. Paths are as seen <b>inside the Audarr container</b>.',
+    '<div class="section"><h3>' + icon('folder') + ' Root folders</h3>' +
+    (roots.length ? '<div class="tablewrap" style="margin-bottom:12px"><table class="t"><thead><tr><th>Path</th><th>Free space</th><th>Unmapped folders</th><th></th></tr></thead><tbody>' +
+      roots.map(r => '<tr><td class="mono">' + esc(r.path) + (r.accessible ? '' : ' <span class="pill err">missing</span>') + '</td><td>' + (r.free_space != null ? size(r.free_space) + ' of ' + size(r.total_space) : '—') + '</td><td>' + (r.unmapped ? '<a href="#/import">' + r.unmapped + ' to import</a>' : '0') + '</td><td class="act"><button class="iconbtn" data-act="rf-del" data-id="' + r.id + '" title="Remove">' + icon('trash') + '</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="notice warn">' + icon('warn') + '<div>No root folder yet. Add the folder that holds (or will hold) one sub-folder per artist.</div></div>') +
+    '<button class="btn" data-act="rf-add">' + icon('add', 16) + ' Add root folder</button></div>' +
+    '<div class="section"><h3>' + icon('rename') + ' Track naming</h3>' + formHtml(pref('media', [
+      { k: 'rename_tracks', label: 'Rename tracks', type: 'checkbox', help: 'Off = keep the file names from the download.' },
+      { k: 'colon_replacement', label: 'Replace colons', type: 'select', options: [['smart', 'Smart ("Title: Sub" → "Title - Sub")'], ['space_dash', 'Space dash'], ['dash', 'Dash'], ['delete', 'Delete'], ['underscore', 'Underscore (legacy)']] },
+      { k: 'standard_track_format', label: 'Standard track format', extra: tk('f_media_standard_track_format') },
+      { k: 'multi_disc_track_format', label: 'Multi-disc track format', extra: tk('f_media_multi_disc_track_format') },
+      { k: 'artist_folder_format', label: 'Artist folder format' },
+      { k: 'album_folder_format', label: 'Album folder format', extra: tk('f_media_album_folder_format') },
+      { k: '_ex', label: 'Examples', type: 'info', html: '<div class="example" id="ex1"></div><div class="example" id="ex2" style="margin-top:6px"></div>' }
+    ]), flat({ media: c })) + '</div>' +
+    '<div class="section"><h3>' + icon('import') + ' Importing</h3>' + formHtml(pref('media', [
+      { k: 'import_mode', label: 'Import mode', type: 'select', options: [['move', 'Move (fast; frees the download)'], ['copy', 'Copy (keeps the download)'], ['hardlink', 'Hardlink (same disk only; falls back to copy)']] },
+      { k: 'import_extra_files', label: 'Import extra files', type: 'checkbox', help: 'Copy cover art, .cue and .log files next to the album.' },
+      { k: 'extra_files', label: 'Extra file types', type: 'list' },
+      { k: 'allowed_extensions', label: 'Audio file types', type: 'list' },
+      { k: 'delete_empty_folders', label: 'Delete empty folders', type: 'checkbox', help: 'Remove a download folder once all its audio is imported.' },
+      { k: 'skip_free_space_check', label: 'Skip free space check', type: 'checkbox' },
+      { k: 'min_free_space_mb', label: 'Minimum free space (MB)', type: 'number' },
+      { k: 'recycle_bin', label: 'Recycle bin', type: 'path', ph: 'empty = delete permanently', help: 'Replaced or deleted files go here instead of being deleted.' },
+      { k: 'recycle_bin_days', label: 'Recycle bin cleanup (days)', type: 'number' }
+    ]), flat({ media: c })) + '</div>' +
+    '<div class="section"><h3>' + icon('user') + ' Permissions</h3>' + formHtml(pref('media', [
+      { k: 'set_permissions', label: 'Set permissions', type: 'checkbox', help: 'chmod imported files and folders (Linux / NFS shares).' },
+      { k: 'chmod_folder', label: 'chmod folder', ph: '775' }, { k: 'chmod_file', label: 'chmod file', ph: '664' },
+      { k: 'chown', label: 'chown (uid:gid)', ph: 'e.g. 1026:100 — leave empty to keep the container user', help: 'Only works when Audarr runs as root; usually you set the container user instead.' }
+    ]), flat({ media: c })) + '</div>');
+  const ex = async () => {
+    const v = readForm($('.page', el)).media;
+    try { const r = await POST('/config/naming/examples', v); $('#ex1').textContent = r.single; $('#ex2').textContent = r.multi; } catch (e) { $('#ex1').textContent = e.message; }
+  };
+  $$('input[name^="media."]', el).forEach(i => i.addEventListener('input', ex));
+  $('select[name="media.colon_replacement"]', el).addEventListener('change', ex);
+  ex();
+  ACT['set-save'] = () => saveSection('media', el);
+});
+ACT.tok = b => { const f = document.getElementById(b.dataset.f); const p = f.selectionStart || f.value.length; f.value = f.value.slice(0, p) + b.dataset.t + f.value.slice(p); f.focus(); f.dispatchEvent(new Event('input')); };
+ACT['rf-add'] = async () => {
+  const p = await browseFolder('/data');
+  if (!p) return;
+  await POST('/rootfolder', { path: p, name: p.split('/').pop() });
+  S.roots = await GET('/rootfolder'); toast('Root folder added'); refreshPage();
+};
+ACT['rf-del'] = async b => {
+  if (!(await confirmBox('Remove root folder', 'Remove this root folder from Audarr? Files are not touched.', 'Remove', true))) return;
+  await DEL('/rootfolder/' + b.dataset.id); S.roots = await GET('/rootfolder'); refreshPage();
+};
+
+/* ================================================================ profiles */
+page(/^\/settings\/profiles$/, async (m, el) => {
+  const [qp, mp] = await Promise.all([GET('/qualityprofile'), GET('/metadataprofile')]);
+  S.profiles = qp; S.mprofiles = mp;
+  const qt = id => (S.qdefs.find(q => q.id === id) || {}).title || id;
+  el.innerHTML = '<div class="page"><h1>Profiles</h1>' +
+    '<h2>Quality profiles</h2><p class="muted">Which qualities are acceptable, and the cutoff at which Audarr stops looking for upgrades.</p><div class="cards">' +
+    qp.map(p => '<div class="card" data-act="qp-edit" data-id="' + p.id + '"><b>' + esc(p.name) + '</b><div class="small muted">Cutoff: ' + esc(qt(p.cutoff)) + (p.upgrade_allowed ? ' · upgrades on' : ' · no upgrades') + '</div><div class="tags">' + p.items.slice().reverse().map(i => qpill(i, qt(i))).join('') + '</div></div>').join('') +
+    '<div class="card add" data-act="qp-edit" data-id="">+</div></div>' +
+    '<h2>Metadata profiles</h2><p class="muted">Which MusicBrainz release types count as albums for an artist. This is how you get <i>one entry per real album</i> instead of every compilation, live bootleg and single.</p><div class="cards">' +
+    mp.map(p => '<div class="card" data-act="mp-edit" data-id="' + p.id + '"><b>' + esc(p.name) + '</b><div class="small muted">' + esc(p.primary_types.join(', ')) + '</div><div class="tags">' + p.secondary_types.map(s => '<span class="pill">' + esc(s) + '</span>').join('') + '</div></div>').join('') +
+    '<div class="card add" data-act="mp-edit" data-id="">+</div></div></div>';
+});
+ACT['qp-edit'] = b => {
+  const p = S.profiles.find(x => x.id === +b.dataset.id) || { name: '', items: ['flac', 'flac-24'], cutoff: 'flac', upgrade_allowed: 1 };
+  const defs = S.qdefs.slice().reverse().filter(q => q.id !== 'unknown');
+  const m = modal(p.id ? 'Edit quality profile' : 'Add quality profile', formHtml([{ k: 'name', label: 'Name' }, { k: 'upgrade_allowed', label: 'Upgrades allowed', type: 'checkbox', help: 'Replace files with better quality until the cutoff is reached.' }], p) +
+    '<div class="form" style="margin-top:14px"><label>Qualities</label><div class="field"><div class="col" style="gap:4px">' + defs.map(q => '<label class="chk"><input type="checkbox" data-q="' + q.id + '" ' + (p.items.includes(q.id) ? 'checked' : '') + '> ' + qpill(q.id, q.title) + '</label>').join('') +
+    '</div><div class="help">Higher in the list = better.</div></div><label>Cutoff</label><div class="field"><select id="qpcut">' + defs.map(q => '<option value="' + q.id + '" ' + (q.id === p.cutoff ? 'selected' : '') + '>' + esc(q.title) + '</option>').join('') + '</select><div class="help">Once an album reaches this quality, Audarr stops upgrading it.</div></div></div>',
+    { footer: (p.id ? '<button class="btn danger" data-del style="margin-right:auto">Delete</button>' : '') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+  m.querySelector('[data-ok]').onclick = async () => {
+    const v = readForm(m);
+    const items = S.qdefs.map(q => q.id).filter(id => $('input[data-q="' + id + '"]', m) && $('input[data-q="' + id + '"]', m).checked);
+    const body = { name: v.name, upgrade_allowed: v.upgrade_allowed, items: items, cutoff: $('#qpcut', m).value };
+    if (p.id) await PUT('/qualityprofile/' + p.id, body); else await POST('/qualityprofile', body);
+    closeModal(m); toast('Saved'); S.profiles = null; await loadShared(true); refreshPage();
+  };
+  const d = m.querySelector('[data-del]');
+  if (d) d.onclick = async () => { await DEL('/qualityprofile/' + p.id); closeModal(m); await loadShared(true); refreshPage(); };
+};
+const PRIM = ['Album', 'EP', 'Single', 'Broadcast', 'Other'];
+const SEC = ['Studio', 'Compilation', 'Soundtrack', 'Spokenword', 'Interview', 'Audiobook', 'Audio drama', 'Live', 'Remix', 'DJ-mix', 'Mixtape/Street', 'Demo', 'Field recording'];
+const STATS = ['Official', 'Promotion', 'Bootleg', 'Pseudo-Release'];
+ACT['mp-edit'] = b => {
+  const p = S.mprofiles.find(x => x.id === +b.dataset.id) || { name: '', primary_types: ['Album'], secondary_types: ['Studio'], release_statuses: ['Official'] };
+  const box = (list, sel, grp) => '<div class="row wrap" style="gap:6px 18px">' + list.map(x => '<label class="chk"><input type="checkbox" data-g="' + grp + '" value="' + esc(x) + '" ' + (sel.includes(x) ? 'checked' : '') + '> ' + esc(x) + '</label>').join('') + '</div>';
+  const m = modal(p.id ? 'Edit metadata profile' : 'Add metadata profile', formHtml([{ k: 'name', label: 'Name' }], p) +
+    '<div class="form" style="margin-top:14px"><label>Primary types</label><div class="field">' + box(PRIM, p.primary_types, 'p') + '</div>' +
+    '<label>Secondary types</label><div class="field">' + box(SEC, p.secondary_types, 's') + '<div class="help">"Studio" means a release group with <i>no</i> secondary type — a normal album.</div></div>' +
+    '<label>Release statuses</label><div class="field">' + box(STATS, p.release_statuses, 'r') + '<div class="help">An album is included only if at least one of its releases has one of these statuses (Official = no bootleg-only albums).</div></div></div>',
+    { footer: (p.id ? '<button class="btn danger" data-del style="margin-right:auto">Delete</button>' : '') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+  m.querySelector('[data-ok]').onclick = async () => {
+    const pick = g => $$('input[data-g="' + g + '"]:checked', m).map(i => i.value);
+    const body = { name: readForm(m).name, primary_types: pick('p'), secondary_types: pick('s'), release_statuses: pick('r') };
+    if (!body.primary_types.length) { toast('Pick at least one primary type', 'warn'); return; }
+    if (p.id) await PUT('/metadataprofile/' + p.id, body); else await POST('/metadataprofile', body);
+    closeModal(m); toast('Saved — artists using it will refresh on their next update'); await loadShared(true); refreshPage();
+  };
+  const d = m.querySelector('[data-del]');
+  if (d) d.onclick = async () => { await DEL('/metadataprofile/' + p.id); closeModal(m); await loadShared(true); refreshPage(); };
+};
+
+/* ================================================================ indexers */
+page(/^\/settings\/indexers$/, async (m, el) => {
+  const ixs = await GET('/indexer');
+  el.innerHTML = '<div class="page"><h1>Indexers</h1><p class="muted">Newznab (usenet) indexers. To use indexers you manage in Prowlarr, add each one with its Prowlarr proxy URL (<span class="mono">http://prowlarr:9696/&lt;id&gt;</span>) — or let Audarr import them all.</p>' +
+    '<div class="cards">' + ixs.map(i => '<div class="card" data-act="ix-edit" data-id="' + i.id + '"><b>' + esc(i.name) + '</b><div class="small muted mono ellipsis">' + esc(i.settings.url || '') + '</div><div class="tags">' +
+      (i.enabled ? '' : '<span class="pill err">disabled</span>') + (i.rss ? '<span class="pill ok">RSS</span>' : '') + (i.search ? '<span class="pill ok">Search</span>' : '') + '<span class="pill">priority ' + i.priority + '</span></div></div>').join('') +
+    '<div class="card add" data-act="ix-edit" data-id="">+</div></div><h2>Import from Prowlarr</h2><div class="section">' + formHtml([{ k: 'url', label: 'Prowlarr URL', ph: 'http://192.168.1.10:9696' }, { k: 'api_key', label: 'Prowlarr API key', type: 'password' }]) +
+    '<div style="margin-top:12px;padding-left:252px"><button class="btn" data-act="ix-prowlarr">' + icon('import', 16) + ' Import usenet indexers</button></div></div></div>';
+  window._ixs = ixs;
+});
+function testBtn(act) { return '<button class="btn" data-act="' + act + '" style="margin-right:auto">' + icon('check', 16) + ' Test</button>'; }
+ACT['ix-edit'] = b => {
+  const i = (window._ixs || []).find(x => x.id === +b.dataset.id) || { name: '', enabled: 1, rss: 1, search: 1, priority: 25, settings: { url: '', api_path: '/api', api_key: '', categories: [3000, 3010, 3040], music_search: true } };
+  const v = Object.assign({}, i, flat({ settings: i.settings }));
+  v['settings.categories'] = (i.settings.categories || []).join(', ');
+  const m = modal(i.id ? 'Edit indexer' : 'Add indexer (Newznab)', formHtml([
+    { k: 'name', label: 'Name' }, { k: 'enabled', label: 'Enabled', type: 'checkbox' }, { k: 'rss', label: 'Enable RSS', type: 'checkbox', help: 'Grab wanted albums as they are posted.' }, { k: 'search', label: 'Enable search', type: 'checkbox' },
+    { k: 'settings.url', label: 'URL', ph: 'https://api.nzbgeek.info  or  http://prowlarr:9696/1' }, { k: 'settings.api_path', label: 'API path', ph: '/api' },
+    { k: 'settings.api_key', label: 'API key', type: 'password' }, { k: 'settings.categories', label: 'Categories', help: 'Newznab audio categories: 3000 Audio, 3010 MP3, 3040 Lossless.' },
+    { k: 'settings.music_search', label: 'Use music search (t=music)', type: 'checkbox', help: 'Artist+album search; Audarr falls back to plain search when unsupported.' },
+    { k: 'priority', label: 'Priority', type: 'number', help: '1 (highest) – 50. Used to break ties between equal releases.' }
+  ], v), { footer: (i.id ? '<button class="btn danger" data-del>Delete</button>' : '') + testBtn('ix-test') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+  const body = () => { const f = readForm(m); f.settings.categories = String(f.settings.categories || '').split(',').map(x => parseInt(x, 10)).filter(Boolean); return f; };
+  m._body = body;
+  m.querySelector('[data-ok]').onclick = async () => { const f = body(); if (i.id) await PUT('/indexer/' + i.id, f); else await POST('/indexer', f); closeModal(m); toast('Saved'); refreshPage(); };
+  const d = m.querySelector('[data-del]'); if (d) d.onclick = async () => { await DEL('/indexer/' + i.id); closeModal(m); refreshPage(); };
+};
+ACT['ix-test'] = async b => {
+  const m = b.closest('.overlay'); b.disabled = true;
+  try { const r = await POST('/indexer/test', m._body()); toast('Indexer OK — ' + r.rss_items + ' recent audio posts' + (r.music_search ? ', music search supported' : '')); }
+  catch (e) { toast('Test failed: ' + e.message, 'err'); } finally { b.disabled = false; }
+};
+ACT['ix-prowlarr'] = async b => {
+  const v = readForm(b.closest('.page'));
+  const r = await POST('/prowlarr/import', v);
+  toast(r.added.length ? 'Added: ' + r.added.join(', ') : 'Nothing new to add', r.added.length ? '' : 'info'); refreshPage();
+};
+
+/* ================================================================ download clients */
+page(/^\/settings\/clients$/, async (m, el) => {
+  const [cl, maps] = await Promise.all([GET('/downloadclient'), GET('/remotepathmapping')]);
+  const c = S.config.download;
+  settingsPage(el, 'Download Clients', 'Usenet clients that download what Audarr grabs. Audarr fetches the NZB itself and uploads it, then watches the job and imports the result.',
+    '<div class="cards" style="margin-bottom:20px">' + cl.map(x => '<div class="card" data-act="dc-edit" data-id="' + x.id + '"><b>' + esc(x.name) + '</b><div class="small muted">' + esc(x.kind === 'nzbget' ? 'NZBGet' : 'SABnzbd') + ' · ' + esc(x.settings.host + ':' + x.settings.port) + ' · category ' + esc(x.settings.category || '') + '</div><div class="tags">' + (x.enabled ? '<span class="pill ok">enabled</span>' : '<span class="pill err">disabled</span>') + '</div></div>').join('') +
+    '<div class="card add" data-act="dc-edit" data-id="">+</div></div>' +
+    '<div class="section"><h3>Completed download handling</h3>' + formHtml(pref('download', [
+      { k: 'enable_completed_handling', label: 'Enable', type: 'checkbox', help: 'Import finished downloads automatically.' },
+      { k: 'remove_completed', label: 'Remove completed', type: 'checkbox', help: 'Delete the job (and leftovers) from the client after a successful import.' },
+      { k: 'check_interval_s', label: 'Check interval (seconds)', type: 'number' },
+      { k: 'min_track_match', label: 'Minimum track match', type: 'number', help: 'Fraction (0–1) of the album\'s tracks a download must match to import automatically. Stops wrong albums, singles and TV rips.' },
+      { k: 'min_tracks_for_album', label: 'Minimum files for an album', type: 'number' }
+    ]), flat({ download: c })) + '</div>' +
+    '<div class="section"><h3>Failed download handling</h3>' + formHtml(pref('download', [
+      { k: 'redownload_failed', label: 'Redownload', type: 'checkbox', help: 'Blocklist the failed release and search for another one.' },
+      { k: 'remove_failed', label: 'Remove failed', type: 'checkbox' }
+    ]), flat({ download: c })) + '</div>' +
+    '<div class="section"><h3>Remote path mappings</h3><p class="muted small">Only needed when the download client reports paths Audarr can\'t see (different container mounts). Example: client says <span class="mono">/downloads/Music</span>, Audarr sees <span class="mono">/data/downloads/Music</span>.</p>' +
+    (maps.length ? '<div class="tablewrap" style="margin-bottom:10px"><table class="t"><thead><tr><th>Host</th><th>Remote path</th><th>Local path</th><th></th></tr></thead><tbody>' + maps.map(x => '<tr><td>' + esc(x.host) + '</td><td class="mono">' + esc(x.remote_path) + '</td><td class="mono">' + esc(x.local_path) + '</td><td class="act"><button class="iconbtn" data-act="rpm-del" data-id="' + x.id + '">' + icon('trash') + '</button></td></tr>').join('') + '</tbody></table></div>' : '') +
+    '<button class="btn" data-act="rpm-add">' + icon('add', 16) + ' Add mapping</button></div>');
+  window._cl = cl;
+  ACT['set-save'] = () => saveSection('download', el);
+});
+ACT['dc-edit'] = b => {
+  const x = (window._cl || []).find(c => c.id === +b.dataset.id);
+  const pick = kind => {
+    const i = x || { name: kind === 'nzbget' ? 'NZBGet' : 'SABnzbd', kind: kind, enabled: 1, priority: 1, settings: { host: 'localhost', port: kind === 'nzbget' ? 6789 : 8080, category: kind === 'nzbget' ? 'Music' : 'music' } };
+    const v = Object.assign({}, i, flat({ settings: i.settings }));
+    const fields = [{ k: 'name', label: 'Name' }, { k: 'enabled', label: 'Enabled', type: 'checkbox' }, { k: 'settings.host', label: 'Host' }, { k: 'settings.port', label: 'Port', type: 'number' },
+      { k: 'settings.ssl', label: 'Use SSL', type: 'checkbox' }, { k: 'settings.url_base', label: 'URL base', ph: 'usually empty' }]
+      .concat(i.kind === 'nzbget' ? [{ k: 'settings.username', label: 'Username' }, { k: 'settings.password', label: 'Password', type: 'password' }] : [{ k: 'settings.api_key', label: 'API key', type: 'password' }])
+      .concat([{ k: 'settings.category', label: 'Category', help: 'Keeps music separate from other downloads.' }, { k: 'settings.priority', label: 'Client priority', type: 'number', help: 'Job priority inside the client (NZBGet: -100…900, SAB: -100 default).' },
+        { k: 'settings.add_paused', label: 'Add paused', type: 'checkbox' }, { k: 'priority', label: 'Order', type: 'number', help: 'The lowest-numbered enabled client is used.' }]);
+    const m = modal((x ? 'Edit ' : 'Add ') + (i.kind === 'nzbget' ? 'NZBGet' : 'SABnzbd'), formHtml(fields, v), { footer: (x ? '<button class="btn danger" data-del>Delete</button>' : '') + testBtn('dc-test') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+    m._body = () => Object.assign(readForm(m), { kind: i.kind });
+    m.querySelector('[data-ok]').onclick = async () => { const f = m._body(); if (x) await PUT('/downloadclient/' + x.id, f); else await POST('/downloadclient', f); closeModal(m); toast('Saved'); refreshPage(); };
+    const d = m.querySelector('[data-del]'); if (d) d.onclick = async () => { await DEL('/downloadclient/' + x.id); closeModal(m); refreshPage(); };
+  };
+  if (x) return pick(x.kind);
+  const m = modal('Add download client', '<div class="cards"><div class="card" data-k="nzbget"><b>NZBGet</b><span class="small muted">JSON-RPC</span></div><div class="card" data-k="sabnzbd"><b>SABnzbd</b><span class="small muted">API key</span></div></div>');
+  $$('.card', m).forEach(c => c.onclick = () => { closeModal(m); pick(c.dataset.k); });
+};
+ACT['dc-test'] = async b => {
+  const m = b.closest('.overlay'); b.disabled = true;
+  try { const r = await POST('/downloadclient/test', m._body()); toast('Connected — version ' + r.version + (r.warning ? ' · ' + r.warning : ''), r.warning ? 'warn' : ''); }
+  catch (e) { toast('Test failed: ' + e.message, 'err'); } finally { b.disabled = false; }
+};
+ACT['rpm-add'] = () => {
+  const m = modal('Add remote path mapping', formHtml([{ k: 'host', label: 'Host', help: 'The download client host as entered above (or * for any).' }, { k: 'remote_path', label: 'Remote path', ph: '/downloads' }, { k: 'local_path', label: 'Local path', type: 'path' }]),
+    { footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+  m.querySelector('[data-ok]').onclick = async () => { await POST('/remotepathmapping', readForm(m)); closeModal(m); refreshPage(); };
+};
+ACT['rpm-del'] = async b => { await DEL('/remotepathmapping/' + b.dataset.id); refreshPage(); };
+
+/* ================================================================ search settings */
+page(/^\/settings\/search$/, async (m, el) => {
+  settingsPage(el, 'Search', 'How Audarr finds and judges releases.', '<div class="section">' + formHtml(pref('search', [
+    { k: 'search_on_add', label: 'Search when adding an artist', type: 'checkbox' },
+    { k: 'rss_interval_min', label: 'RSS sync interval (minutes)', type: 'number', help: '0 disables RSS.' },
+    { k: 'missing_search_interval_h', label: 'Missing album search (hours)', type: 'number', help: 'Periodic search for missing albums and cutoff upgrades. 0 disables it.' },
+    { k: 'max_grabs_per_run', label: 'Max grabs per run', type: 'number' },
+    { k: 'min_size_mb', label: 'Minimum release size (MB)', type: 'number', help: 'Smaller posts are covers, cue sheets and single tracks.' },
+    { k: 'max_size_mb', label: 'Maximum release size (MB)', type: 'number' },
+    { k: 'reject_words', label: 'Rejected words', type: 'list', help: 'Releases containing any of these are skipped.' },
+    { k: 'required_words', label: 'Required words', type: 'list' }
+  ]), flat({ search: S.config.search })) + '</div>' +
+  '<div class="section"><h3>What Audarr always rejects</h3><ul class="muted small" style="margin:0;padding-left:18px;line-height:1.8"><li>TV episodes / video rips named like albums (S01E06, 1x06, 1080p, WEB-DL, documentaries)</li><li>Singles, lone tracks ("07-artist-title"), single audio files, "feat." appearances on another artist\'s song</li><li>Various-artists compilations, discographies, box sets and best-ofs (unless that is the album)</li><li>Another album by the same artist, or a different artist with a similar title</li><li>Executables / password-protected posts (malware)</li><li>Anything filed by the indexer under Movies or TV</li></ul></div>');
+  ACT['set-save'] = () => saveSection('search', el);
+});
+
+/* ================================================================ connect */
+page(/^\/settings\/connect$/, async (m, el) => {
+  const ns = await GET('/notification');
+  el.innerHTML = '<div class="page"><h1>Connect</h1><p class="muted">Tell other apps when Audarr grabs, imports or fails.</p><div class="cards">' +
+    ns.map(n => '<div class="card" data-act="n-edit" data-id="' + n.id + '"><b>' + esc(n.name) + '</b><div class="small muted">' + esc(n.kind) + '</div><div class="tags">' + (n.on_grab ? '<span class="pill">grab</span>' : '') + (n.on_import ? '<span class="pill">import</span>' : '') + (n.on_failure ? '<span class="pill">failure</span>' : '') + (n.enabled ? '' : '<span class="pill err">disabled</span>') + '</div></div>').join('') +
+    '<div class="card add" data-act="n-edit" data-id="">+</div></div></div>';
+  window._ns = ns;
+});
+ACT['n-edit'] = b => {
+  const x = (window._ns || []).find(n => n.id === +b.dataset.id);
+  const pick = kind => {
+    const n = x || { name: kind === 'plex' ? 'Plex' : 'Webhook', kind: kind, enabled: 1, on_grab: kind !== 'plex' ? 1 : 0, on_import: 1, on_failure: kind !== 'plex' ? 1 : 0, settings: {} };
+    const v = Object.assign({}, n, flat({ settings: n.settings }));
+    const fields = [{ k: 'name', label: 'Name' }, { k: 'enabled', label: 'Enabled', type: 'checkbox' }, { k: 'on_grab', label: 'On grab', type: 'checkbox' }, { k: 'on_import', label: 'On import', type: 'checkbox' }, { k: 'on_failure', label: 'On failure', type: 'checkbox' }]
+      .concat(n.kind === 'plex' ? [{ k: 'settings.url', label: 'Plex URL', ph: 'http://192.168.1.10:32400' }, { k: 'settings.token', label: 'Plex token', type: 'password', help: 'Refreshes your Plex music libraries after each import.' }]
+        : [{ k: 'settings.url', label: 'URL' }, { k: 'settings.method', label: 'Method', type: 'select', options: [['POST', 'POST'], ['PUT', 'PUT']] }, { k: 'settings.auth_header', label: 'Authorization header', type: 'password', ph: 'optional, e.g. Bearer abc…' }]);
+    const m = modal((x ? 'Edit ' : 'Add ') + esc(n.kind === 'plex' ? 'Plex' : 'Webhook'), formHtml(fields, v), { footer: (x ? '<button class="btn danger" data-del>Delete</button>' : '') + testBtn('n-test') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+    m._body = () => Object.assign(readForm(m), { kind: n.kind });
+    m.querySelector('[data-ok]').onclick = async () => { const f = m._body(); if (x) await PUT('/notification/' + x.id, f); else await POST('/notification', f); closeModal(m); toast('Saved'); refreshPage(); };
+    const d = m.querySelector('[data-del]'); if (d) d.onclick = async () => { await DEL('/notification/' + x.id); closeModal(m); refreshPage(); };
+  };
+  if (x) return pick(x.kind);
+  const m = modal('Add connection', '<div class="cards"><div class="card" data-k="webhook"><b>Webhook</b><span class="small muted">JSON to any URL</span></div><div class="card" data-k="plex"><b>Plex Media Server</b><span class="small muted">library refresh</span></div></div>');
+  $$('.card', m).forEach(c => c.onclick = () => { closeModal(m); pick(c.dataset.k); });
+};
+ACT['n-test'] = async b => {
+  const m = b.closest('.overlay');
+  try { const r = await POST('/notification/test', m._body()); toast('Test sent' + (r && r.music_libraries ? ' — music libraries: ' + (r.music_libraries.join(', ') || 'none') : '')); }
+  catch (e) { toast('Test failed: ' + e.message, 'err'); }
+};
+
+/* ================================================================ metadata */
+page(/^\/settings\/metadata$/, async (m, el) => {
+  settingsPage(el, 'Metadata', 'Audarr reads artists, albums and tracklists from MusicBrainz. Point it at your own MusicBrainz mirror for instant, unlimited lookups (artist search can stay on the public server).',
+    '<div class="section">' + formHtml(pref('metadata', [
+      { k: 'musicbrainz_url', label: 'MusicBrainz API', ph: 'https://musicbrainz.org/ws/2', help: 'A local mirror looks like http://mirror-host:5000/ws/2' },
+      { k: 'musicbrainz_rate_limit', label: 'Requests per second', type: 'number', help: 'Public server: 1. Your own mirror: 0 (unlimited).' },
+      { k: 'musicbrainz_search_url', label: 'Artist search API', help: 'Mirrors without a search index can keep using the public server for search.' },
+      { k: 'search_rate_limit', label: 'Search requests per second', type: 'number' },
+      { k: 'refresh_interval_h', label: 'Refresh artists every (hours)', type: 'number' },
+      { k: 'use_deezer_images', label: 'Artist photos from Deezer', type: 'checkbox', help: 'MusicBrainz has no artist images; Deezer\'s are free and need no key.' },
+      { k: 'use_wikipedia_overview', label: 'Artist biography from Wikipedia', type: 'checkbox' }
+    ]), flat({ metadata: S.config.metadata })) + '<div style="margin-top:14px;padding-left:252px"><button class="btn" data-act="md-test">' + icon('check', 16) + ' Test</button></div></div>');
+  ACT['set-save'] = () => saveSection('metadata', el);
+});
+ACT['md-test'] = async () => {
+  try { const r = await POST('/metadata/test'); toast('MusicBrainz OK — lookup ' + r.lookup_ms + ' ms, search ' + r.search_ms + ' ms'); }
+  catch (e) { toast('Test failed: ' + e.message, 'err'); }
+};
+
+/* ================================================================ general */
+page(/^\/settings\/general$/, async (m, el) => {
+  const h = S.config.host;
+  settingsPage(el, 'General', '',
+    '<div class="section"><h3>Host</h3>' + formHtml(pref('host', [
+      { k: 'instance_name', label: 'Instance name' }, { k: 'port', label: 'Port', type: 'number', help: 'Restart Audarr to apply.' },
+      { k: 'url_base', label: 'URL base', ph: 'e.g. /audarr for a reverse proxy', help: 'Restart to apply.' }, { k: 'bind', label: 'Bind address' }
+    ]), flat({ host: h })) + '</div>' +
+    '<div class="section"><h3>Security</h3>' + formHtml(pref('host', [
+      { k: 'auth_method', label: 'Authentication', type: 'select', options: [['forms', 'Login page'], ['basic', 'Basic (browser popup)'], ['none', 'None']] },
+      { k: 'auth_required', label: 'Authentication required', type: 'select', options: [['disabled_for_local', 'Not for local (LAN) addresses'], ['enabled', 'Always']] },
+      { k: 'username', label: 'Username' },
+      { k: 'password', label: 'Password', type: 'password', ph: h.password_set ? '•••••••• (unchanged)' : 'not set', help: h.password_set ? 'Leave empty to keep the current password.' : 'Login is not enforced until a password is set.' },
+      { k: 'api_key', label: 'API key', ro: true, extra: '<div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-act="key-copy">' + icon('copy', 14) + ' Copy</button><button class="btn sm" type="button" data-act="key-new">' + icon('refresh', 14) + ' Regenerate</button></div>', help: 'For other apps: send it as the X-Api-Key header (or ?apikey=).' }
+    ]), flat({ host: h })) + '</div>' +
+    '<div class="section"><h3>Logging & backups</h3>' + formHtml(pref('host', [{ k: 'log_level', label: 'Log level', type: 'select', options: [['info', 'Info'], ['debug', 'Debug'], ['warning', 'Warning']] }]), flat({ host: h })) +
+    formHtml(pref('backup', [{ k: 'interval_days', label: 'Backup every (days)', type: 'number' }, { k: 'retention_days', label: 'Keep backups (days)', type: 'number' }]), flat({ backup: S.config.backup })) + '</div>');
+  ACT['set-save'] = async () => { await saveSection('host', el); const v = readForm($('.page', el)); await PUT('/config/backup', v.backup || {}); S.config = await GET('/config'); };
+});
+ACT['key-copy'] = () => { const v = $('input[name="host.api_key"]').value; navigator.clipboard ? navigator.clipboard.writeText(v).then(() => toast('API key copied')) : prompt('API key', v); };
+ACT['key-new'] = async () => {
+  if (!(await confirmBox('Regenerate API key', 'Apps using the old key will stop working until you update them.', 'Regenerate', true))) return;
+  await PUT('/config/host', { regenerate_api_key: true }); S.config = await GET('/config'); refreshPage();
+};
+
+/* ================================================================ ui */
+page(/^\/settings\/ui$/, async (m, el) => {
+  settingsPage(el, 'UI', '', '<div class="section">' + formHtml(pref('ui', [
+    { k: 'first_day_of_week', label: 'First day of week', type: 'select', options: [[0, 'Sunday'], [1, 'Monday']] },
+    { k: 'theme', label: 'Theme', type: 'select', options: [['dark', 'Dark'], ['light', 'Light']], help: 'Also switchable from the moon icon at the top.' }
+  ]), flat({ ui: S.config.ui })) + '</div>');
+  ACT['set-save'] = async () => {
+    await saveSection('ui', el);
+    const t = S.config.ui.theme; document.documentElement.dataset.theme = t; try { localStorage.setItem('audarr.theme', t); } catch (e) { /* ignore */ }
+  };
+});

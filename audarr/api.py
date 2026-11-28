@@ -1,0 +1,966 @@
+"""HTTP server: REST API (/api/v1/...), the web UI, login, cover cache. Pure stdlib (ThreadingHTTPServer)."""
+import datetime
+import hashlib
+import hmac
+import ipaddress
+import json
+import mimetypes
+import os
+import re
+import shutil
+import time
+import traceback
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import (clients, config, db, importer, indexers, jobs, library, metadata, naming, notify, quality, search)
+from .util import HttpError, http, log
+
+L = log('api')
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web')
+STARTED = time.time()
+ROUTES = []
+
+
+class ApiError(Exception):
+    def __init__(self, status, msg):
+        super().__init__(msg)
+        self.status = status
+
+
+def route(method, pattern):
+    rx = re.compile('^' + re.sub(r'\{(\w+)\}', r'(?P<\1>[^/]+)', pattern) + '$')
+
+    def deco(fn):
+        ROUTES.append((method, rx, fn))
+        return fn
+    return deco
+
+
+def _int(v, d=None):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return d
+
+
+def need(body, *keys):
+    for k in keys:
+        if body.get(k) in (None, ''):
+            raise ApiError(400, '%s is required' % k)
+
+
+# ================================================================== auth
+def _sign(user, exp):
+    sec = config.get('host')['session_secret'].encode()
+    return hmac.new(sec, ('%s|%d' % (user, exp)).encode(), hashlib.sha256).hexdigest()
+
+
+def make_session(user):
+    exp = int(time.time()) + 30 * 86400
+    return '%s|%d|%s' % (urllib.parse.quote(user), exp, _sign(user, exp))
+
+
+def valid_session(cookie):
+    try:
+        user, exp, sig = cookie.split('|')
+        user = urllib.parse.unquote(user)
+        exp = int(exp)
+        return exp > time.time() and hmac.compare_digest(sig, _sign(user, exp))
+    except (ValueError, AttributeError):
+        return False
+
+
+def is_local(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+        return a.is_private or a.is_loopback or a.is_link_local
+    except ValueError:
+        return False
+
+
+# ================================================================== handler
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'Audarr'
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _client_ip(self):
+        return self.client_address[0]
+
+    def _cookies(self):
+        out = {}
+        for part in (self.headers.get('Cookie') or '').split(';'):
+            if '=' in part:
+                k, v = part.strip().split('=', 1)
+                out[k] = urllib.parse.unquote(v)
+        return out
+
+    def _authed(self, api):
+        h = config.get('host')
+        key = self.headers.get('X-Api-Key') or urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('apikey', [''])[0]
+        if key and hmac.compare_digest(key, h['api_key']):
+            return True
+        if h['auth_method'] == 'none' or not h.get('password_hash'):
+            return True
+        if h['auth_required'] == 'disabled_for_local' and is_local(self._client_ip()):
+            return True
+        if h['auth_method'] == 'basic':
+            import base64
+            auth = self.headers.get('Authorization') or ''
+            if auth.startswith('Basic '):
+                try:
+                    u, p = base64.b64decode(auth[6:]).decode().split(':', 1)
+                    return u == h['username'] and config.check_password(p, h['password_hash'])
+                except Exception:
+                    return False
+            return False
+        return valid_session(self._cookies().get('audarr_session', ''))
+
+    def _send(self, status, body, ctype='application/json', headers=None):
+        if isinstance(body, (dict, list)) or body is None:
+            body = json.dumps(body, default=str).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(status)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+
+    def _body(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        if not n:
+            return {}
+        raw = self.rfile.read(n)
+        ct = self.headers.get('Content-Type') or ''
+        if 'application/x-www-form-urlencoded' in ct:
+            return {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
+        try:
+            return json.loads(raw or b'{}')
+        except ValueError:
+            raise ApiError(400, 'invalid JSON body')
+
+    def _path(self):
+        p = urllib.parse.urlsplit(self.path).path
+        base = config.get('host')['url_base'].rstrip('/')
+        if base and p.startswith(base):
+            p = p[len(base):] or '/'
+        return p
+
+    def do_GET(self):
+        self._dispatch('GET')
+
+    def do_HEAD(self):
+        self._dispatch('GET')
+
+    def do_POST(self):
+        self._dispatch('POST')
+
+    def do_PUT(self):
+        self._dispatch('PUT')
+
+    def do_DELETE(self):
+        self._dispatch('DELETE')
+
+    def _dispatch(self, method):
+        path = self._path()
+        query = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+        try:
+            if path in ('/login', '/api/v1/login') and method == 'POST':
+                return self._login()
+            if path == '/logout':
+                return self._send(302, '', headers={'Location': config.get('host')['url_base'] + '/login',
+                                                    'Set-Cookie': 'audarr_session=; Path=/; Max-Age=0'})
+            if path == '/login':
+                return self._static('login.html')
+            if path == '/ping':
+                return self._send(200, {'status': 'OK'})
+            api = path.startswith('/api/')
+            if not self._authed(api):
+                if api:
+                    return self._send(401, {'error': 'Unauthorized'})
+                return self._send(302, '', headers={'Location': config.get('host')['url_base'] + '/login'})
+            if not api:
+                return self._static(path.lstrip('/') or 'index.html')
+            for m, rx, fn in ROUTES:
+                if m == method:
+                    mt = rx.match(path[len('/api/v1'):])
+                    if mt:
+                        body = self._body() if method in ('POST', 'PUT', 'DELETE') else {}
+                        res = fn(self, query, body, **mt.groupdict())
+                        if isinstance(res, tuple) and len(res) == 3 and isinstance(res[0], bytes):
+                            return self._send(200, res[0], res[1], res[2])
+                        return self._send(201 if method == 'POST' and isinstance(res, dict) and res.get('_created') else 200, res)
+            return self._send(404, {'error': 'Not found: %s %s' % (method, path)})
+        except ApiError as e:
+            return self._send(e.status, {'error': str(e)})
+        except (ValueError, KeyError) as e:
+            return self._send(400, {'error': str(e)})
+        except HttpError as e:
+            return self._send(502, {'error': str(e)})
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as e:
+            L.error('API error %s %s: %s\n%s', method, path, e, traceback.format_exc(limit=6))
+            return self._send(500, {'error': 'Internal error: %s' % e})
+
+    def _login(self):
+        b = self._body()
+        h = config.get('host')
+        if b.get('username') == h['username'] and config.check_password(b.get('password') or '', h['password_hash']):
+            ck = 'audarr_session=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d' % (
+                urllib.parse.quote(make_session(h['username'])), 30 * 86400)
+            if 'json' in (self.headers.get('Content-Type') or ''):
+                return self._send(200, {'ok': True}, headers={'Set-Cookie': ck})
+            return self._send(302, '', headers={'Location': h['url_base'] + '/', 'Set-Cookie': ck})
+        time.sleep(1)
+        if 'json' in (self.headers.get('Content-Type') or ''):
+            return self._send(401, {'error': 'Invalid username or password'})
+        return self._send(302, '', headers={'Location': h['url_base'] + '/login?failed=1'})
+
+    def _static(self, rel):
+        rel = rel.split('?')[0]
+        full = os.path.realpath(os.path.join(WEB, rel))
+        if not full.startswith(os.path.realpath(WEB)) or not os.path.isfile(full):
+            full = os.path.join(WEB, 'index.html')            # SPA fallback (deep links)
+        ctype = mimetypes.guess_type(full)[0] or 'application/octet-stream'
+        with open(full, 'rb') as f:
+            data = f.read()
+        if full.endswith('index.html') or full.endswith('login.html'):
+            data = data.replace(b'__URL_BASE__', config.get('host')['url_base'].encode())
+            cache = 'no-cache'
+        else:
+            cache = 'public, max-age=300'
+        self._send(200, data, ctype + ('; charset=utf-8' if ctype.startswith('text') or 'javascript' in ctype else ''),
+                   {'Cache-Control': cache})
+
+
+# ================================================================== system
+@route('GET', '/system/status')
+def system_status(h, q, b):
+    import platform
+    import sys
+    return {'appName': 'Audarr', 'instanceName': config.get('host')['instance_name'], 'version': config.VERSION,
+            'startTime': STARTED, 'uptime': time.time() - STARTED, 'python': sys.version.split()[0],
+            'os': platform.platform(), 'configDir': config.CONFIG_DIR, 'urlBase': config.get('host')['url_base'],
+            'database': os.path.getsize(config.path('audarr.db')) if os.path.exists(config.path('audarr.db')) else 0,
+            'authentication': config.get('host')['auth_method']}
+
+
+@route('GET', '/health')
+def health(h, q, b):
+    out = []
+    if not db.q1('SELECT id FROM indexers WHERE enabled=1'):
+        out.append({'type': 'warning', 'source': 'Indexers', 'message': 'No indexers are enabled — Audarr cannot find releases.'})
+    if not db.q1('SELECT id FROM download_clients WHERE enabled=1'):
+        out.append({'type': 'warning', 'source': 'Download clients', 'message': 'No download client is enabled.'})
+    rfs = db.q('SELECT * FROM root_folders')
+    if not rfs:
+        out.append({'type': 'warning', 'source': 'Root folders', 'message': 'Add a root folder (Settings > Media Management).'})
+    for rf in rfs:
+        if not os.path.isdir(rf['path']):
+            out.append({'type': 'error', 'source': 'Root folders', 'message': 'Root folder missing: %s' % rf['path']})
+        elif not os.access(rf['path'], os.W_OK):
+            out.append({'type': 'error', 'source': 'Root folders', 'message': 'Root folder not writable: %s' % rf['path']})
+    if config.get('host')['auth_method'] != 'none' and not config.get('host').get('password_hash'):
+        out.append({'type': 'notice', 'source': 'Security',
+                    'message': 'No login is set — anyone on the network can use Audarr. Set one in Settings > General.'})
+    blocked = db.q1("SELECT COUNT(*) n FROM downloads WHERE status='blocked'")['n']
+    if blocked:
+        out.append({'type': 'warning', 'source': 'Queue',
+                    'message': '%d download(s) need attention (import blocked) — see Activity > Queue.' % blocked})
+    _, mism = library.wanted_mismatch(limit=0)
+    if mism:
+        out.append({'type': 'notice', 'source': 'Library',
+                    'message': '%d album folder(s) hold files that don\'t match the album\'s tracklist (wrong album downloaded?) '
+                               '— see Wanted > Wrong Files.' % mism})
+    recent_fail = db.q1("SELECT message FROM commands WHERE name='CheckDownloads' AND status='failed' AND ended>? "
+                        "ORDER BY id DESC LIMIT 1", (time.time() - 600,))
+    if recent_fail:
+        out.append({'type': 'error', 'source': 'Download clients', 'message': recent_fail['message']})
+    return out
+
+
+@route('GET', '/system/task')
+def tasks(h, q, b):
+    return {'tasks': jobs.status(), 'commands': jobs.recent(30)}
+
+
+@route('GET', '/log')
+def logs(h, q, b):
+    page, size = _int(q.get('page'), 1), min(_int(q.get('pageSize'), 100), 500)
+    lvl = q.get('level')
+    where, args = '', []
+    if lvl in ('warning', 'error'):
+        where = "WHERE level IN ('warning','error')" if lvl == 'warning' else "WHERE level='error'"
+    rows = db.q('SELECT * FROM logs %s ORDER BY id DESC LIMIT ? OFFSET ?' % where, args + [size, (page - 1) * size])
+    total = db.q1('SELECT COUNT(*) n FROM logs %s' % where, args)['n']
+    return {'records': rows, 'total': total, 'page': page, 'pageSize': size}
+
+
+@route('GET', '/system/backup')
+def backups(h, q, b):
+    out = []
+    for kind in ('scheduled', 'manual'):
+        d = config.path('Backups', kind)
+        if os.path.isdir(d):
+            for f in sorted(os.listdir(d), reverse=True):
+                p = os.path.join(d, f)
+                out.append({'name': f, 'type': kind, 'size': os.path.getsize(p), 'time': os.path.getmtime(p)})
+    return sorted(out, key=lambda x: -x['time'])
+
+
+@route('POST', '/system/backup')
+def backup_now(h, q, b):
+    return jobs.backup(manual=True)
+
+
+@route('GET', '/system/backup/{kind}/{name}')
+def backup_file(h, q, b, kind, name):
+    if kind not in ('scheduled', 'manual') or '/' in name or not name.endswith('.zip'):
+        raise ApiError(400, 'bad backup name')
+    p = config.path('Backups', kind, name)
+    if not os.path.isfile(p):
+        raise ApiError(404, 'not found')
+    with open(p, 'rb') as f:
+        return (f.read(), 'application/zip', {'Content-Disposition': 'attachment; filename="%s"' % name})
+
+
+@route('DELETE', '/system/backup/{kind}/{name}')
+def backup_delete(h, q, b, kind, name):
+    p = config.path('Backups', kind, name)
+    if kind in ('scheduled', 'manual') and '/' not in name and os.path.isfile(p):
+        os.remove(p)
+    return {'ok': True}
+
+
+@route('GET', '/stats')
+def stats(h, q, b):
+    r = db.q1('''SELECT (SELECT COUNT(*) FROM artists) artists, (SELECT COUNT(*) FROM albums) albums,
+                 (SELECT COUNT(*) FROM albums WHERE monitored=1) monitored,
+                 (SELECT COUNT(*) FROM track_files) files, (SELECT COALESCE(SUM(size),0) FROM track_files) size,
+                 (SELECT COUNT(*) FROM downloads WHERE status IN ('queued','downloading','completed','importing')) queue,
+                 (SELECT COUNT(*) FROM downloads WHERE status='blocked') blocked''')
+    _, r['missing'] = library.wanted_missing(limit=1)
+    return r
+
+
+# ================================================================== artists
+@route('GET', '/artist')
+def artists(h, q, b):
+    rows = db.q('''SELECT ar.*, qp.name quality_profile, mp.name metadata_profile,
+          (SELECT COUNT(*) FROM albums al WHERE al.artist_id=ar.id) album_count,
+          (SELECT COUNT(*) FROM albums al WHERE al.artist_id=ar.id AND al.monitored=1) monitored_count,
+          (SELECT COUNT(DISTINCT f.album_id) FROM track_files f WHERE f.artist_id=ar.id) albums_with_files,
+          (SELECT COUNT(*) FROM tracks t JOIN albums al ON al.id=t.album_id WHERE al.artist_id=ar.id AND al.monitored=1) track_count,
+          (SELECT COUNT(*) FROM tracks t JOIN albums al ON al.id=t.album_id WHERE al.artist_id=ar.id AND al.monitored=1
+             AND t.track_file_id IS NOT NULL) track_file_count,
+          (SELECT COALESCE(SUM(size),0) FROM track_files f WHERE f.artist_id=ar.id) size_on_disk,
+          (SELECT MAX(release_date) FROM albums al WHERE al.artist_id=ar.id AND release_date<=date('now')) last_album
+          FROM artists ar LEFT JOIN quality_profiles qp ON qp.id=ar.quality_profile_id
+          LEFT JOIN metadata_profiles mp ON mp.id=ar.metadata_profile_id ORDER BY COALESCE(ar.sort_name, ar.name)''')
+    for r in rows:
+        r['tags'] = db.jload(r['tags'], [])
+    return rows
+
+
+@route('GET', '/artist/lookup')
+def artist_lookup(h, q, b):
+    res = metadata.search_artist(q.get('term', ''))
+    have = {r['mbid']: r['id'] for r in db.q('SELECT id, mbid FROM artists')}
+    for r in res:
+        r['in_library'] = have.get(r['mbid'])
+    return res
+
+
+@route('GET', '/artist/{aid}')
+def artist_get(h, q, b, aid):
+    a = library.get_artist(_int(aid))
+    if not a:
+        raise ApiError(404, 'artist not found')
+    a['albums'] = library.albums_for(a['id'])
+    a['quality_profile'] = (library.quality_profile(a['quality_profile_id']) or {}).get('name')
+    a['metadata_profile'] = (library.metadata_profile(a['metadata_profile_id']) or {}).get('name')
+    a['unmapped'] = db.q('SELECT * FROM unmapped_folders WHERE artist_id=?', (a['id'],))
+    a['path_exists'] = os.path.isdir(a['path'])
+    return a
+
+
+@route('POST', '/artist')
+def artist_add(h, q, b):
+    need(b, 'mbid', 'root_folder_id', 'quality_profile_id', 'metadata_profile_id')
+    a = library.add_artist(b['mbid'], _int(b['root_folder_id']), _int(b['quality_profile_id']),
+                           _int(b['metadata_profile_id']), b.get('monitor', 'all'), bool(b.get('search', True)),
+                           b.get('monitor_new', 'all'), b.get('tags'))
+    a['_created'] = True
+    return a
+
+
+@route('PUT', '/artist/editor')
+def artist_editor(h, q, b):
+    ids = [_int(i) for i in b.get('ids') or []]
+    for i in ids:
+        _artist_update(i, b)
+    return {'updated': len(ids)}
+
+
+@route('PUT', '/artist/{aid}')
+def artist_put(h, q, b, aid):
+    return _artist_update(_int(aid), b)
+
+
+def _artist_update(aid, b):
+    a = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
+    if not a:
+        raise ApiError(404, 'artist not found')
+    upd = {}
+    for k in ('monitored',):
+        if k in b:
+            upd[k] = 1 if b[k] else 0
+    for k in ('quality_profile_id', 'metadata_profile_id', 'root_folder_id'):
+        if b.get(k) is not None:
+            upd[k] = _int(b[k])
+    if b.get('monitor_new') in ('all', 'none'):
+        upd['monitor_new'] = b['monitor_new']
+    if 'tags' in b:
+        upd['tags'] = db.json_dumps(b['tags'] or [])
+    new_path = b.get('path')
+    if 'root_folder_id' in upd and not new_path:
+        rf = library.root_folder(upd['root_folder_id'])
+        if rf:
+            new_path = os.path.join(rf['path'], os.path.basename(a['path']))
+    if new_path and new_path != a['path']:
+        if b.get('move_files') and os.path.isdir(a['path']):
+            if os.path.exists(new_path):
+                raise ApiError(400, 'destination already exists: %s' % new_path)
+            shutil.move(a['path'], new_path)
+            db.x('UPDATE track_files SET path=?||SUBSTR(path,?) WHERE artist_id=?', (new_path, len(a['path']) + 1, aid))
+        upd['path'] = new_path
+    db.update('artists', aid, upd)
+    if 'metadata_profile_id' in upd and upd['metadata_profile_id'] != a['metadata_profile_id']:
+        jobs.enqueue('RefreshArtist', {'artist_id': aid})
+    if 'path' in upd:
+        jobs.enqueue('RescanLibrary', {'artist_id': aid})
+    return library.get_artist(aid)
+
+
+@route('DELETE', '/artist/{aid}')
+def artist_delete(h, q, b, aid):
+    library.delete_artist(_int(aid), delete_files=q.get('deleteFiles') in ('1', 'true'))
+    return {'ok': True}
+
+
+@route('GET', '/artist/{aid}/rename')
+def artist_rename_preview(h, q, b, aid):
+    return library.rename_preview(_int(aid))
+
+
+# ================================================================== albums
+@route('GET', '/album')
+def albums(h, q, b):
+    if q.get('artistId'):
+        return library.albums_for(_int(q['artistId']))
+    rows = db.q(library.ALBUM_SQL + ' ORDER BY al.release_date DESC LIMIT 500')
+    return [library.decorate_album(r) for r in rows]
+
+
+@route('GET', '/album/{alid}')
+def album_get(h, q, b, alid):
+    al = library.get_album(_int(alid))
+    if not al:
+        raise ApiError(404, 'album not found')
+    al['history'] = db.q('SELECT * FROM history WHERE album_id=? ORDER BY date DESC LIMIT 50', (al['id'],))
+    for x in al['history']:
+        x['data'] = db.jload(x['data'], {})
+        x['quality_title'] = quality.title(x['quality']) if x.get('quality') else None
+    return al
+
+
+@route('PUT', '/album/monitor')
+def album_monitor(h, q, b):
+    ids = [_int(i) for i in b.get('ids') or []]
+    with db.tx() as c:
+        c.executemany('UPDATE albums SET monitored=? WHERE id=?', [(1 if b.get('monitored') else 0, i) for i in ids])
+    return {'updated': len(ids)}
+
+
+@route('PUT', '/album/{alid}/release')
+def album_release(h, q, b, alid):
+    need(b, 'release_mbid')
+    al = db.q1('SELECT * FROM albums WHERE id=?', (_int(alid),))
+    if not al:
+        raise ApiError(404, 'album not found')
+    library.load_tracks(al, b['release_mbid'])
+    return library.get_album(al['id'])
+
+
+@route('POST', '/trackfile/delete')
+def trackfile_delete(h, q, b):
+    n = 0
+    for i in b.get('ids') or []:
+        f = db.q1('SELECT * FROM track_files WHERE id=?', (_int(i),))
+        if not f:
+            continue
+        if os.path.exists(f['path']):
+            importer.recycle(f['path'])
+        db.x('UPDATE tracks SET track_file_id=NULL WHERE track_file_id=?', (f['id'],))
+        db.x('DELETE FROM track_files WHERE id=?', (f['id'],))
+        db.insert('history', {'date': db.now(), 'event': 'fileDeleted', 'artist_id': f['artist_id'],
+                              'album_id': f['album_id'], 'source_title': os.path.basename(f['path']),
+                              'quality': f['quality'], 'data': db.json_dumps({'path': f['path'], 'reason': 'manual'})})
+        n += 1
+    return {'deleted': n}
+
+
+# ================================================================== search / releases
+@route('GET', '/release')
+def releases(h, q, b):
+    need(q, 'albumId')
+    return search.search_album(_int(q['albumId']), interactive=True)
+
+
+@route('POST', '/release')
+def release_grab(h, q, b):
+    need(b, 'album_id', 'release')
+    rel = b['release']
+    if not rel.get('download_url'):
+        raise ApiError(400, 'release has no download URL')
+    did = search.grab(_int(b['album_id']), rel, rel.get('quality'))
+    return {'ok': True, 'download_id': did}
+
+
+# ================================================================== activity
+@route('GET', '/queue')
+def queue(h, q, b):
+    return search.queue()
+
+
+@route('DELETE', '/queue/{did}')
+def queue_remove(h, q, b, did):
+    search.remove_from_queue(_int(did), blocklist=q.get('blocklist') in ('1', 'true'),
+                             remove_from_client=q.get('removeFromClient', '1') in ('1', 'true'))
+    return {'ok': True}
+
+
+@route('POST', '/queue/{did}/import')
+def queue_import(h, q, b, did):
+    return search.retry_import(_int(did), force=bool(b.get('force')))
+
+
+@route('GET', '/history')
+def history(h, q, b):
+    page, size = _int(q.get('page'), 1), min(_int(q.get('pageSize'), 50), 500)
+    where, args = [], []
+    if q.get('event'):
+        where.append('h.event=?'); args.append(q['event'])
+    if q.get('albumId'):
+        where.append('h.album_id=?'); args.append(_int(q['albumId']))
+    if q.get('artistId'):
+        where.append('h.artist_id=?'); args.append(_int(q['artistId']))
+    w = ('WHERE ' + ' AND '.join(where)) if where else ''
+    rows = db.q('''SELECT h.*, ar.name artist_name, al.title album_title FROM history h
+                   LEFT JOIN artists ar ON ar.id=h.artist_id LEFT JOIN albums al ON al.id=h.album_id %s
+                   ORDER BY h.date DESC LIMIT ? OFFSET ?''' % w, args + [size, (page - 1) * size])
+    for r in rows:
+        r['data'] = db.jload(r['data'], {})
+        r['quality_title'] = quality.title(r['quality']) if r.get('quality') else None
+    total = db.q1('SELECT COUNT(*) n FROM history h %s' % w, args)['n']
+    return {'records': rows, 'total': total, 'page': page, 'pageSize': size}
+
+
+@route('GET', '/blocklist')
+def blocklist(h, q, b):
+    return db.q('''SELECT bl.*, ar.name artist_name, al.title album_title FROM blocklist bl
+                   LEFT JOIN artists ar ON ar.id=bl.artist_id LEFT JOIN albums al ON al.id=bl.album_id
+                   ORDER BY bl.date DESC LIMIT 1000''')
+
+
+@route('DELETE', '/blocklist/{bid}')
+def blocklist_delete(h, q, b, bid):
+    if bid == 'all':
+        db.x('DELETE FROM blocklist')
+    else:
+        db.x('DELETE FROM blocklist WHERE id=?', (_int(bid),))
+    return {'ok': True}
+
+
+@route('GET', '/wanted/missing')
+def wanted_missing(h, q, b):
+    page, size = _int(q.get('page'), 1), min(_int(q.get('pageSize'), 50), 500)
+    rows, total = library.wanted_missing(size, (page - 1) * size, q.get('includeUnmonitored') == '1')
+    return {'records': rows, 'total': total, 'page': page, 'pageSize': size}
+
+
+@route('GET', '/wanted/cutoff')
+def wanted_cutoff(h, q, b):
+    page, size = _int(q.get('page'), 1), min(_int(q.get('pageSize'), 50), 500)
+    rows, total = library.wanted_cutoff(size, (page - 1) * size)
+    return {'records': rows, 'total': total, 'page': page, 'pageSize': size}
+
+
+@route('GET', '/wanted/mismatch')
+def wanted_mismatch(h, q, b):
+    page, size = _int(q.get('page'), 1), min(_int(q.get('pageSize'), 50), 500)
+    rows, total = library.wanted_mismatch(size, (page - 1) * size)
+    return {'records': rows, 'total': total, 'page': page, 'pageSize': size}
+
+
+@route('GET', '/calendar')
+def calendar(h, q, b):
+    start = q.get('start') or (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+    end = q.get('end') or (datetime.date.today() + datetime.timedelta(days=90)).isoformat()
+    rows = db.q(library.ALBUM_SQL + ' WHERE al.release_date>=? AND al.release_date<=? ORDER BY al.release_date',
+                (start, end))
+    return [library.decorate_album(r) for r in rows]
+
+
+# ================================================================== commands
+@route('POST', '/command')
+def command(h, q, b):
+    need(b, 'name')
+    name = b.pop('name')
+    if name not in jobs.HANDLERS:
+        raise ApiError(400, 'unknown command %s' % name)
+    cid = jobs.enqueue(name, b, trigger='manual')
+    return {'id': cid, 'name': name, 'status': 'queued'}
+
+
+@route('GET', '/command')
+def commands(h, q, b):
+    return jobs.recent(_int(q.get('limit'), 30))
+
+
+@route('GET', '/command/{cid}')
+def command_get(h, q, b, cid):
+    return db.q1('SELECT * FROM commands WHERE id=?', (_int(cid),)) or {}
+
+
+# ================================================================== settings
+@route('GET', '/config')
+def config_all(h, q, b):
+    return config.public()
+
+
+@route('PUT', '/config/{section}')
+def config_put(h, q, b, section):
+    if section not in config.DEFAULTS:
+        raise ApiError(404, 'unknown section')
+    if section == 'host':
+        if b.get('password'):
+            if len(b['password']) < 6:
+                raise ApiError(400, 'password must be at least 6 characters')
+            config.get('host')['password_hash'] = config.hash_password(b['password'])
+        if b.get('auth_method') not in (None, 'none', 'forms', 'basic'):
+            raise ApiError(400, 'bad auth_method')
+        if b.get('regenerate_api_key'):
+            import secrets
+            config.get('host')['api_key'] = secrets.token_hex(16)
+    if section == 'media':
+        for k in ('standard_track_format', 'multi_disc_track_format', 'artist_folder_format', 'album_folder_format'):
+            if k in b and not str(b[k]).strip():
+                raise ApiError(400, '%s cannot be empty' % k)
+        if b.get('standard_track_format') and not re.search(r'(?i)\{track', b['standard_track_format']) \
+                and not re.search(r'(?i)\{track title', b['standard_track_format']):
+            raise ApiError(400, 'track format needs {track:00} or {Track Title}')
+    config.update(section, b)
+    return config.public(section)
+
+
+@route('POST', '/config/naming/examples')
+def naming_examples(h, q, b):
+    media = dict(config.get('media'))
+    media.update({k: v for k, v in (b or {}).items() if k in media})
+    return naming.examples(media)
+
+
+@route('GET', '/qualitydefinition')
+def quality_defs(h, q, b):
+    return [{'id': i, 'title': t, 'lossless': ll, 'rank': r} for i, t, ll, r in quality.QUALITIES]
+
+
+def _crud(table, list_fields=(), json_fields=('settings',), validate=None, after=None):
+    def lst(h, q, b):
+        rows = db.q('SELECT * FROM %s ORDER BY id' % table)
+        for r in rows:
+            for f in json_fields + tuple(list_fields):
+                if f in r:
+                    r[f] = db.jload(r[f], {} if f == 'settings' else [])
+        return rows
+
+    def _clean(b):
+        cols = {r['name'] for r in db.q("PRAGMA table_info(%s)" % table)} - {'id'}
+        row = {}
+        for k, v in b.items():
+            if k in cols:
+                row[k] = db.json_dumps(v) if (k in json_fields or k in list_fields) else (
+                    (1 if v else 0) if isinstance(v, bool) else v)
+        if validate:
+            validate(row, b)
+        return row
+
+    def add(h, q, b):
+        rid = db.insert(table, _clean(b))
+        if after:
+            after()
+        r = lst(h, q, b)
+        out = next(x for x in r if x['id'] == rid)
+        out['_created'] = True
+        return out
+
+    def put(h, q, b, rid):
+        db.update(table, _int(rid), _clean(b))
+        if after:
+            after()
+        return next((x for x in lst(h, q, b) if x['id'] == _int(rid)), {})
+
+    def delete(h, q, b, rid):
+        db.x('DELETE FROM %s WHERE id=?' % table, (_int(rid),))
+        if after:
+            after()
+        return {'ok': True}
+    return lst, add, put, delete
+
+
+def _validate_root(row, b):
+    p = row.get('path')
+    if p is not None:
+        p = os.path.normpath(p)
+        if not os.path.isdir(p):
+            raise ApiError(400, 'folder does not exist inside the container: %s' % p)
+        if not os.access(p, os.W_OK):
+            raise ApiError(400, 'Audarr cannot write to %s (check the container user / mount)' % p)
+        row['path'] = p
+
+
+def _validate_qp(row, b):
+    items = b.get('items')
+    if items is not None:
+        if not items:
+            raise ApiError(400, 'pick at least one quality')
+        if b.get('cutoff') not in items:
+            raise ApiError(400, 'the cutoff must be one of the allowed qualities')
+
+
+for _path, _table, _lf, _jf, _v in [
+        ('rootfolder', 'root_folders', (), (), _validate_root),
+        ('qualityprofile', 'quality_profiles', ('items',), (), _validate_qp),
+        ('metadataprofile', 'metadata_profiles', ('primary_types', 'secondary_types', 'release_statuses'), (), None),
+        ('indexer', 'indexers', (), ('settings',), None),
+        ('downloadclient', 'download_clients', (), ('settings',), None),
+        ('remotepathmapping', 'remote_path_mappings', (), (), None),
+        ('notification', 'notifications', (), ('settings',), None)]:
+    _l, _a, _p, _d = _crud(_table, _lf, _jf, _v)
+    route('GET', '/' + _path)(_l)
+    route('POST', '/' + _path)(_a)
+    route('PUT', '/' + _path + '/{rid}')(_p)
+    route('DELETE', '/' + _path + '/{rid}')(_d)
+
+
+@route('GET', '/rootfolder/stats')
+def rootfolder_stats(h, q, b):
+    out = []
+    for rf in db.q('SELECT * FROM root_folders'):
+        free = total = None
+        try:
+            st = os.statvfs(rf['path'])
+            free, total = st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
+        except OSError:
+            pass
+        rf['free_space'], rf['total_space'] = free, total
+        rf['unmapped'] = db.q1("SELECT COUNT(*) n FROM unmapped_folders WHERE root_folder_id=? AND kind='artist'",
+                               (rf['id'],))['n']
+        rf['accessible'] = os.path.isdir(rf['path'])
+        out.append(rf)
+    return out
+
+
+@route('POST', '/indexer/test')
+def indexer_test(h, q, b):
+    return indexers.test({'name': b.get('name') or 'test', 'settings': b.get('settings') or {}})
+
+
+@route('POST', '/downloadclient/test')
+def client_test(h, q, b):
+    return clients.make({'kind': b.get('kind'), 'settings': b.get('settings') or {}}).test()
+
+
+@route('POST', '/notification/test')
+def notification_test(h, q, b):
+    return notify.test({'kind': b.get('kind'), 'settings': db.json_dumps(b.get('settings') or {}), 'name': 'test'})
+
+
+@route('POST', '/metadata/test')
+def metadata_test(h, q, b):
+    return metadata.test()
+
+
+@route('POST', '/prowlarr/import')
+def prowlarr_import(h, q, b):
+    """Convenience: add every usenet indexer from a Prowlarr instance as Newznab proxies (Prowlarr URL + key)."""
+    need(b, 'url', 'api_key')
+    base = b['url'].rstrip('/')
+    ixs = http('%s/api/v1/indexer' % base, headers={'X-Api-Key': b['api_key']}, timeout=20) or []
+    added = []
+    for ix in ixs:
+        if ix.get('protocol') != 'usenet' or not ix.get('enable'):
+            continue
+        name = '%s (Prowlarr)' % ix['name']
+        if db.q1('SELECT id FROM indexers WHERE name=?', (name,)):
+            continue
+        db.insert('indexers', {'name': name, 'kind': 'newznab', 'enabled': 1, 'rss': 1, 'search': 1, 'priority': 25,
+                               'settings': db.json_dumps({'url': '%s/%d' % (base, ix['id']), 'api_path': '/api',
+                                                          'api_key': b['api_key'], 'categories': indexers.DEFAULT_CATS,
+                                                          'music_search': True})})
+        added.append(name)
+    return {'added': added}
+
+
+# ================================================================== library import / manual import
+@route('GET', '/unmapped')
+def unmapped(h, q, b):
+    jobs.find_unmapped()
+    return db.q("SELECT * FROM unmapped_folders WHERE kind='artist' ORDER BY path")
+
+
+@route('GET', '/libraryimport/match')
+def library_import_match(h, q, b):
+    need(q, 'path')
+    name = os.path.basename(q['path'].rstrip('/'))
+    res = metadata.search_artist(name, limit=5)
+    return {'folder': name, 'candidates': res}
+
+
+@route('POST', '/libraryimport')
+def library_import(h, q, b):
+    """Add an artist using an EXISTING folder (keeps the folder, scans its files)."""
+    need(b, 'mbid', 'path', 'quality_profile_id', 'metadata_profile_id')
+    path = os.path.normpath(b['path'])
+    rf = next((r for r in db.q('SELECT * FROM root_folders') if path.startswith(r['path'].rstrip('/') + '/')), None)
+    if not rf:
+        raise ApiError(400, 'folder is not inside a root folder')
+    a = library.add_artist(b['mbid'], rf['id'], _int(b['quality_profile_id']), _int(b['metadata_profile_id']),
+                           b.get('monitor', 'all'), bool(b.get('search', False)), b.get('monitor_new', 'all'))
+    db.update('artists', a['id'], {'path': path})
+    db.x('DELETE FROM unmapped_folders WHERE path=?', (path,))
+    return library.get_artist(a['id'])
+
+
+@route('GET', '/manualimport')
+def manual_import_list(h, q, b):
+    need(q, 'path')
+    return importer.manual_import_candidates(q['path'])
+
+
+@route('POST', '/manualimport')
+def manual_import(h, q, b):
+    need(b, 'album_id', 'path')
+    cid = jobs.enqueue('ManualImport', {'album_id': _int(b['album_id']), 'path': b['path'], 'force': bool(b.get('force', True))})
+    return {'id': cid}
+
+
+@route('GET', '/filesystem')
+def filesystem(h, q, b):
+    p = os.path.normpath(q.get('path') or '/')
+    if not os.path.isdir(p):
+        p = os.path.dirname(p) if os.path.isdir(os.path.dirname(p)) else '/'
+    dirs = []
+    try:
+        for e in sorted(os.listdir(p), key=str.lower):
+            fp = os.path.join(p, e)
+            if os.path.isdir(fp) and not e.startswith('.'):
+                dirs.append({'name': e, 'path': fp})
+    except OSError as e:
+        raise ApiError(400, str(e))
+    return {'path': p, 'parent': os.path.dirname(p) if p != '/' else None, 'directories': dirs[:2000]}
+
+
+# ================================================================== media covers (cached on disk)
+def _cover_cache(kind, ident, urls):
+    d = config.path('MediaCover', kind)
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, '%s.jpg' % re.sub(r'[^0-9A-Za-z_-]', '', str(ident)))
+    miss = p + '.miss'
+    if os.path.exists(p):
+        return p
+    if os.path.exists(miss) and time.time() - os.path.getmtime(miss) < 7 * 86400:
+        return None
+    for u in urls:
+        if not u:
+            continue
+        try:
+            data, ctype = http(u, timeout=20, raw=True, headers={'Accept': 'image/*'})
+            if data and len(data) > 500 and ('image' in ctype or data[:3] == b'\xff\xd8\xff' or data[:4] == b'\x89PNG'):
+                with open(p + '.tmp', 'wb') as f:
+                    f.write(data)
+                os.replace(p + '.tmp', p)
+                return p
+        except HttpError:
+            continue
+    open(miss, 'w').close()
+    return None
+
+
+@route('GET', '/mediacover/artist/{aid}')
+def cover_artist(h, q, b, aid):
+    a = db.q1('SELECT * FROM artists WHERE id=?', (_int(aid),))
+    if not a:
+        raise ApiError(404, 'artist not found')
+    urls = [a.get('image_url')]
+    if not a.get('image_url'):
+        u = metadata.deezer_artist_image(a['name'])
+        if u:
+            db.update('artists', a['id'], {'image_url': u}); urls = [u]
+    p = _cover_cache('artist', a['mbid'], urls)
+    return _img(p)
+
+
+@route('GET', '/mediacover/album/{alid}')
+def cover_album(h, q, b, alid):
+    al = db.q1('SELECT al.*, ar.name artist_name FROM albums al JOIN artists ar ON ar.id=al.artist_id WHERE al.id=?',
+               (_int(alid),))
+    if not al:
+        raise ApiError(404, 'album not found')
+    p = _cover_cache('album', al['mbid'], [metadata.cover_url(al['mbid'], 500)])
+    if not p:
+        miss = config.path('MediaCover', 'album', '%s.jpg.miss' % al['mbid'])
+        if os.path.exists(miss):
+            os.remove(miss)
+        p = _cover_cache('album', al['mbid'], [metadata.deezer_album_cover(al['artist_name'], al['title'])])
+    return _img(p)
+
+
+@route('GET', '/mediacover/lookup')
+def cover_lookup(h, q, b):
+    """Artist photo for add-artist search results (by name, not yet in the library)."""
+    name = q.get('name') or ''
+    p = _cover_cache('lookup', hashlib.md5(name.lower().encode()).hexdigest(), [metadata.deezer_artist_image(name)])
+    return _img(p)
+
+
+def _img(p):
+    if not p:
+        raise ApiError(404, 'no image')
+    with open(p, 'rb') as f:
+        return (f.read(), 'image/jpeg', {'Cache-Control': 'public, max-age=604800'})
+
+
+# ================================================================== server
+def bind():
+    """Bind first: if the port is taken (another Audarr is running) we exit before starting any background work."""
+    h = config.get('host')
+    srv = ThreadingHTTPServer((h['bind'], h['port']), Handler)
+    srv.daemon_threads = True
+    return srv
+
+
+def serve(srv):
+    h = config.get('host')
+    L.info('Audarr %s listening on http://%s:%d%s', config.VERSION, h['bind'], h['port'], h['url_base'])
+    srv.serve_forever()
