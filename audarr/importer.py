@@ -237,7 +237,7 @@ def import_album(album_id, source, release_title='', force=False, mode=None, dow
                                 % (len(hits), expected))
     total = sum(os.path.getsize(f) for f in audio)
     medium_count = max([t['medium'] for t in tracks] or [1])
-    folder = os.path.join(ar['path'], naming.album_folder(media, ar, al))
+    folder = library.album_target_folder(ar, al)
     existing_folder = library.album_folder_on_disk(album_id)
     if existing_folder and os.path.isdir(existing_folder):
         folder = existing_folder                    # keep files together when upgrading/filling in

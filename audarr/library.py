@@ -4,7 +4,7 @@ import re
 import threading
 
 from . import config, db, metadata, naming, quality, tags
-from .util import core_title, log, norm, similarity, title_match, year_of
+from .util import core_title, log, norm, similarity, title_match, tokens, year_of
 
 L = log('library')
 _refresh_lock = threading.Lock()
@@ -185,7 +185,7 @@ def album_status(al, files=None, profile=None):
     have = al.get('tracks_have') or 0
     total = al.get('track_count') or 0
     nfiles = al.get('file_count') or 0
-    if nfiles >= 3 and total and have < 0.5 * min(nfiles, total):
+    if nfiles >= 3 and total and have < 0.5 * min(nfiles, total) and not al.get('accept_files'):
         st = 'mismatch'                      # files are there but don't match the tracklist: probably the wrong album
     elif nfiles and (not total or have >= total or nfiles >= total):
         st = 'downloaded'
@@ -249,8 +249,21 @@ def get_album(alid, with_tracks=True):
                              if f['id'] not in linked]
         al['folder'] = album_folder_on_disk(alid)
         art = db.q1('SELECT * FROM artists WHERE id=?', (al['artist_id'],))
-        al['expected_folder'] = os.path.join(art['path'], naming.album_folder(config.get('media'), art, al))
+        al['expected_folder'] = album_target_folder(art, al)
     return al
+
+
+def album_target_folder(artist, album):
+    """Where an album's files belong. When two of the artist's releases would get the same folder name (the "Butterfly"
+    single and album, both 1997), the non-album one gets its type added: "Butterfly (1997) [Single]"."""
+    media = config.get('media')
+    name = naming.album_folder(media, artist, album)
+    if (album.get('album_type') or 'Album') != 'Album':
+        for o in db.q('SELECT * FROM albums WHERE artist_id=? AND id<>?', (artist['id'], album['id'])):
+            if naming.album_folder(media, artist, o) == name:
+                name = naming.clean_component('%s [%s]' % (name, album['album_type']), media['colon_replacement'])
+                break
+    return os.path.join(artist['path'], name)
 
 
 def album_folder_on_disk(alid):
@@ -288,6 +301,8 @@ def match_album_folder(folder_name, albums, artist_name):
     if norm(n).startswith(norm(artist_name)) and ' - ' in n:
         n = n.split(' - ', 1)[1]
     n = re.sub(r'^\d{4}\s*-\s*', '', n)                      # "1995 - Album"
+    mk = re.search(r'(?i)\b(ep|single|cds|maxi[- ]single)\b\s*[\])]?\s*$', n)
+    marker = ('EP' if mk.group(1).lower() == 'ep' else 'Single') if mk else None
     n = re.sub(r'(?i)\s*[\[(-]?\s*\b(ep|single|cds|maxi[- ]single)\b\s*[\])]?\s*$', '', n).strip() or n   # "Honey EP"
     y = re.search(r'\((\d{4})\)', folder_name)
     stripped = core_title(n).strip()
@@ -309,6 +324,11 @@ def match_album_folder(folder_name, albums, artist_name):
                     sc = max(sc, 0.85)
         if y and (al.get('release_date') or '')[:4] == y.group(1):
             sc += 0.05
+        typ = al.get('album_type') or 'Album'
+        if marker:
+            sc += 0.03 if typ == marker else -0.03       # "Butterfly (1997) [Single]" is the single
+        elif typ == 'Album':
+            sc += 0.01                                    # plain "Butterfly (1997)" is the album
         if sc > bs:
             best, bs = al, sc
     if bs < 0.8 and alt is not None:
@@ -542,7 +562,7 @@ def rename_preview(aid):
     out = []
     for al in db.q('SELECT * FROM albums WHERE artist_id=?', (aid,)):
         medium_count = (db.q1('SELECT MAX(medium) m FROM tracks WHERE album_id=?', (al['id'],)) or {}).get('m') or 1
-        folder = os.path.join(a['path'], naming.album_folder(media, a, al))
+        folder = album_target_folder(a, al)
         for t in db.q('''SELECT t.*, f.path, f.quality, f.id fid FROM tracks t JOIN track_files f ON f.id=t.track_file_id
                          WHERE t.album_id=?''', (al['id'],)):
             ext = os.path.splitext(t['path'])[1]
@@ -559,7 +579,7 @@ def wanted_mismatch(limit=200, offset=0):
     return out[offset:offset + limit], len(out)
 
 
-def organize_preview(aid):
+def organize_preview(aid, include_mismatch=False):
     """What "Organize" would do for an artist: every matched album ends up in ONE folder named by the album
     folder format, with tracks named by the track format. Duplicate folders of the same album are merged.
     Albums whose files don't match their tracklist ("Wrong files?") are left alone."""
@@ -572,10 +592,10 @@ def organize_preview(aid):
         if not al['file_count']:
             continue
         al = decorate_album(al)
-        if al['status'] == 'mismatch':
+        if al['status'] == 'mismatch' and not include_mismatch:
             continue
         medium_count = (db.q1('SELECT MAX(medium) m FROM tracks WHERE album_id=?', (al['id'],)) or {}).get('m') or 1
-        target = os.path.join(a['path'], naming.album_folder(media, a, al))
+        target = album_target_folder(a, al)
         linked = {t['track_file_id']: t for t in db.q('SELECT * FROM tracks WHERE album_id=? AND track_file_id IS NOT NULL',
                                                        (al['id'],))}
         moves, used = [], set()
@@ -607,3 +627,216 @@ def organize_preview(aid):
     unmatched = [u['path'] for u in db.q("SELECT path FROM unmapped_folders WHERE artist_id=? AND kind='album'", (aid,))]
     return {'artist_id': aid, 'artist': a['name'], 'albums': out, 'unmatched': unmatched,
             'folders': sum(len(x['sources']) for x in out), 'files': sum(len(x['files']) for x in out)}
+
+
+
+# ------------------------------------------------------------------ Wrong Files -> Reconcile
+def _fit(titles, tracklist):
+    """How well a folder's track titles fit a tracklist: matched / max(files, tracks) (0..1)."""
+    if not titles or not tracklist:
+        return 0.0
+    used, hits = set(), 0
+    for t in titles:
+        for i, x in enumerate(tracklist):
+            if i not in used and title_match(t, x['title']) >= 0.6:
+                used.add(i); hits += 1
+                break
+    return hits / float(max(len(titles), len(tracklist)))
+
+
+def _folder_facts(alid):
+    files = db.q('SELECT * FROM track_files WHERE album_id=? ORDER BY path', (alid,))
+    titles, albums, artists = [], {}, {}
+    for f in files:
+        titles.append(f.get('tag_title') or tags.from_filename(os.path.basename(f['path'])).get('title') or '')
+    for f in files[:6]:
+        info = tags.read(f['path']) if os.path.exists(f['path']) else {}
+        if info.get('album'):
+            albums[info['album']] = albums.get(info['album'], 0) + 1
+        if info.get('artist'):
+            artists[info['artist']] = artists.get(info['artist'], 0) + 1
+    top = lambda d: max(d.items(), key=lambda kv: kv[1])[0] if d else ''
+    return files, titles, top(albums), top(artists)
+
+
+def _best_release_fit(rg_mbid, titles, limit=12):
+    """Best-fitting release (edition) of a release group for these titles -> (fit, release dict, tracklist)."""
+    best = (0.0, None, [])
+    try:
+        rels = metadata.releases(rg_mbid)
+    except Exception:
+        return best
+    # look at the most distinct track counts first (editions differ mostly by length)
+    seen, order = set(), []
+    for r in sorted(rels, key=lambda r: (abs(r['tracks'] - len(titles)), r['status'] != 'Official')):
+        if r['tracks'] not in seen or len(order) < 4:
+            order.append(r); seen.add(r['tracks'])
+        if len(order) >= limit:
+            break
+    for r in order:
+        try:
+            tl = metadata.tracklist(r['mbid'])
+        except Exception:
+            continue
+        f = _fit(titles, tl)
+        if f > best[0]:
+            best = (f, r, tl)
+        if f >= 0.95:
+            break
+    return best
+
+
+def reconcile_album(alid):
+    """Work out what an album folder whose files don't match really holds, and what to do about it."""
+    al = db.q1(ALBUM_SQL + ' WHERE al.id=?', (alid,))
+    if not al:
+        raise ValueError('album not found')
+    ar = db.q1('SELECT * FROM artists WHERE id=?', (al['artist_id'],))
+    files, titles, tag_album, tag_artist = _folder_facts(alid)
+    have_q = max((f['quality'] for f in files), key=quality.rank) if files else None
+    out = {'album_id': alid, 'album': al['title'], 'artist': ar['name'], 'files': len(files), 'quality': have_q,
+           'tag_album': tag_album, 'tag_artist': tag_artist, 'folder': album_folder_on_disk(alid),
+           'sample': titles[:8], 'monitored': al['monitored']}
+    # 1) another artist entirely?
+    if tag_artist and norm(ar['name']) not in norm(tag_artist) and norm(tag_artist) not in norm(ar['name']) \
+            and similarity(tag_artist, ar['name']) < 0.5:
+        out.update(kind='other_artist', action='delete', confidence=0.8,
+                   summary='These files are by "%s", not %s.' % (tag_artist, ar['name']),
+                   plan='Move them to the recycle bin and search for the real "%s".' % al['title'])
+        return out
+    # 2) the same album, different edition?
+    fit, rel, _tl = _best_release_fit(al['mbid'], titles)
+    cur_fit = _fit(titles, db.q('SELECT title FROM tracks WHERE album_id=?', (alid,)))
+    if rel and fit >= 0.7 and fit > cur_fit + 0.15:
+        out.update(kind='edition', action='edition', confidence=fit, release_mbid=rel['mbid'],
+                   summary='It is "%s", but the %s edition (%d tracks%s).' % (
+                       al['title'], (rel['date'] or '')[:4] + ' ' + (rel['country'] or '') if rel.get('date') else (rel['country'] or 'other'),
+                       rel['tracks'], ', ' + rel['disambiguation'] if rel.get('disambiguation') else ''),
+                   plan='Switch the album to that edition\'s tracklist. No files move.')
+        return out
+    # 3) another album of this artist? candidates from the album tag, then from the whole discography by title words
+    try:
+        full = metadata.discography(ar['mbid'], ALL_TYPES)
+    except Exception:
+        full = []
+    cands = [d for d in full if d['mbid'] != al['mbid']]
+    opts = []
+    if tag_album and norm(tag_album) != norm(al['title']):
+        opts += _folder_options(tag_album, cands, ar['name'])
+    folder = out['folder'] and os.path.basename(out['folder'])
+    if folder:
+        opts += [o for o in _folder_options(folder, cands, ar['name']) if o not in opts]
+    if tag_album and len(opts) < 3:
+        # shortened tag titles: "Private Investigations The Best Of" -> "Private Investigations: The Best of Dire Straits…"
+        tt = [w for w in tokens(core_title(tag_album)) if w not in ('the', 'a', 'of', 'and')]
+        scored = []
+        for c in cands:
+            ct = set(tokens(c['title']))
+            if len(tt) >= 2:
+                hit = sum(1 for w in tt if w in ct) / float(len(tt))
+                if hit >= 0.75:
+                    scored.append((hit, c))
+        opts += [c for _h, c in sorted(scored, key=lambda x: -x[0])[:5] if c not in opts]
+    best = (0.0, None, None)
+    for o in opts[:6]:
+        f, r, _ = _best_release_fit(o['mbid'], titles, limit=6)
+        if f > best[0]:
+            best = (f, o, r)
+    if best[1] and best[0] >= 0.6:
+        y, rel = best[1], best[2]
+        yrow = db.q1(ALBUM_SQL + ' WHERE al.artist_id=? AND al.mbid=?', (ar['id'], y['mbid']))
+        y_have = decorate_album(yrow) if yrow else None
+        out.update(kind='other_album', confidence=best[0], target_mbid=y['mbid'], target_title=y['title'],
+                   target_type=y['album_type'], target_release=rel['mbid'] if rel else None,
+                   target_album_id=yrow['id'] if yrow else None)
+        if y_have and y_have['file_count'] and y_have['status'] in ('downloaded', 'partial'):
+            better = quality.rank(have_q) > quality.rank(y_have.get('quality')) or \
+                (y_have['status'] == 'partial' and len(files) > y_have['file_count'])
+            if better:
+                out.update(action='replace', summary='These files are "%s" — better than the copy you have (%s, %d files).' % (
+                    y['title'], y_have.get('quality_title') or '?', y_have['file_count']),
+                    plan='Replace your copy of "%s" with these (old copy to the recycle bin), then search for the real "%s".' % (
+                        y['title'], al['title']))
+            else:
+                out.update(action='duplicate', summary='These files are "%s", which you already have (%s, %d files).' % (
+                    y['title'], y_have.get('quality_title') or '?', y_have['file_count']),
+                    plan='They\'re a duplicate: recycle them and search for the real "%s".' % al['title'])
+        else:
+            out.update(action='move', summary='These files are "%s" (%s%s).' % (
+                y['title'], y['album_type'], ', ' + ', '.join(y['secondary_types']) if y['secondary_types'] else ''),
+                plan='Move them into "%s"%s, then search for the real "%s".' % (
+                    y['title'], ' (added to your library)' if not yrow else '', al['title']))
+        return out
+    out.update(kind='unknown', action=None, confidence=0.0,
+               summary='Couldn\'t identify these files on MusicBrainz' + (' (tagged "%s")' % tag_album if tag_album else '') + '.',
+               plan='Keep them as they are, or delete them and search for "%s".' % al['title'])
+    return out
+
+
+def apply_reconcile(r, action=None):
+    """Carry out a reconcile plan. action overrides r['action'] (keep | delete | edition | move | replace | duplicate)."""
+    from . import importer, jobs
+    action = action or r.get('action')
+    alid = r['album_id']
+    al = db.q1('SELECT * FROM albums WHERE id=?', (alid,))
+    search_x = False
+    if action == 'keep':
+        db.x('UPDATE albums SET accept_files=1 WHERE id=?', (alid,))
+        return {'done': 'kept as is'}
+    if action == 'edition':
+        load_tracks(al, r['release_mbid'])
+        return {'done': 'switched edition'}
+    files = db.q('SELECT * FROM track_files WHERE album_id=?', (alid,))
+    folder = album_folder_on_disk(alid)
+    if action in ('delete', 'duplicate'):
+        for f in files:
+            if os.path.exists(f['path']):
+                importer.recycle(f['path'])
+        _drop_files(files)
+        search_x = True
+    elif action in ('move', 'replace'):
+        y_id = r.get('target_album_id')
+        if not y_id:
+            src = {'mbid': r['target_mbid'], 'title': r['target_title']}
+            full = {d['mbid']: d for d in metadata.discography(
+                db.q1('SELECT mbid FROM artists WHERE id=?', (al['artist_id'],))['mbid'], ALL_TYPES)}
+            d = full.get(r['target_mbid'], src)
+            y_id = db.insert('albums', {'artist_id': al['artist_id'], 'mbid': d['mbid'], 'title': d['title'],
+                                        'disambiguation': d.get('disambiguation') or '', 'album_type': d.get('album_type') or 'Album',
+                                        'secondary_types': db.json_dumps(d.get('secondary_types') or []),
+                                        'release_date': d.get('release_date') or '', 'artist_credit': d.get('artist_credit') or '',
+                                        'monitored': 0, 'added': db.now(), 'cover_url': metadata.cover_url(d['mbid'])})
+        y = db.q1('SELECT * FROM albums WHERE id=?', (y_id,))
+        if action == 'replace':
+            old = db.q('SELECT * FROM track_files WHERE album_id=?', (y_id,))
+            for f in old:
+                if os.path.exists(f['path']):
+                    importer.recycle(f['path'])
+            _drop_files(old)
+        load_tracks(y, r.get('target_release'))
+        with db.tx() as c:
+            c.execute('UPDATE track_files SET album_id=? WHERE album_id=?', (y_id, alid))
+        link_tracks(y_id)
+        # put them in the target album's folder (named by the album folder format)
+        prev = organize_preview(al['artist_id'], include_mismatch=True)
+        prev['albums'] = [x for x in prev['albums'] if x['album_id'] == y_id]
+        importer.organize_apply(prev)
+        search_x = True
+    else:
+        raise ValueError('nothing to do for this album')
+    if folder and os.path.isdir(folder):
+        importer._remove_if_empty(folder)
+    link_tracks(alid)
+    if search_x and al['monitored']:
+        jobs.enqueue('AlbumSearch', {'album_id': alid}, trigger='reconcile')
+    db.insert('history', {'date': db.now(), 'event': 'reconciled', 'artist_id': al['artist_id'], 'album_id': alid,
+                          'source_title': r.get('summary') or '', 'quality': None,
+                          'data': db.json_dumps({'action': action, 'plan': r.get('plan'), 'target': r.get('target_title')})})
+    return {'done': action, 'searching': bool(search_x and al['monitored'])}
+
+
+def _drop_files(files):
+    with db.tx() as c:
+        for f in files:
+            c.execute('UPDATE tracks SET track_file_id=NULL WHERE track_file_id=?', (f['id'],))
+            c.execute('DELETE FROM track_files WHERE id=?', (f['id'],))

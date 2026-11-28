@@ -107,7 +107,7 @@ ACT['bl-clear'] = async () => { if (await confirmBox('Clear blocklist', 'Remove 
 
 /* ================================================================ wanted */
 let wantPage = { missing: 1, cutoff: 1, mismatch: 1 }, wantSel = new Set();
-page(/^\/wanted\/(missing|cutoff|mismatch)$/, async (m, el) => {
+page(/^\/wanted\/(missing|cutoff)$/, async (m, el) => {
   const kind = m[1];
   const r = await GET('/wanted/' + kind + '?page=' + wantPage[kind] + '&pageSize=50');
   const pages = Math.max(1, Math.ceil(r.total / 50));

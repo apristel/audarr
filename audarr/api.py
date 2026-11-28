@@ -312,7 +312,7 @@ def health(h, q, b):
     if mism:
         out.append({'type': 'notice', 'source': 'Library',
                     'message': '%d album folder(s) hold files that don\'t match the album\'s tracklist (wrong album downloaded?) '
-                               '— see Wanted > Wrong Files.' % mism})
+                               '— Wanted > Wrong Files can reconcile them.' % mism})
     recent_fail = db.q1("SELECT message FROM commands WHERE name='CheckDownloads' AND status='failed' AND ended>? "
                         "ORDER BY id DESC LIMIT 1", (time.time() - 600,))
     if recent_fail:
@@ -707,6 +707,25 @@ def rip_cancel(h, q, b, jid):
 def rip_eject(h, q, b, jid):
     db.update('rip_jobs', _int(jid), {'eject': 1})
     return {'ok': True}
+
+
+@route('GET', '/reconcile/{alid}')
+def reconcile_get(h, q, b, alid):
+    return library.reconcile_album(_int(alid))
+
+
+@route('POST', '/reconcile/{alid}')
+def reconcile_post(h, q, b, alid):
+    # always re-analyse: an earlier fix (two folders holding the same album) can change the right answer
+    r = library.reconcile_album(_int(alid))
+    action = b.get('action') or r.get('action')
+    if action not in ('keep', 'delete', 'edition', 'move', 'replace', 'duplicate'):
+        raise ApiError(400, 'choose what to do with these files')
+    if action in ('edition', 'move', 'replace', 'duplicate') and action != r.get('action'):
+        raise ApiError(409, 'the situation changed — it now looks like: ' + r.get('summary', ''))
+    res = library.apply_reconcile(r, action)
+    res['summary'] = r.get('summary')
+    return res
 
 
 @route('GET', '/calendar')

@@ -205,6 +205,10 @@ class Folders(unittest.TestCase):
         self.assertEqual(f('Honey EP (1997)', eps, 'Mariah Carey')['id'], 30)
         self.assertEqual(f('Mariah En Español EP (1998)', eps, 'Mariah Carey')['id'], 31)
         self.assertEqual(f("#1's (1998)", eps, 'Mariah Carey')['id'], 32)
+        twins = [{'id': 40, 'title': 'Butterfly', 'release_date': '1997-08', 'album_type': 'Single'},
+                 {'id': 41, 'title': 'Butterfly', 'release_date': '1997-09', 'album_type': 'Album'}]
+        self.assertEqual(f('Butterfly (1997)', twins, 'Mariah Carey')['id'], 41)
+        self.assertEqual(f('Butterfly (1997) [Single]', twins, 'Mariah Carey')['id'], 40)
 
 
 class Database(unittest.TestCase):

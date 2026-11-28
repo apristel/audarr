@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = [
     # ---- v1
@@ -110,6 +110,10 @@ SCHEMA = [
     # ---- v6: ripper version (tell the user when to download a newer one)
     """
     ALTER TABLE rip_agents ADD COLUMN version TEXT;
+    """,
+    # ---- v7: "keep as is" for albums whose files don't match (Wrong Files > Reconcile)
+    """
+    ALTER TABLE albums ADD COLUMN accept_files INTEGER DEFAULT 0;
     """,
 ]
 
