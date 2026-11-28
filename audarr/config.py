@@ -65,6 +65,7 @@ DEFAULTS = {
     'rip': {
         'max_rereads': 3,            # extra reads of a track that doesn't match AccurateRip
         'verify_unknown': True,      # disc not in AccurateRip: read every track twice and compare (test & copy)
+        'agent_url': '',             # address the ripper uses (LAN, plain http). Empty = the address the page was opened on
     },
 }
 

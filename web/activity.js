@@ -23,6 +23,17 @@ page(/^\/calendar$/, async (m, el) => {
     cells += '<div class="d ' + (d.getMonth() !== first.getMonth() ? 'other ' : '') + (k === iso(today) ? 'today' : '') + '"><div class="n">' + d.getDate() + '</div>' +
       (by[k] || []).map(e => '<a class="ev ' + e.status + '" data-act="al-open" data-id="' + e.id + '" title="' + esc(e.artist_name + ' — ' + e.title) + '"><b>' + esc(e.artist_name) + '</b> ' + esc(e.title) + '</a>').join('') + '</div>';
   }
+  if (window.innerWidth <= 700) {
+    const inMonth = evs.filter(e => e.release_date.slice(0, 7) === iso(first).slice(0, 7));
+    const days = {}; inMonth.forEach(e => { (days[e.release_date.slice(0, 10)] = days[e.release_date.slice(0, 10)] || []).push(e); });
+    el.innerHTML = '<div class="toolbar">' + tbtn('cal-prev', 'chevron', 'Previous', 'style="transform:scaleX(-1)"') + tbtn('cal-today', 'calendar', 'Today') + tbtn('cal-next', 'chevron', 'Next') +
+      '</div><div class="page"><h1>' + first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + '</h1><div class="agenda">' +
+      (Object.keys(days).sort().map(d => '<div class="day"><b>' + fdate(d) + (d === iso(today) ? ' · today' : '') + '</b>' +
+        days[d].map(e => '<a class="ev ' + e.status + '" data-act="al-open" data-id="' + e.id + '" style="display:flex;gap:10px;align-items:center;padding:6px 0;color:var(--text)">' + albumImg(e) +
+          '<span><b>' + esc(e.artist_name) + '</b><br>' + esc(e.title) + ' ' + spill(e.status) + '</span></a>').join('') + '</div>').join('') ||
+        '<div class="empty">No releases this month.</div>') + '</div></div>';
+    return;
+  }
   el.innerHTML = '<div class="toolbar">' + tbtn('cal-prev', 'chevron', 'Previous', 'style="transform:scaleX(-1)"') + tbtn('cal-today', 'calendar', 'Today') + tbtn('cal-next', 'chevron', 'Next') +
     '<span class="grow"></span><span class="muted small">' + evs.length + ' releases</span></div><div class="page"><h1>' + first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + '</h1>' +
     '<div class="row small muted" style="margin-bottom:10px;gap:16px"><span><span class="pill ok">■</span> downloaded</span><span><span class="pill err">■</span> missing</span><span><span class="pill blue">■</span> upcoming</span><span><span class="pill">■</span> unmonitored</span></div>' +

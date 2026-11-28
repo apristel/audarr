@@ -15,7 +15,8 @@ page(/^\/rip$/, async (m, el, refresh) => {
       st.recent.map(j => { const c = j.chosen ? JSON.parse(j.chosen) : {}; return '<tr><td>' + (j.album_id ? '<a href="#" data-act="al-open" data-id="' + j.album_id + '">' : '') + esc((c.artist || '') + ' — ' + (c.title || '?')) + (j.album_id ? '</a>' : '') + '</td><td class="mono small">' + esc(j.discid) + '</td><td class="small">' + esc(j.drive_model || '') + '</td><td>' + ripPill(j.state) + ' <span class="small muted">' + esc(j.message || '') + '</span></td><td class="small nowrap">' + ago(j.updated) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
     '<h2>Ripping options</h2><div class="section">' + formHtml([
       { k: 'rip.max_rereads', label: 'Re-read tracks that don\'t verify', type: 'number', help: 'Up to this many extra reads of a track that doesn\'t match AccurateRip. The drive cache is flushed before each re-read so the drive really reads the disc again.' },
-      { k: 'rip.verify_unknown', label: 'Test & copy unknown discs', type: 'checkbox', help: 'Disc not in AccurateRip: read every track twice and compare (twice as slow, but proves the rip is consistent).' }
+      { k: 'rip.verify_unknown', label: 'Test & copy unknown discs', type: 'checkbox', help: 'Disc not in AccurateRip: read every track twice and compare (twice as slow, but proves the rip is consistent).' },
+      { k: 'rip.agent_url', label: 'Ripper connects to', ph: 'e.g. http://192.168.1.10:8690 (empty = this page\'s address)', help: 'The address AudarrRipper.exe uses. Set your LAN address here when you open Audarr through HTTPS or a remote proxy — rips upload hundreds of MB and should stay on your network. Download the ripper again after changing it.' }
     ], flat({ rip: S.config.rip || {} })) + '<div style="margin-top:12px;padding-left:252px"><button class="btn" data-act="rip-opts">Save options</button></div></div>' +
     '</div>';
   window._rip = st;

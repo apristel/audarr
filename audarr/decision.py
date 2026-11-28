@@ -123,6 +123,11 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
         extra = [w for w in rest[:-1] if w not in NOISE and not re.match(r'^(19|20)\d\d$|^\d+(bit|khz|k)?$', w)]
         if not twice and extra:
             d.reject('Not the self-titled album (another title follows the artist name)')
+    if not self_titled and atoks and _contains_seq(words, atoks) >= 0 and _contains_seq(rest, words) < 0 \
+            and _contains_seq(tl, words) < 0:
+        # the album title contains the artist's name ("Sings Willie Nelson"): those words are everywhere in a
+        # release name, so the whole title must appear as written ("…Summertime Willie Nelson Sings Gershwin" is not it)
+        d.reject('Album title not found (as written)')
     if core:
         hit = sum(1 for w in core if w in (tset if self_titled else rset))
         need = len(core) - (1 if len(core) > 3 else 0)

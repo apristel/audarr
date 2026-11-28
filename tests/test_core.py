@@ -36,6 +36,7 @@ class Matching(unittest.TestCase):
         ('Frank Sinatra-My Way The Best Of-CD-FLAC-1997', 'My Way', 'Frank Sinatra'),
         ('Mac Miller - Swimming FLAC.exe', 'Swimming', 'Mac Miller'),
         ('Beyonce-BDay-20th Anniversary Deluxe Edition-24BIT-WEB-FLAC-2026', 'BEYONCÉ', 'Beyoncé'),
+        ('Willie Nelson-Summertime Willie Nelson Sings Gershwin-24-96-WEB-FLAC-2016-OBZEN', 'Sings Willie Nelson', 'Willie Nelson'),
     ]
     GOOD = [
         ('Frank Sinatra-Come Fly With Me-CD-FLAC-1958', 'Come Fly With Me', 'Frank Sinatra'),
@@ -52,6 +53,7 @@ class Matching(unittest.TestCase):
         ('Mariah Carey-EMC2-(JP Bonus Tracks)-2008-VAG', 'E=MC²', 'Mariah Carey'),
         ('Beyonce-Beyonce-2013-WEB-FLAC', 'BEYONCÉ', 'Beyoncé'),
         ('Skid Row - 1989 - FLAC', 'Skid Row', 'Skid Row'),
+        ('Willie Nelson - Sings Willie Nelson (2015) FLAC', 'Sings Willie Nelson', 'Willie Nelson'),
         ('Dire Straits - Dire Straits (Remastered) [FLAC]', 'Dire Straits', 'Dire Straits'),
         ('Guns N Roses-Appetite for Destruction-REMASTERED-24BIT-WEB-FLAC-2018-KLV', 'Appetite for Destruction', 'Guns N’ Roses'),
     ]

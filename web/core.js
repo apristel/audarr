@@ -324,6 +324,35 @@ function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage
   document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
 })();
 
+/* ---------------------------------------------------------------- phone layout: label table cells
+   On small screens tables are shown as cards (app.css); every cell gets its column header as a label. Cells with
+   no header text (images, checkboxes, monitor toggles, action buttons) are marked tight so they sit side by side. */
+function labelTables(root) {
+  $$('table.t', root || document).forEach(t => {
+    const heads = $$('thead th', t).map(th => th.textContent.replace(/[▲▼]/g, '').trim());
+    if (!heads.length) return;
+    $$('tbody tr', t).forEach(tr => {
+      let i = 0;
+      Array.from(tr.children).forEach(td => {
+        const span = +td.getAttribute('colspan') || 1;
+        const h = heads[i] || '';
+        if (!td.hasAttribute('data-label')) {
+          td.setAttribute('data-label', h);
+          if (!h && !td.classList.contains('act')) td.classList.add('cell-tight');
+          if (!h && td.classList.contains('act')) td.classList.add('cell-tight');
+        }
+        i += span;
+      });
+    });
+  });
+}
+let labelPending = false;
+new MutationObserver(() => {
+  if (labelPending) return;
+  labelPending = true;
+  requestAnimationFrame(() => { labelPending = false; labelTables(); });
+}).observe(document.body, { childList: true, subtree: true });
+
 /* ---------------------------------------------------------------- health + badges poll */
 async function pollStatus() {
   try {
@@ -336,7 +365,13 @@ async function pollStatus() {
     renderNav();
   } catch (e) { /* offline: keep last state */ }
 }
+function registerPwa() {
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register(B + '/sw.js', { scope: B + '/' }).catch(() => { /* not installable here */ });
+  }
+}
 async function boot() {
+  registerPwa();
   try {
     const st = await GET('/system/status');
     $('#ver').textContent = 'v' + st.version;

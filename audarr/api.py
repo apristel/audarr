@@ -224,7 +224,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(WEB, 'AudarrRipper.exe'), 'rb') as f:
                 body = f.read()
             host = self.headers.get('Host') or ('%s:%s' % (config.get('host')['bind'], config.get('host')['port']))
-            server = 'http://%s%s' % (host, config.get('host')['url_base'])
+            server = config.get('rip').get('agent_url') or 'http://%s%s' % (host, config.get('host')['url_base'])
             body += ('\n#AUDARR-CONFIG:' + json.dumps({'server': server, 'token': agent['token']}) + '\n').encode()
             return self._send(200, body, 'application/vnd.microsoft.portable-executable',
                               {'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="AudarrRipper.exe"'})
@@ -259,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         full = os.path.realpath(os.path.join(WEB, rel))
         if not full.startswith(os.path.realpath(WEB)) or not os.path.isfile(full):
             full = os.path.join(WEB, 'index.html')            # SPA fallback (deep links)
-        ctype = mimetypes.guess_type(full)[0] or 'application/octet-stream'
+        ctype = 'application/manifest+json' if full.endswith('.webmanifest') else (mimetypes.guess_type(full)[0] or 'application/octet-stream')
         with open(full, 'rb') as f:
             data = f.read()
         if full.endswith('index.html') or full.endswith('login.html'):
@@ -268,6 +268,8 @@ class Handler(BaseHTTPRequestHandler):
             v = int(max(os.path.getmtime(os.path.join(WEB, f)) for f in os.listdir(WEB) if f.endswith(('.js', '.css'))))
             data = data.replace(b'__V__', str(v).encode())
             cache = 'no-cache'
+        elif full.endswith(('sw.js', '.webmanifest')):
+            cache = 'no-cache'                                # service worker updates must be picked up at once
         else:
             cache = 'public, max-age=300'
         self._send(200, data, ctype + ('; charset=utf-8' if ctype.startswith('text') or 'javascript' in ctype else ''),

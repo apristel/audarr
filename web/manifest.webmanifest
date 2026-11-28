@@ -1,0 +1,20 @@
+{
+  "name": "Audarr",
+  "short_name": "Audarr",
+  "description": "Your music collection manager",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1e23",
+  "theme_color": "#22262d",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Rip CD", "url": "./#/rip" },
+    { "name": "Queue", "url": "./#/activity/queue" },
+    { "name": "Wanted", "url": "./#/wanted/missing" }
+  ]
+}

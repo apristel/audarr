@@ -249,3 +249,79 @@ table.t .thumb { width: 38px; height: 38px; border-radius: 4px; object-fit: cove
   .hide-sm { display: none !important; }
   .kv { grid-template-columns: 1fr; }
 }
+
+/* ===================================================================== phone layout */
+@media (max-width: 700px) {
+  :root { --top: 54px; }
+  body { font-size: 15px; }
+  #top { gap: 8px; padding: 0 8px; }
+  #top .brand { font-size: 17px; gap: 6px; }
+  #top .brand img { width: 26px; height: 26px; }
+  #search { max-width: none; }
+  #search input { padding-left: 30px; }
+  #top .right .iconbtn { padding: 6px; }
+  #top .right [data-act=theme] { display: none; }
+  .toolbar { flex-wrap: nowrap; overflow-x: auto; padding: 4px 6px; gap: 0; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .toolbar::-webkit-scrollbar { display: none; }
+  .toolbar .grow { flex: 0 0 8px; }
+  .toolbar select { flex: none; max-width: 160px; }
+  .tbtn { min-width: 58px; padding: 5px 6px; font-size: 11px; flex: none; }
+  .page h1 { font-size: 20px; }
+  .section { padding: 14px; }
+  .form > label { margin-top: 6px; }
+
+  /* every table becomes a list of cards; core.js copies the column header into data-label */
+  .tablewrap { background: none; border: 0; overflow: visible; }
+  table.t, table.t tbody { display: block; }
+  table.t thead { display: none; }
+  table.t tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 14px; margin-bottom: 10px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  table.t tbody tr:hover { background: var(--panel); }
+  table.t td { display: block; border: 0; padding: 0; min-width: 0; flex: 1 1 100%; }
+  table.t td[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; font-size: 11px; color: var(--dim);
+    text-transform: uppercase; letter-spacing: .04em; margin-bottom: 1px; }
+  table.t td.cell-tight { flex: 0 0 auto; }                         /* image / checkbox / monitor / action cells */
+  table.t td.cell-tight + td.cell-tight + td:not(.cell-tight) { flex: 1 1 50%; }
+  table.t td.act { flex: 1 1 100%; text-align: left; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start; }
+  table.t td.act:empty { display: none; }
+  table.t td.cell-half { flex: 1 1 40%; }
+  table.t .thumb { width: 48px; height: 48px; }
+  table.t td[style*="max-width"] { max-width: none !important; }
+  .hide-sm { display: none !important; }
+  .progress-label { min-width: 120px; }
+
+  .tracks td.path { display: block; width: 100%; }
+  .tracks tr { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .tracks td { border: 0; padding: 2px 6px; }
+  .tracks td.n { width: auto; min-width: 28px; }
+  .tracks td.path { order: 5; padding-left: 40px; }
+
+  .pathbox { flex-direction: column; align-items: flex-start; gap: 2px; }
+
+  .overlay { padding: 0; align-items: stretch; }
+  .modal, .modal.wide, .modal.xwide { max-width: none; max-height: none; min-height: 100%; border-radius: 0; border: 0; }
+  .modal > header { padding: 12px 14px; position: sticky; top: 0; background: var(--panel); z-index: 2; }
+  .modal > .body { padding: 14px; flex: 1; }
+  .modal > footer { flex-wrap: wrap; padding: 10px 14px; position: sticky; bottom: 0; background: var(--panel); }
+  .modal > footer .left { margin-right: 0; flex-wrap: wrap; width: 100%; }
+  .modal > footer .btn { flex: 1 1 auto; justify-content: center; }
+  .tabs { overflow-x: auto; flex-wrap: nowrap; }
+  .tabs button { flex: none; }
+
+  .hero .in { padding: 18px 14px; gap: 14px; }
+  .hero h1 { font-size: 26px; }
+  .albumgroup > .gh { flex-wrap: wrap; }
+  .albumgroup > .gh .spacer { display: none; }
+  .cards { grid-template-columns: 1fr; }
+  #toasts { left: 10px; right: 10px; bottom: 10px; }
+  .toast { max-width: none; }
+  .agenda .day { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .agenda .day b { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+}
+@media (display-mode: standalone) {
+  #top { padding-top: env(safe-area-inset-top); height: calc(var(--top) + env(safe-area-inset-top)); }
+  #main { padding-top: calc(var(--top) + env(safe-area-inset-top)); }
+  .toolbar { top: calc(var(--top) + env(safe-area-inset-top)); }
+}
+.agenda img { width: 48px; height: 48px; border-radius: 5px; object-fit: cover; flex: none; background: var(--panel2); }
+.agenda .ev { border-left: 0; background: none; white-space: normal; }
