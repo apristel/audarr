@@ -182,6 +182,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static('login.html')
             if path == '/ping':
                 return self._send(200, {'status': 'OK'})
+            if path.startswith('/api/v1/rip/agent/') or path == '/rip/agent.ps1':
+                return self._rip_agent(method, path, query)
             api = path.startswith('/api/')
             if not self._authed(api):
                 if api:
@@ -210,6 +212,31 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             L.error('API error %s %s: %s\n%s', method, path, e, traceback.format_exc(limit=6))
             return self._send(500, {'error': 'Internal error: %s' % e})
+
+    def _rip_agent(self, method, path, query):
+        from . import ripping
+        tok = self.headers.get('X-Rip-Token') or query.get('t')
+        agent = ripping.agent_by_token(tok)
+        if not agent:
+            return self._send(401, {'error': 'unknown ripping station — add it again in Audarr > Rip CD'})
+        if path == '/rip/agent.ps1':
+            with open(os.path.join(WEB, 'rip-agent.ps1'), 'rb') as f:
+                body = f.read()
+            host = self.headers.get('Host') or ('%s:%s' % (config.get('host')['bind'], config.get('host')['port']))
+            server = 'http://%s%s' % (host, config.get('host')['url_base'])
+            body = body.replace(b'__SERVER__', server.encode()).replace(b'__TOKEN__', agent['token'].encode())
+            return self._send(200, body, 'text/plain; charset=utf-8', {'Cache-Control': 'no-store'})
+        sub = path[len('/api/v1/rip/agent/'):]
+        if sub == 'track' and method == 'POST':
+            return self._send(200, ripping.upload_track(agent, query, self.rfile, int(self.headers.get('Content-Length') or 0)))
+        body = self._body() if method == 'POST' else {}
+        fn = {('POST', 'hello'): ripping.hello, ('POST', 'disc'): ripping.disc, ('POST', 'progress'): ripping.progress,
+              ('POST', 'done'): ripping.done}.get((method, sub))
+        if fn:
+            return self._send(200, fn(agent, body))
+        if (method, sub) == ('GET', 'next'):
+            return self._send(200, ripping.next_action(agent))
+        return self._send(404, {'error': 'unknown agent call'})
 
     def _login(self):
         b = self._body()
@@ -626,6 +653,55 @@ def wanted_mismatch(h, q, b):
     page, size = _int(q.get('page'), 1), min(_int(q.get('pageSize'), 50), 500)
     rows, total = library.wanted_mismatch(size, (page - 1) * size)
     return {'records': rows, 'total': total, 'page': page, 'pageSize': size}
+
+
+@route('GET', '/rip')
+def rip_state(h, q, b):
+    from . import ripping
+    return ripping.state()
+
+
+@route('POST', '/rip/agent')
+def rip_agent_add(h, q, b):
+    from . import ripping
+    return ripping.new_agent(b.get('name'))
+
+
+@route('GET', '/rip/agent/{aid}/token')
+def rip_agent_token(h, q, b, aid):
+    r = db.q1('SELECT token FROM rip_agents WHERE id=?', (_int(aid),))
+    if not r:
+        raise ApiError(404, 'not found')
+    return r
+
+
+@route('DELETE', '/rip/agent/{aid}')
+def rip_agent_delete(h, q, b, aid):
+    db.x('DELETE FROM rip_agents WHERE id=?', (_int(aid),))
+    return {'ok': True}
+
+
+@route('POST', '/rip/job/{jid}/start')
+def rip_start(h, q, b, jid):
+    from . import ripping
+    need(b, 'release_mbid')
+    m = re.search(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', b['release_mbid'])
+    if not m:
+        raise ApiError(400, 'not a MusicBrainz release id or link')
+    return ripping.start(_int(jid), m.group(0))
+
+
+@route('POST', '/rip/job/{jid}/cancel')
+def rip_cancel(h, q, b, jid):
+    from . import ripping
+    ripping.cancel(_int(jid))
+    return {'ok': True}
+
+
+@route('POST', '/rip/job/{jid}/eject')
+def rip_eject(h, q, b, jid):
+    db.update('rip_jobs', _int(jid), {'eject': 1})
+    return {'ok': True}
 
 
 @route('GET', '/calendar')

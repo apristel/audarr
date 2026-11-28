@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = [
     # ---- v1
@@ -94,6 +94,18 @@ SCHEMA = [
     # ---- v4: the album's own artist credit ("Ryan Bingham & The Dead Horses") for release matching
     """
     ALTER TABLE albums ADD COLUMN artist_credit TEXT;
+    """,
+    # ---- v5: remote CD ripping
+    """
+    CREATE TABLE IF NOT EXISTS rip_agents (
+        id INTEGER PRIMARY KEY, name TEXT, token TEXT UNIQUE NOT NULL, hostname TEXT, drives TEXT,
+        created REAL, last_seen REAL);
+    CREATE TABLE IF NOT EXISTS rip_jobs (
+        id INTEGER PRIMARY KEY, agent_id INTEGER REFERENCES rip_agents(id) ON DELETE CASCADE, drive TEXT,
+        state TEXT NOT NULL, toc TEXT, discid TEXT, candidates TEXT, chosen TEXT, release_mbid TEXT, album_id INTEGER,
+        drive_model TEXT, read_offset INTEGER, offset_known INTEGER, tracks TEXT, result TEXT, message TEXT,
+        eject INTEGER DEFAULT 0, created REAL, started REAL, updated REAL);
+    CREATE INDEX IF NOT EXISTS ix_rip_agent ON rip_jobs(agent_id, state);
     """,
 ]
 

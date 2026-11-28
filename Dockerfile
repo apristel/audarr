@@ -3,7 +3,8 @@ FROM python:3.13-alpine
 LABEL org.opencontainers.image.title="Audarr" org.opencontainers.image.description="Music collection manager for Usenet" \
       org.opencontainers.image.version="0.9.0"
 # 7zip: extracts .zip/.rar/.7z releases that the download client left packed
-RUN apk add --no-cache 7zip tzdata
+# flac: encodes CD rips
+RUN apk add --no-cache 7zip flac tzdata
 WORKDIR /app
 COPY audarr ./audarr
 COPY web ./web

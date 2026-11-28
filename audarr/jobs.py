@@ -341,3 +341,13 @@ def find_unmapped():
                     continue
                 c.execute('INSERT OR REPLACE INTO unmapped_folders(path,root_folder_id,kind,artist_id,files,found) '
                           'VALUES(?,?,?,?,?,?)', (p, rf['id'], 'artist', None, None, time.time()))
+
+
+@handler('RipFinalize')
+def _rip_finalize(job_id):
+    from . import ripping
+    try:
+        return ripping.finalize(job_id)
+    except Exception as e:
+        db.update('rip_jobs', job_id, {'state': 'failed', 'message': str(e)[:400], 'updated': time.time()})
+        raise

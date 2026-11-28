@@ -243,6 +243,7 @@ function pname(list, id) { const p = (list || []).find(x => x.id === id); return
 const NAV = [
   ['#/', 'library', 'Library', [['#/', 'Artists'], ['#/add', 'Add New'], ['#/import', 'Library Import']]],
   ['#/calendar', 'calendar', 'Calendar'],
+  ['#/rip', 'disc', 'Rip CD'],
   ['#/activity/queue', 'activity', 'Activity', [['#/activity/queue', 'Queue'], ['#/activity/history', 'History'], ['#/activity/blocklist', 'Blocklist']], 'queue'],
   ['#/wanted/missing', 'wanted', 'Wanted', [['#/wanted/missing', 'Missing'], ['#/wanted/cutoff', 'Cutoff Unmet'], ['#/wanted/mismatch', 'Wrong Files']]],
   ['#/settings/media', 'settings', 'Settings', [['#/settings/media', 'Media Management'], ['#/settings/profiles', 'Profiles'], ['#/settings/indexers', 'Indexers'],

@@ -1,0 +1,436 @@
+"""Remote CD ripping. A small helper on any PC with a CD drive (Windows: one PowerShell line, nothing to install)
+reads the disc's table of contents and the audio; Audarr identifies the exact release by its MusicBrainz Disc ID,
+verifies every track against AccurateRip, encodes FLAC, tags it and imports it like any download.
+
+Agent protocol (header X-Rip-Token):
+  POST /api/v1/rip/agent/hello    {hostname, drives:[{letter,vendor,product}]}
+  POST /api/v1/rip/agent/disc     {drive, vendor, product, toc:{first,last,offsets:[lba..],leadout:lba,data:[track..]}} | {drive, toc:null}
+  GET  /api/v1/rip/agent/next     -> {action:'wait'} | {action:'rip', job_id, drive, offset, tracks:[..]} | {action:'eject', drive}
+  POST /api/v1/rip/agent/progress {job_id, track, pct, speed}
+  POST /api/v1/rip/agent/track?job=&track=&crc1=&crc2=&errors=   body = raw PCM (16-bit LE stereo 44.1 kHz), offset-corrected
+  POST /api/v1/rip/agent/done     {job_id, error?}"""
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import struct
+import subprocess
+import threading
+import time
+
+from . import config, db, library, metadata
+from .util import HttpError, http, log, norm
+
+L = log('rip')
+_offsets_cache = {'t': 0, 'map': {}}
+_lock = threading.Lock()
+
+
+def rip_dir(job_id=None):
+    base = os.path.join('/data/downloads', 'audarr-rips') if os.path.isdir('/data/downloads') else config.path('rips')
+    return os.path.join(base, str(job_id)) if job_id else base
+
+
+# ------------------------------------------------------------------ disc ids
+def musicbrainz_discid(first, last, offsets, leadout):
+    """offsets/leadout are LBAs (no 150 lead-in). Returns the MusicBrainz Disc ID."""
+    s = '%02X%02X%08X' % (first, last, leadout + 150)
+    for i in range(1, 100):
+        s += '%08X' % (offsets[i - 1] + 150 if i - 1 < len(offsets) else 0)
+    b = base64.b64encode(hashlib.sha1(s.encode()).digest()).decode()
+    return b.replace('+', '.').replace('/', '_').replace('=', '-')
+
+
+def musicbrainz_toc(first, last, offsets, leadout):
+    return ' '.join(str(x) for x in [first, last, leadout + 150] + [o + 150 for o in offsets])
+
+
+def accuraterip_ids(offsets, leadout):
+    """AccurateRip disc ids for an all-audio disc (offsets/leadout in LBA)."""
+    n = len(offsets)
+    id1 = sum(offsets) + leadout
+    id2 = sum(max(o, 1) * (i + 1) for i, o in enumerate(offsets)) + leadout * (n + 1)
+    digits = lambda x: sum(int(c) for c in str(x))
+    cddb_n = sum(digits((o + 150) // 75) for o in offsets)
+    t = (leadout + 150) // 75 - (offsets[0] + 150) // 75
+    cddb = ((cddb_n % 0xff) << 24) | (t << 8) | n
+    return id1 & 0xFFFFFFFF, id2 & 0xFFFFFFFF, cddb & 0xFFFFFFFF
+
+
+def accuraterip_url(offsets, leadout):
+    id1, id2, cddb = accuraterip_ids(offsets, leadout)
+    return 'http://www.accuraterip.com/accuraterip/%x/%x/%x/dBAR-%03d-%08x-%08x-%08x.bin' % (
+        id1 & 0xF, (id1 >> 4) & 0xF, (id1 >> 8) & 0xF, len(offsets), id1, id2, cddb)
+
+
+def accuraterip_lookup(offsets, leadout):
+    """{track_no: [(confidence, crc), ...]} from every pressing in the AccurateRip database; {} if unknown."""
+    try:
+        data, _ct = http(accuraterip_url(offsets, leadout), raw=True, timeout=20, headers={'Accept': '*/*'})
+    except HttpError as e:
+        if e.status == 404:
+            return {}
+        raise
+    out, pos = {}, 0
+    while pos + 13 <= len(data):
+        count = data[pos]
+        pos += 13
+        for t in range(1, count + 1):
+            if pos + 9 > len(data):
+                break
+            conf, crc, _c450 = struct.unpack('<BII', data[pos:pos + 9])
+            out.setdefault(t, []).append((conf, crc))
+            pos += 9
+    return out
+
+
+def drive_offset(vendor, product):
+    """Read-offset correction for a drive model from AccurateRip's drive list (cached for a day)."""
+    if time.time() - _offsets_cache['t'] > 86400 or not _offsets_cache['map']:
+        try:
+            html, _ = http('http://www.accuraterip.com/driveoffsets.htm', raw=True, timeout=30, headers={'Accept': 'text/html'})
+            html = html.decode('latin-1')
+            m = {}
+            for name, off in re.findall(r'<td[^>]*>\s*<font[^>]*>\s*([^<]+?)\s*</font>\s*</td>\s*<td[^>]*>\s*<font[^>]*>\s*([+-]?\d+)\s*</font>',
+                                        html, re.I):
+                m[norm(name)] = int(off)
+            if m:
+                _offsets_cache.update(t=time.time(), map=m)
+        except HttpError as e:
+            L.warning('cannot load AccurateRip drive offsets: %s', e)
+    key = norm('%s - %s' % (vendor or '', product or ''))
+    mp = _offsets_cache['map']
+    if key in mp:
+        return mp[key], True
+    p = norm(product)
+    for k, v in mp.items():                                  # vendor strings differ between OSes; model is reliable
+        if p and len(p) >= 5 and k.endswith(p):
+            return v, True
+    return 0, False
+
+
+# ------------------------------------------------------------------ agents
+def new_agent(name):
+    tok = secrets.token_urlsafe(24)
+    aid = db.insert('rip_agents', {'name': name or 'Ripping station', 'token': tok, 'created': db.now()})
+    return {'id': aid, 'token': tok}
+
+
+def agent_by_token(tok):
+    return db.q1('SELECT * FROM rip_agents WHERE token=?', (tok or '',)) if tok else None
+
+
+def hello(agent, body):
+    db.update('rip_agents', agent['id'], {'last_seen': db.now(), 'hostname': (body.get('hostname') or '')[:100],
+                                          'drives': json.dumps(body.get('drives') or [])})
+    return {'agent_id': agent['id'], 'name': agent['name']}
+
+
+def disc(agent, body):
+    """The agent reports what is in a drive (or that it is empty). New disc -> new job, identified straight away."""
+    db.update('rip_agents', agent['id'], {'last_seen': db.now()})
+    drive = (body.get('drive') or '')[:8]
+    toc = body.get('toc')
+    cur = db.q1("SELECT * FROM rip_jobs WHERE agent_id=? AND drive=? AND state IN ('identified','unknown','queued','ripping') "
+                "ORDER BY id DESC LIMIT 1", (agent['id'], drive))
+    if not toc:
+        if cur and cur['state'] in ('identified', 'unknown'):
+            db.update('rip_jobs', cur['id'], {'state': 'removed', 'updated': db.now()})
+        return {'ok': True}
+    audio = [o for i, o in enumerate(toc['offsets'], toc['first']) if i not in (toc.get('data') or [])]
+    if not audio:
+        return {'ok': False, 'error': 'no audio tracks on this disc'}
+    first, last = toc['first'], toc['last']
+    offsets, leadout = toc['offsets'], toc['leadout']
+    data_tracks = toc.get('data') or []
+    # enhanced CD (audio + trailing data session): MusicBrainz ids use only the audio session
+    if data_tracks and data_tracks[-1] == last and last > first:
+        last -= 1
+        leadout = offsets[-1] - 11400
+        offsets = offsets[:-1]
+    did = musicbrainz_discid(first, last, offsets, leadout)
+    if cur and cur['discid'] == did:
+        return {'job_id': cur['id']}
+    if cur and cur['state'] in ('identified', 'unknown'):
+        db.update('rip_jobs', cur['id'], {'state': 'removed', 'updated': db.now()})
+    off, known = drive_offset(body.get('vendor'), body.get('product'))
+    toc_n = {'first': first, 'last': last, 'offsets': offsets, 'leadout': leadout}
+    cands = identify(first, last, offsets, leadout)
+    jid = db.insert('rip_jobs', {'agent_id': agent['id'], 'drive': drive, 'state': 'identified' if cands else 'unknown',
+                                 'toc': json.dumps(toc_n), 'discid': did, 'candidates': json.dumps(cands),
+                                 'drive_model': ('%s %s' % (body.get('vendor') or '', body.get('product') or '')).strip(),
+                                 'read_offset': off, 'offset_known': 1 if known else 0, 'created': db.now(), 'updated': db.now(),
+                                 'tracks': json.dumps({})})
+    L.info('Disc in %s on %s: %s (%d match(es))', drive, agent['name'], did, len(cands))
+    return {'job_id': jid}
+
+
+def identify(first, last, offsets, leadout):
+    """Releases this disc belongs to: exact Disc ID first, then MusicBrainz's fuzzy TOC lookup."""
+    did = musicbrainz_discid(first, last, offsets, leadout)
+    out = []
+    for path, params in (('discid/%s' % did, {'inc': 'artist-credits+release-groups+recordings', 'cdstubs': 'no'}),
+                         ('discid/-', {'toc': musicbrainz_toc(first, last, offsets, leadout),
+                                       'inc': 'artist-credits+release-groups+recordings', 'cdstubs': 'no'})):
+        try:
+            r = metadata._mb(path, params) or {}
+        except HttpError:
+            continue
+        for rel in r.get('releases') or []:
+            if any(c['release_mbid'] == rel['id'] for c in out):
+                continue
+            media = rel.get('media') or []
+            medium = next((m for m in media if any(d.get('id') == did for d in m.get('discs') or [])), None) or \
+                next((m for m in media if (m.get('track-count') or 0) == last - first + 1), None) or (media[0] if media else {})
+            credit = rel.get('artist-credit') or []
+            out.append({'release_mbid': rel['id'], 'title': rel.get('title'), 'date': rel.get('date') or '',
+                        'country': rel.get('country') or '', 'status': rel.get('status') or '',
+                        'disambiguation': rel.get('disambiguation') or '',
+                        'artist': ''.join((c.get('name') or '') + (c.get('joinphrase') or '') for c in credit),
+                        'artist_mbid': (credit[0].get('artist') or {}).get('id') if credit else None,
+                        'rg_mbid': (rel.get('release-group') or {}).get('id'),
+                        'rg_type': (rel.get('release-group') or {}).get('primary-type') or '',
+                        'medium': medium.get('position') or 1, 'media': len(media),
+                        'format': medium.get('format') or '', 'exact': path != 'discid/-',
+                        'tracks': [{'number': int(t.get('position') or 0), 'title': t.get('title') or ''}
+                                   for t in medium.get('tracks') or []]})
+        if out:
+            break
+    return out[:15]
+
+
+# ------------------------------------------------------------------ user actions
+def state():
+    agents = db.q('SELECT * FROM rip_agents ORDER BY id')
+    out = []
+    for a in agents:
+        a.pop('token', None)
+        a['drives'] = db.jload(a.get('drives'), [])
+        a['online'] = bool(a.get('last_seen') and time.time() - a['last_seen'] < 15)
+        jobs = db.q("SELECT * FROM rip_jobs WHERE agent_id=? AND (state NOT IN ('removed','cancelled') OR updated>?) "
+                    "ORDER BY id DESC LIMIT 5", (a['id'], time.time() - 600))
+        a['jobs'] = [_job_out(j) for j in jobs]
+        out.append(a)
+    recent = db.q("SELECT * FROM rip_jobs WHERE state IN ('done','failed') ORDER BY id DESC LIMIT 10")
+    return {'agents': out, 'recent': [_job_out(j) for j in recent]}
+
+
+def _job_out(j):
+    j = dict(j)
+    for k, d in (('toc', {}), ('candidates', []), ('tracks', {}), ('result', {})):
+        j[k] = db.jload(j.get(k), d)
+    return j
+
+
+def start(job_id, release_mbid):
+    j = db.q1('SELECT * FROM rip_jobs WHERE id=?', (job_id,))
+    if not j or j['state'] not in ('identified', 'unknown', 'failed', 'done'):
+        raise ValueError('this disc is not waiting to be ripped')
+    cands = db.jload(j['candidates'], [])
+    c = next((x for x in cands if x['release_mbid'] == release_mbid), None)
+    if not c:
+        c = _candidate_for_release(release_mbid, db.jload(j['toc'], {}))
+    album_id = ensure_album(c)
+    toc = db.jload(j['toc'], {})
+    n = toc['last'] - toc['first'] + 1
+    db.update('rip_jobs', job_id, {'state': 'queued', 'release_mbid': c['release_mbid'], 'album_id': album_id,
+                                   'chosen': json.dumps(c), 'updated': db.now(), 'message': '',
+                                   'tracks': json.dumps({str(i): {'state': 'queued', 'pct': 0}
+                                                         for i in range(toc['first'], toc['first'] + n)})})
+    return _job_out(db.q1('SELECT * FROM rip_jobs WHERE id=?', (job_id,)))
+
+
+def _candidate_for_release(release_mbid, toc):
+    rel = metadata._mb('release/%s' % release_mbid, {'inc': 'artist-credits+release-groups+media+recordings'}) or {}
+    if not rel.get('id'):
+        raise ValueError('release not found on MusicBrainz')
+    n = toc['last'] - toc['first'] + 1
+    media = rel.get('media') or []
+    medium = next((m for m in media if (m.get('track-count') or 0) == n), media[0] if media else {})
+    credit = rel.get('artist-credit') or []
+    return {'release_mbid': rel['id'], 'title': rel.get('title'), 'date': rel.get('date') or '',
+            'artist': ''.join((c.get('name') or '') + (c.get('joinphrase') or '') for c in credit),
+            'artist_mbid': (credit[0].get('artist') or {}).get('id') if credit else None,
+            'rg_mbid': (rel.get('release-group') or {}).get('id'), 'medium': medium.get('position') or 1,
+            'media': len(media), 'tracks': [{'number': int(t.get('position') or 0), 'title': t.get('title') or ''}
+                                            for t in medium.get('tracks') or []]}
+
+
+def ensure_album(c):
+    """The album the rip goes into: existing album, else add it (and the artist if needed)."""
+    al = db.q1('SELECT al.* FROM albums al WHERE al.mbid=?', (c['rg_mbid'],))
+    if not al:
+        ar = db.q1('SELECT * FROM artists WHERE mbid=?', (c['artist_mbid'],))
+        if not ar:
+            rf = db.q1('SELECT * FROM root_folders ORDER BY id LIMIT 1')
+            if not rf:
+                raise ValueError('add a root folder first (Settings > Media Management)')
+            qp = db.q1("SELECT id FROM quality_profiles WHERE name='Prefer Lossless'") or db.q1('SELECT id FROM quality_profiles ORDER BY id')
+            mp = db.q1('SELECT id FROM metadata_profiles ORDER BY id')
+            ar = library.add_artist(c['artist_mbid'], rf['id'], qp['id'], mp['id'], monitor='none', search=False)
+        rg = metadata._mb('release-group/%s' % c['rg_mbid'], {'inc': 'artist-credits'}) or {}
+        alid = db.insert('albums', {'artist_id': ar['id'], 'mbid': c['rg_mbid'], 'title': rg.get('title') or c['title'],
+                                    'album_type': rg.get('primary-type') or 'Album',
+                                    'secondary_types': json.dumps(rg.get('secondary-types') or []),
+                                    'release_date': rg.get('first-release-date') or c.get('date') or '',
+                                    'artist_credit': c.get('artist') or '', 'monitored': 1, 'added': db.now(),
+                                    'cover_url': metadata.cover_url(c['rg_mbid'])})
+        al = db.q1('SELECT * FROM albums WHERE id=?', (alid,))
+    library.load_tracks(al, c['release_mbid'])       # the tracklist of THIS pressing
+    return al['id']
+
+
+def cancel(job_id):
+    db.update('rip_jobs', job_id, {'state': 'cancelled', 'updated': db.now()})
+    shutil.rmtree(rip_dir(job_id), ignore_errors=True)
+
+
+# ------------------------------------------------------------------ agent work
+def next_action(agent):
+    db.update('rip_agents', agent['id'], {'last_seen': db.now()})
+    j = db.q1("SELECT * FROM rip_jobs WHERE agent_id=? AND state IN ('queued','ripping') ORDER BY id LIMIT 1", (agent['id'],))
+    if j:
+        toc = db.jload(j['toc'], {})
+        trk = db.jload(j['tracks'], {})
+        todo = [int(k) for k, v in sorted(trk.items(), key=lambda kv: int(kv[0])) if v.get('state') not in ('uploaded', 'verified')]
+        if j['state'] == 'queued':
+            db.update('rip_jobs', j['id'], {'state': 'ripping', 'started': db.now(), 'updated': db.now()})
+        return {'action': 'rip', 'job_id': j['id'], 'drive': j['drive'], 'offset': j['read_offset'] or 0,
+                'tracks': todo, 'toc': toc}
+    e = db.q1("SELECT * FROM rip_jobs WHERE agent_id=? AND eject=1 ORDER BY id DESC LIMIT 1", (agent['id'],))
+    if e:
+        db.update('rip_jobs', e['id'], {'eject': 0})
+        return {'action': 'eject', 'drive': e['drive']}
+    return {'action': 'wait'}
+
+
+def progress(agent, body):
+    with _lock:
+        j = db.q1('SELECT * FROM rip_jobs WHERE id=? AND agent_id=?', (body.get('job_id'), agent['id']))
+        if not j:
+            return {'ok': False}
+        trk = db.jload(j['tracks'], {})
+        t = trk.setdefault(str(body.get('track')), {})
+        if t.get('state') not in ('uploaded', 'verified'):
+            t.update({'state': 'ripping', 'pct': body.get('pct') or 0, 'speed': body.get('speed')})
+        db.update('rip_jobs', j['id'], {'tracks': json.dumps(trk), 'updated': db.now()})
+    db.update('rip_agents', agent['id'], {'last_seen': db.now()})
+    return {'ok': True, 'cancel': j['state'] == 'cancelled'}
+
+
+def upload_track(agent, q, stream, length):
+    jid, tn = int(q.get('job') or 0), int(q.get('track') or 0)
+    j = db.q1('SELECT * FROM rip_jobs WHERE id=? AND agent_id=?', (jid, agent['id']))
+    if not j or j['state'] != 'ripping':
+        raise ValueError('job is not ripping')
+    d = rip_dir(jid)
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, '%02d.pcm' % tn)
+    left = length
+    with open(p + '.part', 'wb') as f:
+        while left > 0:
+            chunk = stream.read(min(1 << 20, left))
+            if not chunk:
+                break
+            f.write(chunk)
+            left -= len(chunk)
+    if left:
+        os.remove(p + '.part')
+        raise ValueError('upload incomplete')
+    os.replace(p + '.part', p)
+    with _lock:
+        j = db.q1('SELECT * FROM rip_jobs WHERE id=?', (jid,))
+        trk = db.jload(j['tracks'], {})
+        trk[str(tn)] = {'state': 'uploaded', 'pct': 100, 'size': length, 'crc1': int(q.get('crc1') or 0),
+                        'crc2': int(q.get('crc2') or 0), 'errors': int(q.get('errors') or 0)}
+        db.update('rip_jobs', jid, {'tracks': json.dumps(trk), 'updated': db.now()})
+    return {'ok': True}
+
+
+def done(agent, body):
+    j = db.q1('SELECT * FROM rip_jobs WHERE id=? AND agent_id=?', (body.get('job_id'), agent['id']))
+    if not j:
+        return {'ok': False}
+    if j['state'] == 'cancelled':
+        return {'ok': True}
+    if body.get('error'):
+        db.update('rip_jobs', j['id'], {'state': 'failed', 'message': str(body['error'])[:400], 'updated': db.now()})
+        return {'ok': True}
+    db.update('rip_jobs', j['id'], {'state': 'finalizing', 'updated': db.now()})
+    from . import jobs
+    jobs.enqueue('RipFinalize', {'job_id': j['id']}, trigger='rip')
+    return {'ok': True}
+
+
+# ------------------------------------------------------------------ finalize: verify, encode, tag, import
+def finalize(job_id):
+    from . import importer
+    j = db.q1('SELECT * FROM rip_jobs WHERE id=?', (job_id,))
+    toc, trk, c = db.jload(j['toc'], {}), db.jload(j['tracks'], {}), db.jload(j['chosen'], {})
+    d = rip_dir(job_id)
+    try:
+        ar = accuraterip_lookup(toc['offsets'], toc['leadout'])
+    except HttpError as e:
+        L.warning('AccurateRip lookup failed: %s', e)
+        ar = None
+    al = db.q1('SELECT al.*, ar.name artist_name FROM albums al JOIN artists ar ON ar.id=al.artist_id WHERE al.id=?',
+               (j['album_id'],))
+    titles = {t['number']: t['title'] for t in c.get('tracks') or []}
+    out = os.path.join(d, 'flac')
+    os.makedirs(out, exist_ok=True)
+    summary = {'accurate': 0, 'mismatch': 0, 'unknown': 0, 'confidence': []}
+    for k in sorted(trk, key=int):
+        t = trk[k]
+        n = int(k) - toc['first'] + 1                       # position on this disc
+        pcm = os.path.join(d, '%02d.pcm' % int(k))
+        if not os.path.exists(pcm):
+            raise RuntimeError('track %s was not uploaded' % k)
+        if ar is None:
+            t['ar'] = 'unavailable'; summary['unknown'] += 1
+        elif not ar:
+            t['ar'] = 'not in database'; summary['unknown'] += 1
+        else:
+            hits = [conf for conf, crc in ar.get(n, []) if crc and crc in (t.get('crc1'), t.get('crc2'))]
+            if hits:
+                t['ar'] = 'accurate'; t['confidence'] = max(hits); summary['accurate'] += 1; summary['confidence'].append(max(hits))
+            else:
+                t['ar'] = 'mismatch'; summary['mismatch'] += 1
+        title = titles.get(n) or 'Track %d' % n
+        dst = os.path.join(out, '%d-%02d - %s.flac' % (c.get('medium') or 1, n, re.sub(r'[\\/:*?"<>|]', '_', title)[:120]))
+        tagv = {'TITLE': title, 'ARTIST': c.get('artist') or al['artist_name'], 'ALBUM': al['title'],
+                'ALBUMARTIST': al['artist_name'], 'TRACKNUMBER': str(n), 'TRACKTOTAL': str(len(trk)),
+                'DISCNUMBER': str(c.get('medium') or 1), 'DISCTOTAL': str(c.get('media') or 1), 'DATE': (c.get('date') or '')[:10],
+                'MUSICBRAINZ_ALBUMID': c.get('release_mbid') or '', 'MUSICBRAINZ_RELEASEGROUPID': c.get('rg_mbid') or '',
+                'MUSICBRAINZ_DISCID': j['discid'], 'COMMENT': 'Ripped by Audarr; AccurateRip: %s' % t['ar']}
+        cmd = ['flac', '--silent', '-5', '-f', '--force-raw-format', '--endian=little', '--sign=signed', '--channels=2',
+               '--bps=16', '--sample-rate=44100', '-o', dst]
+        for kk, vv in tagv.items():
+            if vv:
+                cmd += ['-T', '%s=%s' % (kk, vv)]
+        r = subprocess.run(cmd + [pcm], capture_output=True, text=True, timeout=900)
+        if r.returncode != 0:
+            raise RuntimeError('flac failed on track %s: %s' % (k, r.stderr[-300:]))
+        t['state'] = 'encoded'
+    db.update('rip_jobs', job_id, {'tracks': json.dumps(trk), 'updated': db.now()})
+    try:
+        img, _ = http(metadata.cover_url(c['rg_mbid'], 1200), raw=True, timeout=30, headers={'Accept': 'image/*'})
+        with open(os.path.join(out, 'cover.jpg'), 'wb') as f:
+            f.write(img)
+    except Exception:
+        pass
+    rel_title = 'CD rip: %s - %s [%s]' % (al['artist_name'], al['title'], j['discid'])
+    res = importer.import_album(al['id'], out, rel_title, force=False, mode='move')
+    verdict = ('AccurateRip: %d/%d accurate' % (summary['accurate'], len(trk))) if summary['accurate'] or summary['mismatch'] \
+        else 'AccurateRip: disc not in database'
+    db.insert('history', {'date': db.now(), 'event': 'ripped', 'artist_id': al['artist_id'], 'album_id': al['id'],
+                          'source_title': rel_title, 'quality': 'flac',
+                          'data': json.dumps({'files': res['imported'], 'folder': res['folder'], 'verdict': verdict,
+                                              'drive': j['drive_model'], 'offset': j['read_offset'], 'summary': summary})})
+    db.update('rip_jobs', job_id, {'state': 'done', 'result': json.dumps(dict(summary, verdict=verdict, folder=res['folder'],
+                                                                             imported=res['imported'])),
+                                   'message': verdict, 'updated': db.now(), 'eject': 1})
+    shutil.rmtree(d, ignore_errors=True)
+    return {'imported': res['imported'], 'verdict': verdict}

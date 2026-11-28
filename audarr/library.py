@@ -108,6 +108,8 @@ def refresh_artist(aid, initial_monitor=None):
             if mbid not in wanted_ids:
                 if db.q1('SELECT id FROM track_files WHERE album_id=? LIMIT 1', (r['id'],)):
                     continue
+                if db.q1("SELECT id FROM rip_jobs WHERE album_id=? AND state IN ('queued','ripping','finalizing')", (r['id'],)):
+                    continue                                   # a CD of it is being ripped right now
                 db.x('DELETE FROM albums WHERE id=?', (r['id'],))
         # tracklists for albums that don't have one yet
         for al in db.q('SELECT * FROM albums WHERE artist_id=? AND (release_mbid IS NULL OR track_count=0)', (aid,)):
