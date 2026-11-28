@@ -1,14 +1,136 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Audarr — Log in</title><link rel="icon" href="__URL_BASE__/logo.svg"><link rel="stylesheet" href="__URL_BASE__/app.css">
-<style>body{display:flex;align-items:center;justify-content:center;min-height:100vh;background:radial-gradient(circle at 30% 20%,#1f3a32,var(--bg) 60%)}
-.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:34px 32px;width:100%;max-width:360px;box-shadow:var(--shadow)}
-.box h1{display:flex;gap:10px;align-items:center;margin:0 0 22px;font-size:22px}.box img{width:36px}.box label{display:block;margin:12px 0 5px;color:var(--muted)}
-.box .btn{width:100%;justify-content:center;margin-top:20px;padding:10px}.err{color:var(--err);margin-top:12px;display:none}</style></head>
-<body><form class="box" method="post" action="__URL_BASE__/login">
-<h1><img src="__URL_BASE__/logo.svg" alt="">Audarr</h1>
-<label for="u">Username</label><input id="u" name="username" type="text" autocomplete="username" autofocus required>
-<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
-<button class="btn primary" type="submit">Log in</button>
-<div class="err" id="err">Incorrect username or password.</div>
-</form><script>if (location.search.indexOf('failed') >= 0) document.getElementById('err').style.display = 'block';</script></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Audarr — Sign in</title>
+<link rel="icon" href="__URL_BASE__/logo.svg">
+<link rel="manifest" href="__URL_BASE__/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="__URL_BASE__/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#0f1114">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Audarr">
+<style>
+  :root { --accent: #19b37a; --accent2: #2be09a; --text: #e9edf2; --muted: #9aa3b1; --err: #ff6b5e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 15px/1.5 Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: var(--text);
+    background: #0f1114; display: flex; align-items: center; justify-content: center; overflow: hidden;
+    padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+  }
+  /* soft moving light behind everything */
+  .glow { position: fixed; inset: -20%; z-index: 0; filter: blur(70px); opacity: .55;
+    background: radial-gradient(40% 35% at 25% 30%, rgba(25,179,122,.55), transparent 70%),
+                radial-gradient(35% 30% at 78% 70%, rgba(60,143,220,.35), transparent 70%),
+                radial-gradient(30% 30% at 60% 15%, rgba(154,123,230,.25), transparent 70%);
+    animation: drift 18s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: translate(4%, -3%) rotate(8deg) scale(1.08); } }
+  /* a record spinning behind the card */
+  .vinyl { position: fixed; z-index: 1; width: min(120vmin, 1100px); aspect-ratio: 1; right: -38vmin; bottom: -42vmin;
+    border-radius: 50%; opacity: .5; animation: spin 14s linear infinite;
+    background:
+      radial-gradient(circle, #19b37a 0 7.5%, #0b5e41 7.5% 8.2%, transparent 8.2%),
+      radial-gradient(circle, #0d0f12 0 16%, transparent 16.2%),
+      repeating-radial-gradient(circle, #15181c 0 2px, #0c0e11 2px 4px),
+      #0c0e11;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.04), 0 40px 120px rgba(0,0,0,.6); }
+  .vinyl::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 20deg, transparent 0 18%, rgba(255,255,255,.07) 22%, transparent 28% 68%, rgba(255,255,255,.05) 72%, transparent 78%); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .vinyl, .glow { animation: none; } }
+
+  .card { position: relative; z-index: 2; width: 100%; max-width: 380px; padding: 34px 30px 26px; border-radius: 20px;
+    background: rgba(24,27,32,.72); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid rgba(255,255,255,.08); box-shadow: 0 30px 80px rgba(0,0,0,.55); animation: rise .5s cubic-bezier(.2,.8,.2,1); }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+  .card.shake { animation: shake .4s; }
+  @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+  .brand { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 26px; }
+  .brand img { width: 64px; height: 64px; filter: drop-shadow(0 8px 24px rgba(25,179,122,.45)); }
+  .brand h1 { margin: 0; font-size: 26px; letter-spacing: .3px; font-weight: 700; }
+  .brand p { margin: 0; color: var(--muted); font-size: 14px; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 14px 0 6px; letter-spacing: .02em; }
+  .field { position: relative; }
+  .field svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: #6c7686; pointer-events: none; }
+  input[type=text], input[type=password] { width: 100%; padding: 12px 44px 12px 40px; font: inherit; color: var(--text);
+    background: rgba(10,12,15,.6); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; outline: none;
+    transition: border-color .15s, box-shadow .15s; }
+  input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(25,179,122,.18); }
+  .eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: 0; color: #6c7686;
+    padding: 8px; cursor: pointer; border-radius: 8px; }
+  .eye:hover { color: var(--text); }
+  .eye svg { position: static; transform: none; display: block; }
+  .row { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
+  .remember { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 14px; cursor: pointer; user-select: none; }
+  .remember input { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+  button.go { width: 100%; margin-top: 22px; padding: 13px; font: inherit; font-weight: 650; font-size: 15.5px; color: #fff; cursor: pointer;
+    border: 0; border-radius: 12px; background: linear-gradient(135deg, var(--accent2), var(--accent) 55%, #12916a);
+    box-shadow: 0 10px 26px rgba(25,179,122,.35); transition: transform .1s, box-shadow .15s, opacity .15s;
+    display: flex; align-items: center; justify-content: center; gap: 10px; }
+  button.go:hover { box-shadow: 0 12px 32px rgba(25,179,122,.5); }
+  button.go:active { transform: translateY(1px); }
+  button.go[disabled] { opacity: .7; cursor: default; }
+  .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; display: none; }
+  button.go[disabled] .spinner { display: block; }
+  .err { margin-top: 14px; color: var(--err); font-size: 13.5px; text-align: center; min-height: 20px; }
+  .foot { margin-top: 18px; text-align: center; color: #5d6675; font-size: 12px; }
+  @media (max-width: 420px) { .card { padding: 28px 20px 22px; border-radius: 18px; } .vinyl { right: -60vmin; bottom: -55vmin; opacity: .35; } }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="vinyl" aria-hidden="true"></div>
+<form class="card" id="f" method="post" action="__URL_BASE__/login" autocomplete="on">
+  <div class="brand">
+    <img src="__URL_BASE__/logo.svg" alt="">
+    <h1>Audarr</h1>
+    <p>Your music, sorted.</p>
+  </div>
+  <label for="u">Username</label>
+  <div class="field">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+    <input id="u" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+  </div>
+  <label for="p">Password</label>
+  <div class="field">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    <input id="p" name="password" type="password" autocomplete="current-password" required>
+    <button class="eye" type="button" id="eye" aria-label="Show password" title="Show password">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+  </div>
+  <div class="row">
+    <label class="remember"><input type="checkbox" id="r" name="remember" checked> Keep me signed in</label>
+  </div>
+  <button class="go" type="submit" id="go"><span class="spinner"></span><span id="golabel">Sign in</span></button>
+  <div class="err" id="err" role="alert"></div>
+  <div class="foot">Music collection manager</div>
+</form>
+<script>
+(function () {
+  var B = '__URL_BASE__', f = document.getElementById('f'), err = document.getElementById('err'),
+      go = document.getElementById('go'), p = document.getElementById('p'), eye = document.getElementById('eye');
+  if (location.search.indexOf('failed') >= 0) err.textContent = 'Incorrect username or password.';
+  eye.onclick = function () { p.type = p.type === 'password' ? 'text' : 'password'; eye.title = p.type === 'password' ? 'Show password' : 'Hide password'; p.focus(); };
+  f.onsubmit = function (e) {
+    if (!window.fetch) return true;                       // very old browsers: plain form post
+    e.preventDefault();
+    err.textContent = ''; go.disabled = true; document.getElementById('golabel').textContent = 'Signing in…';
+    fetch(B + '/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: f.username.value, password: p.value, remember: document.getElementById('r').checked }) })
+      .then(function (r) {
+        if (r.ok) { location.href = B + '/' + (location.hash || ''); return; }
+        throw new Error(r.status === 401 ? 'Incorrect username or password.' : 'Sign-in failed (' + r.status + ').');
+      })
+      .catch(function (x) {
+        go.disabled = false; document.getElementById('golabel').textContent = 'Sign in';
+        err.textContent = x.message.indexOf('Failed to fetch') >= 0 ? 'Cannot reach Audarr.' : x.message;
+        f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); p.select();
+      });
+  };
+})();
+</script>
+</body>
+</html>

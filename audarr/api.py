@@ -260,8 +260,11 @@ class Handler(BaseHTTPRequestHandler):
         b = self._body()
         h = config.get('host')
         if b.get('username') == h['username'] and config.check_password(b.get('password') or '', h['password_hash']):
-            ck = 'audarr_session=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d' % (
-                urllib.parse.quote(make_session(h['username'])), 30 * 86400)
+            remember = b.get('remember') not in (False, 'false', '0', '', None) if 'remember' in b else True
+            secure = '; Secure' if (self.headers.get('X-Forwarded-Proto') == 'https' or self.headers.get('CF-Visitor', '').find('https') >= 0) else ''
+            ck = 'audarr_session=%s; Path=/; HttpOnly; SameSite=Lax%s%s' % (
+                urllib.parse.quote(make_session(h['username'])), secure,
+                '; Max-Age=%d' % (30 * 86400) if remember else '')       # unticked: ends with the browser session
             if 'json' in (self.headers.get('Content-Type') or ''):
                 return self._send(200, {'ok': True}, headers={'Set-Cookie': ck})
             return self._send(302, '', headers={'Location': h['url_base'] + '/', 'Set-Cookie': ck})
