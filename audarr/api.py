@@ -264,6 +264,9 @@ class Handler(BaseHTTPRequestHandler):
             data = f.read()
         if full.endswith('index.html') or full.endswith('login.html'):
             data = data.replace(b'__URL_BASE__', config.get('host')['url_base'].encode())
+            # cache-busting: scripts/styles are versioned by their newest change, so updates show up immediately
+            v = int(max(os.path.getmtime(os.path.join(WEB, f)) for f in os.listdir(WEB) if f.endswith(('.js', '.css'))))
+            data = data.replace(b'__V__', str(v).encode())
             cache = 'no-cache'
         else:
             cache = 'public, max-age=300'
