@@ -52,6 +52,8 @@ def main(argv=None):
         sys.exit(1)
     if not args.no_jobs:
         jobs.start()
+        from . import ripping
+        ripping.start_local_station()                      # Windows only: rip with this PC's own drive
     try:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     except (ValueError, AttributeError):

@@ -131,7 +131,7 @@ namespace AudarrRipper
             json.MaxJsonLength = int.MaxValue;
         }
 
-        public const string Version = "0.9.3";
+        public const string Version = "0.9.4";
 
         static void Say(string s) { Console.WriteLine(DateTime.Now.ToString("HH:mm:ss") + "  " + s); }
 
@@ -461,6 +461,7 @@ namespace AudarrRipper
             Console.WriteLine();
             for (int attempt = 0; attempt < 5; attempt++)
             {
+                if (attempt > 0 && Console.IsInputRedirected) return false;
                 string s = presetServer ?? Ask("Audarr address", server ?? "http://");
                 string code = presetCode ?? Ask("Pairing code", "");
                 presetServer = null; presetCode = null;
@@ -494,7 +495,7 @@ namespace AudarrRipper
 
         public static int Main(string[] args)
         {
-            Console.Title = "Audarr ripping station";
+            try { Console.Title = "Audarr ripping station"; } catch (Exception) { }
             Console.ForegroundColor = ConsoleColor.Green;
             Console.WriteLine();
             Console.WriteLine("  Audarr ripping station " + Agent.Version);
@@ -509,11 +510,16 @@ namespace AudarrRipper
                 }
             }
             catch (Exception) { }
-            // AudarrRipper.exe <address> <code>  pairs without questions
-            string presetServer = args.Length >= 2 ? args[0] : null, presetCode = args.Length >= 2 ? args[1] : null;
+            // AudarrRipper.exe <address> <code> [--headless]  pairs without questions; --headless = started by Audarr
+            // itself (local station): never prompt or wait for a key, exit instead
+            bool headless = Array.IndexOf(args, "--headless") >= 0;
+            List<string> pos = new List<string>();
+            foreach (string a in args) if (a != "--headless") pos.Add(a);
+            string presetServer = pos.Count >= 2 ? pos[0] : null, presetCode = pos.Count >= 2 ? pos[1] : null;
+            if (headless && presetCode == null) { Console.WriteLine("  --headless needs <address> <code>"); return 2; }
             if (presetCode != null || string.IsNullOrEmpty(token))
             {
-                if (!Pair(ref server, ref token, presetServer, presetCode)) { Pause(); return 1; }
+                if (!Pair(ref server, ref token, presetServer, presetCode)) { if (!headless) Pause(); return 1; }
             }
             while (true)
             {
@@ -529,6 +535,7 @@ namespace AudarrRipper
                 }
                 catch (UnauthorizedAccessException e)
                 {
+                    if (headless) return 3;
                     Console.ForegroundColor = ConsoleColor.Yellow;
                     Console.WriteLine("  " + e.Message + " Pair again:");
                     Console.ResetColor();
@@ -544,7 +551,7 @@ namespace AudarrRipper
                     break;
                 }
             }
-            Pause();
+            if (!headless) Pause();
             return 0;
         }
 

@@ -8,7 +8,7 @@
     <Product>Audarr Ripper</Product>
     <Company>Audarr</Company>
     <Description>Audarr ripping station: reads audio CDs and sends them to your Audarr server</Description>
-    <Version>0.9.3</Version>
+    <Version>0.9.4</Version>
     <ApplicationIcon></ApplicationIcon>
     <Deterministic>true</Deterministic>
   </PropertyGroup>

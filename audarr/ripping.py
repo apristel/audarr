@@ -26,7 +26,7 @@ from .util import HttpError, http, log, norm
 
 L = log('rip')
 _offsets_cache = {'t': 0, 'map': {}}
-RIPPER_VERSION = '0.9.3'          # newest AudarrRipper.exe; older stations are told to download it again
+RIPPER_VERSION = '0.9.4'          # newest AudarrRipper.exe; older stations are told to download it again
 _lock = threading.Lock()
 
 
@@ -552,3 +552,63 @@ def verdict_text(s, total, in_db):
     if s.get('rereads'):
         parts.append('%d re-read(s)' % s['rereads'])
     return ', '.join(parts)
+
+
+
+# ------------------------------------------------------------------ local station (Windows: this PC's own drive)
+LOCAL_NAME = 'This PC'
+_local = {'proc': None, 'stop': False}
+
+
+def _has_cd_drive():
+    try:
+        import ctypes
+        import string
+        return any(ctypes.windll.kernel32.GetDriveTypeW('%s:\\' % d) == 5 for d in string.ascii_uppercase)   # DRIVE_CDROM
+    except Exception:
+        return False
+
+
+def _ripper_exe():
+    from .api import WEB
+    p = os.path.join(WEB, 'AudarrRipper.exe')
+    return p if os.path.isfile(p) else None
+
+
+def start_local_station():
+    """When Audarr itself runs on Windows with a CD drive, run the bundled ripper hidden and paired — no download,
+    no code. Restarted if it stops; switch off with Rip options > Use this PC's CD drive."""
+    if not config.WINDOWS:
+        return
+    threading.Thread(target=_local_loop, daemon=True, name='local-ripper').start()
+
+
+def _local_loop():
+    while not _local['stop']:
+        try:
+            if config.get('rip').get('local_station', True) and _has_cd_drive() and _ripper_exe():
+                if _local['proc'] is None or _local['proc'].poll() is not None:
+                    _spawn_local()
+            elif _local['proc'] is not None and _local['proc'].poll() is None:
+                _local['proc'].terminate()                 # switched off in settings
+        except Exception as e:
+            L.warning('local ripping station: %s', e)
+        time.sleep(30)
+
+
+def _spawn_local():
+    a = db.q1('SELECT * FROM rip_agents WHERE name=? ORDER BY id LIMIT 1', (LOCAL_NAME,))
+    aid = a['id'] if a else new_agent(LOCAL_NAME)['id']
+    code = pair_code(aid)['code']
+    h = config.get('host')
+    server = 'http://127.0.0.1:%d%s' % (h['port'], h['url_base'])
+    _local['proc'] = subprocess.Popen([_ripper_exe(), server, code, '--headless'], stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    L.info('Local ripping station started (this PC\'s CD drive)')
+
+
+def stop_local_station():
+    _local['stop'] = True
+    if _local['proc'] is not None and _local['proc'].poll() is None:
+        _local['proc'].terminate()

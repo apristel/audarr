@@ -8,7 +8,7 @@ page(/^\/rip$/, async (m, el, refresh) => {
   const st = await GET('/rip');
   const open = modalStack.length;
   el.innerHTML = '<div class="toolbar">' + tbtn('rip-add', 'add', 'Add ripping station') + '</div><div class="page"><h1>Rip CD</h1>' +
-    '<p class="muted" style="max-width:900px">Rip CDs on <b>any computer with a CD drive</b> — your laptop, a desktop — straight into this library. Audarr identifies the exact pressing by its <b>MusicBrainz Disc ID</b>, checks every track against <b>AccurateRip</b> (other people\'s rips of the same pressing), encodes FLAC, tags it and files it like any download.</p>' +
+    (S.platform === 'windows' ? '<p class="muted" style="max-width:900px">This PC\'s own CD drive is ready to use as the <b>This PC</b> station. ' + 'To rip on another computer, use <b>Add ripping station</b>.</p>' : '') + '<p class="muted" style="max-width:900px">Rip CDs on <b>any computer with a CD drive</b> — your laptop, a desktop — straight into this library. Audarr identifies the exact pressing by its <b>MusicBrainz Disc ID</b>, checks every track against <b>AccurateRip</b> (other people\'s rips of the same pressing), encodes FLAC, tags it and files it like any download.</p>' +
     (!st.agents.length ? '<div class="empty">' + icon('disc') + '<h2>No ripping station yet</h2><p>Add the computer your CD drive is plugged into: download a small program and double-click it — nothing to install.</p><button class="btn primary" data-act="rip-add">' + icon('add', 16) + ' Add ripping station</button></div>' :
       st.agents.map(ripAgent).join('')) +
     (st.recent.length ? '<h2>Recent rips</h2><div class="tablewrap"><table class="t"><thead><tr><th>Album</th><th>Disc ID</th><th>Drive</th><th>Result</th><th>When</th></tr></thead><tbody>' +
@@ -16,6 +16,7 @@ page(/^\/rip$/, async (m, el, refresh) => {
     '<h2>Ripping options</h2><div class="section">' + formHtml([
       { k: 'rip.max_rereads', label: 'Re-read tracks that don\'t verify', type: 'number', help: 'Up to this many extra reads of a track that doesn\'t match AccurateRip. The drive cache is flushed before each re-read so the drive really reads the disc again.' },
       { k: 'rip.verify_unknown', label: 'Test & copy unknown discs', type: 'checkbox', help: 'Disc not in AccurateRip: read every track twice and compare (twice as slow, but proves the rip is consistent).' },
+      ...(S.platform === 'windows' ? [{ k: 'rip.local_station', label: 'Use this PC\'s CD drive', type: 'checkbox', help: 'Audarr runs the ripper for this computer\'s own drive itself (the “This PC” station) — no download or pairing needed. Other computers still use Add ripping station.' }] : []),
       { k: 'rip.agent_url', label: 'Ripper connects to', ph: 'e.g. http://192.168.1.10:8690 (empty = this page\'s address)', help: 'The address AudarrRipper.exe uses. Set your LAN address here when you open Audarr through HTTPS or a remote proxy — rips upload hundreds of MB and should stay on your network. Download the ripper again after changing it.' }
     ], flat({ rip: S.config.rip || {} })) + '<div style="margin-top:12px;padding-left:252px"><button class="btn" data-act="rip-opts">Save options</button></div></div>' +
     '</div>';
