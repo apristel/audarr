@@ -88,7 +88,13 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _client_ip(self):
-        return self.client_address[0]
+        """The visitor's address. Behind Cloudflare / IIS / nginx the socket address is the proxy's (a LAN address), so
+        use the forwarded one; otherwise the whole internet would look like the home network."""
+        cf = (self.headers.get('CF-Connecting-IP') or '').strip()
+        if cf:
+            return cf                                     # set by Cloudflare itself, cannot be supplied by the visitor
+        xff = (self.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
+        return xff or (self.headers.get('X-Real-IP') or '').strip() or self.client_address[0]
 
     def _cookies(self):
         out = {}
@@ -104,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
         if key and hmac.compare_digest(key, h['api_key']):
             return True
         if h['auth_method'] == 'none' or not h.get('password_hash'):
-            return True
+            return is_local(self._client_ip())             # no login configured: home network only, never the internet
         if h['auth_required'] == 'disabled_for_local' and is_local(self._client_ip()):
             return True
         if h['auth_method'] == 'basic':
@@ -186,6 +192,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._rip_agent(method, path, query)
             api = path.startswith('/api/')
             if not self._authed(api):
+                h = config.get('host')
+                if (h['auth_method'] == 'none' or not h.get('password_hash')) and not is_local(self._client_ip()):
+                    msg = ('Audarr has no login set, so it only answers on your home network. Set a username and '
+                           'password in Settings > General (from home), then try again.')
+                    return self._send(403, {'error': msg} if api else
+                                      '<!doctype html><meta name=viewport content="width=device-width"><body style="font:16px system-ui;'
+                                      'background:#1b1e23;color:#e6e9ee;padding:40px;max-width:520px;margin:auto"><h2>Audarr</h2><p>%s</p>' % msg,
+                                      'application/json' if api else 'text/html; charset=utf-8')
                 if api:
                     return self._send(401, {'error': 'Unauthorized'})
                 return self._send(302, '', headers={'Location': config.get('host')['url_base'] + '/login'})

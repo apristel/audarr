@@ -295,7 +295,7 @@ page(/^\/settings\/general$/, async (m, el) => {
     ]), flat({ host: h })) + '</div>' +
     '<div class="section"><h3>Security</h3>' + formHtml(pref('host', [
       { k: 'auth_method', label: 'Authentication', type: 'select', options: [['forms', 'Login page'], ['basic', 'Basic (browser popup)'], ['none', 'None']] },
-      { k: 'auth_required', label: 'Authentication required', type: 'select', options: [['disabled_for_local', 'Not for local (LAN) addresses'], ['enabled', 'Always']] },
+      { k: 'auth_required', label: 'Authentication required', type: 'select', options: [['disabled_for_local', 'Not for local (LAN) addresses'], ['enabled', 'Always']], help: 'Behind a reverse proxy (Cloudflare, IIS, nginx) Audarr uses the forwarded visitor address, so outside visitors always have to log in. Without a password Audarr only answers on your home network.' },
       { k: 'username', label: 'Username' },
       { k: 'password', label: 'Password', type: 'password', ph: h.password_set ? '•••••••• (unchanged)' : 'not set', help: h.password_set ? 'Leave empty to keep the current password.' : 'Login is not enforced until a password is set.' },
       { k: 'api_key', label: 'API key', ro: true, extra: '<div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-act="key-copy">' + icon('copy', 14) + ' Copy</button><button class="btn sm" type="button" data-act="key-new">' + icon('refresh', 14) + ' Regenerate</button></div>', help: 'For other apps: send it as the X-Api-Key header (or ?apikey=).' }
