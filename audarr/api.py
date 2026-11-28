@@ -719,7 +719,7 @@ def reconcile_post(h, q, b, alid):
     # always re-analyse: an earlier fix (two folders holding the same album) can change the right answer
     r = library.reconcile_album(_int(alid))
     action = b.get('action') or r.get('action')
-    if action not in ('keep', 'delete', 'edition', 'move', 'replace', 'duplicate'):
+    if action not in ('keep', 'delete', 'purge', 'edition', 'move', 'replace', 'duplicate'):
         raise ApiError(400, 'choose what to do with these files')
     if action in ('edition', 'move', 'replace', 'duplicate') and action != r.get('action'):
         raise ApiError(409, 'the situation changed — it now looks like: ' + r.get('summary', ''))

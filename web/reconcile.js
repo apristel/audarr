@@ -4,7 +4,7 @@
 const REC = { results: {}, busy: false };
 const RACT = {
   edition: ['ok', 'Switch edition'], move: ['ok', 'Move to the right album'], replace: ['ok', 'Replace worse copy'],
-  duplicate: ['warn', 'Recycle duplicate'], delete: ['warn', 'Recycle & search'], keep: ['', 'Keep as is']
+  duplicate: ['warn', 'Recycle duplicate'], delete: ['warn', 'Recycle & search'], purge: ['err', 'Delete permanently'], keep: ['', 'Keep as is']
 };
 page(/^\/wanted\/mismatch$/, async (m, el) => {
   const r = await GET('/wanted/mismatch?pageSize=500');
@@ -42,7 +42,7 @@ function recRender(id) {
   const conf = r.confidence ? ' <span class="small dim" title="How well the files match MusicBrainz">' + Math.round(r.confidence * 100) + '% match</span>' : '';
   $('.rec-diag', tr).innerHTML = '<div>' + esc(r.summary) + conf + '</div><div class="small muted" style="margin-top:3px">' + esc(r.plan) + '</div>' +
     (r.tag_album || r.tag_artist ? '<div class="small dim" style="margin-top:3px">Tags: ' + esc([r.tag_artist, r.tag_album].filter(Boolean).join(' — ')) + '</div>' : '');
-  const opts = (r.action ? [r.action] : []).concat(['keep', 'delete'].filter(a => a !== r.action));
+  const opts = (r.action ? [r.action] : []).concat(['keep', 'delete', 'purge'].filter(a => a !== r.action));
   $('.rec-act', tr).innerHTML = '<select data-al="' + id + '" style="width:auto">' + (r.action ? '' : '<option value="">Choose…</option>') +
     opts.map(a => '<option value="' + a + '">' + RACT[a][1] + (a === r.action ? ' (suggested)' : '') + '</option>').join('') + '</select>';
   $('.rec-btn', tr).innerHTML = '<button class="btn sm ' + (r.action ? 'primary' : '') + '" data-act="rec-apply" data-id="' + id + '">Apply</button>';
@@ -65,10 +65,23 @@ async function recApply(id, action) {
 ACT['rec-apply'] = async b => {
   const id = +b.dataset.id, sel = $('select[data-al="' + id + '"]'), action = sel && sel.value;
   if (!action) { toast('Choose what to do with these files first', 'warn'); return; }
-  if (['delete', 'duplicate', 'replace'].includes(action) && !(await confirmBox(RACT[action][1], esc(REC.results[id].plan || 'Move these files to the recycle bin?'), 'Apply', true))) return;
+  const r = REC.results[id] || {};
+  const al = (window._recRows || []).find(a => a.id === id) || {};
+  const ask = {
+    purge: 'Permanently delete the ' + (r.files || al.file_count || '') + ' files in this folder? They do <b>not</b> go to the recycle bin and cannot be recovered.' + (al.monitored ? ' Audarr then searches for the real "' + esc(al.title || '') + '".' : ''),
+    delete: esc(r.action === 'delete' && r.plan ? r.plan : 'Move these files to the recycle bin' + (al.monitored ? ' and search for the real "' + (al.title || '') + '"' : '') + '?'),
+    duplicate: esc(r.plan || 'Recycle these duplicate files?'), replace: esc(r.plan || 'Replace your copy with these files?')
+  }[action];
+  if (ask && !(await confirmBox(RACT[action][1], ask, action === 'purge' ? 'Delete permanently' : 'Apply', true))) return;
   b.disabled = true;
   try { await recApply(id, action); toast('Done'); }
-  catch (e) { b.disabled = false; toast(e.message, 'err'); delete REC.results[id]; }
+  catch (e) {
+    toast(e.message, 'err');
+    // the situation changed (e.g. another folder already supplied that album): show the fresh analysis
+    recRow(id, '<span class="dim">re-analyzing…</span>');
+    try { REC.results[id] = await GET('/reconcile/' + id); } catch (e2) { REC.results[id] = { error: e2.message }; }
+    recRender(id); recSummary();
+  }
 };
 ACT['rec-apply-all'] = async () => {
   const todo = Object.values(REC.results).filter(r => r && r.action && !r.applied && !r.error);

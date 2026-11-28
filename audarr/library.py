@@ -1,6 +1,7 @@
 """Artists, albums, tracks and track files: add, refresh from metadata, monitor, scan disk, statistics."""
 import os
 import re
+import shutil
 import threading
 
 from . import config, db, metadata, naming, quality, tags
@@ -788,10 +789,13 @@ def apply_reconcile(r, action=None):
         return {'done': 'switched edition'}
     files = db.q('SELECT * FROM track_files WHERE album_id=?', (alid,))
     folder = album_folder_on_disk(alid)
-    if action in ('delete', 'duplicate'):
+    if action in ('delete', 'duplicate', 'purge'):
         for f in files:
             if os.path.exists(f['path']):
-                importer.recycle(f['path'])
+                if action == 'purge':
+                    os.remove(f['path'])                     # permanent: skips the recycle bin
+                else:
+                    importer.recycle(f['path'])
         _drop_files(files)
         search_x = True
     elif action in ('move', 'replace'):
@@ -825,7 +829,13 @@ def apply_reconcile(r, action=None):
     else:
         raise ValueError('nothing to do for this album')
     if folder and os.path.isdir(folder):
-        importer._remove_if_empty(folder)
+        if action in ('delete', 'duplicate', 'purge') and not _audio_files(folder):
+            if action == 'purge':
+                shutil.rmtree(folder, ignore_errors=True)   # cover.jpg / .cue / .log leftovers go too
+            else:
+                importer.recycle(folder)
+        else:
+            importer._remove_if_empty(folder)
     link_tracks(alid)
     if search_x and al['monitored']:
         jobs.enqueue('AlbumSearch', {'album_id': alid}, trigger='reconcile')
