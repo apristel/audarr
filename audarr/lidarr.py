@@ -5,8 +5,19 @@ Lidarr and Audarr both key artists and albums by MusicBrainz ids (artist id, rel
 release-type vocabulary, so the mapping is exact. Lidarr's API masks passwords and API keys ("********"); items
 whose secret comes back masked are imported DISABLED unless the user types the secret in during the import.
 
+Two sources: a running Lidarr (URL + API key) or a Lidarr backup zip (lidarr.db inside). The backup also carries
+the real API keys and passwords that the API masks.
+
 Nothing is changed in Lidarr; it is only read."""
+import io
+import json
+import secrets as _secrets
+import sqlite3
+import tempfile
+import time
+import zipfile
 import ntpath
+import re
 import os
 import posixpath
 
@@ -72,6 +83,144 @@ class Lidarr:
                     raise
                 d[k] = []
         return d
+
+
+# Lidarr's stored enum ids (NzbDrone.Core.Qualities / Music types), as names
+_LQ = {0: 'Unknown', 1: 'MP3-192', 2: 'MP3-VBR-V0', 3: 'MP3-256', 4: 'MP3-320', 5: 'MP3-160', 6: 'FLAC', 7: 'ALAC',
+       8: 'MP3-VBR-V2', 9: 'AAC-192', 10: 'AAC-256', 11: 'AAC-320', 12: 'AAC-VBR', 13: 'WAV', 14: 'OGG Vorbis Q10',
+       15: 'OGG Vorbis Q9', 16: 'OGG Vorbis Q8', 17: 'OGG Vorbis Q7', 18: 'OGG Vorbis Q6', 19: 'OGG Vorbis Q5', 20: 'WMA',
+       21: 'FLAC 24bit', 22: 'MP3-128', 23: 'MP3-96', 24: 'MP3-80', 25: 'MP3-64', 26: 'MP3-56', 27: 'MP3-48', 28: 'MP3-40',
+       29: 'MP3-32', 30: 'MP3-24', 31: 'MP3-16', 32: 'MP3-8', 33: 'MP3-112', 34: 'MP3-224', 35: 'APE', 36: 'WavPack',
+       37: 'ALAC 24bit'}
+_LPRIM = {0: 'Album', 1: 'EP', 2: 'Single', 3: 'Broadcast', 4: 'Other'}
+_LSEC = {0: 'Studio', 1: 'Compilation', 2: 'Soundtrack', 3: 'Spokenword', 4: 'Interview', 6: 'Live', 7: 'Remix',
+         8: 'DJ-mix', 9: 'Mixtape/Street', 10: 'Demo', 11: 'Audio drama'}
+_LSTATUS = {0: 'Official', 1: 'Promotion', 2: 'Bootleg', 3: 'Pseudo-Release'}
+_LNEW = {0: 'all', 1: 'none', 2: 'new'}
+
+
+class LidarrBackup:
+    """A Lidarr backup zip, read into the same shapes the Lidarr API returns."""
+    def __init__(self, data):
+        try:
+            z = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile:
+            raise ValueError('that file is not a zip')
+        dbn = next((n for n in z.namelist() if n.replace('\\', '/').rsplit('/', 1)[-1].lower() == 'lidarr.db'), None)
+        if not dbn:
+            raise ValueError('that zip is not a Lidarr backup (no lidarr.db inside). Lidarr makes them under '
+                             'System › Backup; the file is named lidarr_backup_<version>_<date>.zip')
+        self.raw = z.read(dbn)
+        info = next((n for n in z.namelist() if n.rsplit('/', 1)[-1] == 'INFO'), None)
+        self.version = (z.read(info).decode('utf-8', 'replace').split()[0].lstrip('v') if info else '') or 'backup'
+
+    def fetch(self):
+        fd, tmp = tempfile.mkstemp(suffix='.db')
+        try:
+            with os.fdopen(fd, 'wb') as f:
+                f.write(self.raw)
+            c = sqlite3.connect(tmp)
+            c.row_factory = sqlite3.Row
+            try:
+                return self._read(c)
+            except sqlite3.DatabaseError as e:
+                raise ValueError('cannot read that Lidarr backup (%s) — is it from Lidarr 1.x or newer?' % e)
+            finally:
+                c.close()
+        finally:
+            os.remove(tmp)
+
+    def _read(self, c):
+        J = lambda v, d=None: json.loads(v) if v else d
+        rows = lambda sql: [dict(r) for r in c.execute(sql)]
+        tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        meta = {r['Id']: r for r in rows('SELECT Id, ForeignArtistId, Name FROM ArtistMetadata')}
+        roots = rows('SELECT Path FROM RootFolders')
+        artists, by_meta = [], {}
+        for a in rows('SELECT * FROM Artists'):
+            m = meta.get(a['ArtistMetadataId']) or {}
+            by_meta[a['ArtistMetadataId']] = a['Id']
+            root = _root_of(a['Path'] or '', [{'path': r['Path']} for r in roots])
+            artists.append({'id': a['Id'], 'foreignArtistId': m.get('ForeignArtistId'), 'artistName': m.get('Name'),
+                            'sortName': a.get('SortName'), 'path': a['Path'], 'monitored': bool(a['Monitored']),
+                            'monitorNewItems': _LNEW.get(a.get('MonitorNewItems'), 'all'),
+                            'qualityProfileId': a['QualityProfileId'], 'metadataProfileId': a['MetadataProfileId'],
+                            'rootFolderPath': root['path'] if root else None})
+        albums = [{'artistId': by_meta.get(al['ArtistMetadataId']), 'foreignAlbumId': al['ForeignAlbumId'],
+                   'monitored': bool(al['Monitored']), 'title': al['Title']}
+                  for al in rows('SELECT ArtistMetadataId, ForeignAlbumId, Monitored, Title FROM Albums')]
+
+        def qitem(i):
+            if i.get('items'):
+                return {'id': i.get('id'), 'name': i.get('name'), 'allowed': i.get('allowed'), 'items': [qitem(x) for x in i['items']]}
+            q = i.get('quality')
+            return {'quality': {'id': q, 'name': _LQ.get(q)}, 'allowed': i.get('allowed'), 'items': []}
+        qprofiles = [{'id': p['Id'], 'name': p['Name'], 'cutoff': p['Cutoff'], 'upgradeAllowed': bool(p['UpgradeAllowed']),
+                      'items': [qitem(i) for i in J(p['Items'], [])]} for p in rows('SELECT * FROM QualityProfiles')]
+        mprofiles = [{'id': p['Id'], 'name': p['Name'],
+                      'primaryAlbumTypes': [{'albumType': {'name': _LPRIM.get(x.get('primaryAlbumType'))}, 'allowed': x.get('allowed')}
+                                            for x in J(p['PrimaryAlbumTypes'], [])],
+                      'secondaryAlbumTypes': [{'albumType': {'name': _LSEC.get(x.get('secondaryAlbumType'))}, 'allowed': x.get('allowed')}
+                                              for x in J(p['SecondaryAlbumTypes'], [])],
+                      'releaseStatuses': [{'releaseStatus': {'name': _LSTATUS.get(x.get('releaseStatus'))}, 'allowed': x.get('allowed')}
+                                          for x in J(p['ReleaseStatuses'], [])]} for p in rows('SELECT * FROM MetadataProfiles')]
+        fields = lambda st: [{'name': k, 'value': v} for k, v in (J(st, {}) or {}).items()]
+        indexers = [{'id': i['Id'], 'name': i['Name'], 'implementation': i['Implementation'], 'protocol': None
+                     if 'newznab' in (i['ConfigContract'] or '').lower() else 'torrent',
+                     'enableRss': bool(i['EnableRss']), 'enableAutomaticSearch': bool(i['EnableAutomaticSearch']),
+                     'enableInteractiveSearch': bool(i['EnableInteractiveSearch']), 'priority': i['Priority'],
+                     'fields': fields(i['Settings'])} for i in rows('SELECT * FROM Indexers')]
+        clients = [{'id': d['Id'], 'name': d['Name'], 'implementation': d['Implementation'], 'enable': bool(d['Enable']),
+                    'priority': d['Priority'], 'fields': fields(d['Settings'])} for d in rows('SELECT * FROM DownloadClients')]
+        mappings = [{'host': m['Host'], 'remotePath': m['RemotePath'], 'localPath': m['LocalPath']}
+                    for m in rows('SELECT * FROM RemotePathMappings')] if 'RemotePathMappings' in tables else []
+        return {'status': {'appName': 'Lidarr', 'version': self.version}, 'artists': artists, 'albums': albums,
+                'roots': [{'path': r['Path']} for r in roots], 'qprofiles': qprofiles, 'mprofiles': mprofiles,
+                'indexers': indexers, 'clients': clients, 'mappings': mappings}
+
+
+# Uploaded backups wait here between preview and import (they hold real secrets: kept private, deleted after use/1 h)
+def _upload_dir():
+    from . import config
+    d = config.path('lidarr-upload')
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):
+        if time.time() - os.path.getmtime(os.path.join(d, f)) > 3600:
+            os.remove(os.path.join(d, f))
+    return d
+
+
+def stash(data):
+    LidarrBackup(data).fetch()                                 # validate before keeping it
+    tok = _secrets.token_hex(16)
+    p = os.path.join(_upload_dir(), tok + '.zip')
+    with open(p, 'wb') as f:
+        f.write(data)
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
+    return tok
+
+
+def source(url=None, api_key=None, backup=None):
+    if backup:
+        if not re.fullmatch(r'[0-9a-f]{32}', str(backup)):
+            raise ValueError('bad upload id')
+        p = os.path.join(_upload_dir(), backup + '.zip')
+        if not os.path.isfile(p):
+            raise ValueError('the uploaded backup has expired — choose the file again')
+        with open(p, 'rb') as f:
+            return LidarrBackup(f.read())
+    return Lidarr(url, api_key)
+
+
+def forget(backup):
+    if backup and re.fullmatch(r'[0-9a-f]{32}', str(backup)):
+        try:
+            os.remove(os.path.join(_upload_dir(), backup + '.zip'))
+        except OSError:
+            pass
 
 
 # ------------------------------------------------------------------ translation helpers
@@ -196,8 +345,8 @@ def _suggest_root(lroot):
 
 
 # ------------------------------------------------------------------ preview
-def preview(url, api_key):
-    d = Lidarr(url, api_key).fetch()
+def preview(url, api_key, backup=None):
+    d = source(url, api_key, backup).fetch()
     have = {r['mbid'] for r in db.q('SELECT mbid FROM artists')}
     albums_by_artist = {}
     for al in d['albums']:
@@ -259,11 +408,11 @@ def _existing_client(x):
 
 
 # ------------------------------------------------------------------ import (settings now, artists as a job)
-def run_import(url, api_key, opts):
+def run_import(url, api_key, opts, backup=None):
     """opts: {roots: {lidarr_path: {'action': 'root'|'add'|'skip', 'root_id'}}, artists, profiles, indexers, clients,
     mappings: bools; secrets: {'indexer:<lidarr id>': key, 'client:<lidarr id>': secret}; search: bool;
     only: [mbids] (optional subset)}. Imports settings immediately and returns the artist plan for the job."""
-    d = Lidarr(url, api_key).fetch()
+    d = source(url, api_key, backup).fetch()
     secrets = opts.get('secrets') or {}
     report = {'root_folders': [], 'quality_profiles': [], 'metadata_profiles': [], 'indexers': [], 'clients': [],
               'mappings': 0, 'disabled': [], 'artists_queued': 0, 'artists_skipped': 0, 'problems': []}

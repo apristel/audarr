@@ -1045,7 +1045,10 @@ def lidarr_preview(h, q, b):
     """Read a Lidarr server (URL + API key) and show what an import would bring over. Lidarr is only read."""
     from . import lidarr
     try:
-        return lidarr.preview(b.get('url'), b.get('api_key'))
+        if b.get('_raw') is not None:                      # a Lidarr backup zip was uploaded
+            tok = lidarr.stash(b['_raw'])
+            return dict(lidarr.preview(None, None, tok), backup=tok)
+        return lidarr.preview(b.get('url'), b.get('api_key'), b.get('backup'))
     except ValueError as e:
         raise ApiError(400, str(e))
 
@@ -1055,9 +1058,10 @@ def lidarr_import(h, q, b):
     """Import settings now; artists (with Lidarr's album monitoring) are added by the ImportLidarr job."""
     from . import lidarr
     try:
-        report, plan = lidarr.run_import(b.get('url'), b.get('api_key'), b)
+        report, plan = lidarr.run_import(b.get('url'), b.get('api_key'), b, b.get('backup'))
     except ValueError as e:
         raise ApiError(400, str(e))
+    lidarr.forget(b.get('backup'))
     report['command_id'] = jobs.enqueue('ImportLidarr', {'plan': plan, 'search': bool(b.get('search'))},
                                         trigger='lidarr') if plan else None
     return report

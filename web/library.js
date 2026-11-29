@@ -161,23 +161,41 @@ function addArtistModal(a, opts) {
 /* ================================================================ import from Lidarr */
 ACT['lidarr-import'] = () => {
   const last = store('lidarrUrl') || '';
-  const m = modal('Import from Lidarr', '<p class="muted" style="margin-top:0">Bring your Lidarr setup over: artists with the albums you monitor, quality and metadata profiles, indexers, download clients and remote path mappings. Lidarr is only <b>read</b> — nothing in it changes, and you can keep both running.</p>' +
+  const m = modal('Import from Lidarr', '<p class="muted" style="margin-top:0">Bring your Lidarr setup over: artists with the albums you monitor, quality and metadata profiles, indexers, download clients and remote path mappings. Lidarr is only <b>read</b> — nothing in it changes.</p>' +
+    '<div class="ldopts ldsrc">' +
+      '<label class="ldopt"><input type="radio" name="ldsrc" value="api" checked><span><b>From a running Lidarr</b><br><span class="muted small">Its address and API key. Lidarr keeps stored API keys and passwords secret, so you type those in.</span></span></label>' +
+      '<label class="ldopt"><input type="radio" name="ldsrc" value="file"><span><b>From a Lidarr backup file</b><br><span class="muted small">The <span class="mono">lidarr_backup_….zip</span> from Lidarr › System › Backup. Works even if Lidarr is gone, and brings the indexer keys and passwords along.</span></span></label>' +
+    '</div><div id="ldapi" style="margin-top:12px">' +
     formHtml([{ k: 'url', label: 'Lidarr URL', ph: 'http://192.168.1.10:8686', def: last },
               { k: 'api_key', label: 'API key', type: 'password', help: 'Lidarr › Settings › General › Security › API Key' }]) +
+    '</div><div id="ldfile" style="display:none;margin-top:12px"><input type="file" id="ldzip" accept=".zip,application/zip"></div>' +
     '<div class="err" id="lderr" style="color:var(--err);margin-top:10px"></div>',
     { cls: 'wide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>' + icon('search', 16) + ' Read Lidarr</button>' });
-  const go = m.querySelector('[data-ok]');
+  const go = m.querySelector('[data-ok]'), src = () => m.querySelector('input[name=ldsrc]:checked').value;
+  m.querySelectorAll('input[name=ldsrc]').forEach(r => r.onchange = () => {
+    $('#ldapi', m).style.display = src() === 'api' ? '' : 'none'; $('#ldfile', m).style.display = src() === 'file' ? '' : 'none';
+    go.innerHTML = icon('search', 16) + (src() === 'api' ? ' Read Lidarr' : ' Read backup');
+  });
   const run = async () => {
-    const v = readForm(m);
-    go.disabled = true; go.innerHTML = '<span class="spin"></span> Reading Lidarr…'; $('#lderr', m).textContent = '';
+    go.disabled = true; const label = go.innerHTML; go.innerHTML = '<span class="spin"></span> Reading…'; $('#lderr', m).textContent = '';
     try {
-      const pv = await POST('/lidarr/preview', v);
-      store('lidarrUrl', v.url);
-      closeModal(m); lidarrPreview(v, pv);
-    } catch (e) { go.disabled = false; go.innerHTML = icon('search', 16) + ' Read Lidarr'; $('#lderr', m).textContent = e.message; }
+      let pv, cred;
+      if (src() === 'file') {
+        const f = $('#ldzip', m).files[0];
+        if (!f) throw new Error('Choose the Lidarr backup .zip first.');
+        const res = await fetch(B + '/api/v1/lidarr/preview', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/zip' }, body: f });
+        pv = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(pv.error || ('Reading the backup failed (' + res.status + ')'));
+        cred = { backup: pv.backup }; pv.fromFile = f.name;
+      } else {
+        const v = readForm($('#ldapi', m));
+        pv = await POST('/lidarr/preview', v); store('lidarrUrl', v.url); cred = v;
+      }
+      closeModal(m); lidarrPreview(cred, pv);
+    } catch (e) { go.disabled = false; go.innerHTML = label; $('#lderr', m).textContent = e.message; }
   };
   go.onclick = run;
-  m.querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') run(); }));
+  m.querySelectorAll('#ldapi input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') run(); }));
 };
 function lidarrPreview(cred, pv) {
   const c = pv.counts, n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
@@ -196,7 +214,7 @@ function lidarrPreview(cred, pv) {
   const what = (k, label, detail, on, dis) => '<label class="ldopt' + (dis ? ' dim' : '') + '"><input type="checkbox" name="' + k + '" ' + (on && !dis ? 'checked' : '') + (dis ? ' disabled' : '') + '><span><b>' + label + '</b><br><span class="muted small">' + detail + '</span></span></label>';
   const list = (xs, f) => xs.length ? xs.map(f).join(', ') : 'none';
   const body =
-    '<div class="notice ok">' + icon('ok') + '<div>Connected to <b>Lidarr ' + esc(pv.version) + '</b>: ' + n(c.artists, 'artist') + ', ' + n(c.albums, 'album') + ' (' + c.albums_monitored + ' monitored).' +
+    '<div class="notice ok">' + icon('ok') + '<div>' + (pv.fromFile ? 'Read the backup <b>' + esc(pv.fromFile) + '</b> (Lidarr ' + esc(pv.version) + ')' : 'Connected to <b>Lidarr ' + esc(pv.version) + '</b>') + ': ' + n(c.artists, 'artist') + ', ' + n(c.albums, 'album') + ' (' + c.albums_monitored + ' monitored).' +
       (c.new_artists < c.artists ? ' ' + (c.artists - c.new_artists) + ' are already in Audarr and are left alone.' : '') + '</div></div>' +
     '<h3>Where your music is</h3><p class="muted small" style="margin-top:0">Lidarr\'s root folders, as Audarr should see them. Artist folders keep their names; nothing is moved.</p>' +
     '<div class="form">' + pv.roots.map((r, i) => '<label>' + esc(r.path) + '<br><span class="muted small">' + n(r.artists, 'artist') + (r.exists_here ? '' : ' · not found at this path here') + '</span></label><div class="field"><select name="root' + i + '">' +

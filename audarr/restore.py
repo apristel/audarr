@@ -32,7 +32,7 @@ def _check(data):
         if any(base[n] in ('lidarr.db', 'readarr.db', 'sonarr.db', 'radarr.db', 'prowlarr.db') for n in names):
             app = next(base[n] for n in names if base[n].endswith('arr.db'))[:-3].capitalize()
             raise ValueError('that is a %s backup, not an Audarr one. To bring a Lidarr setup over, use Library Import › '
-                             'Import from Lidarr (it reads Lidarr directly).' % app if app == 'Lidarr' else
+                             'Import from Lidarr › Lidarr backup file.' % app if app == 'Lidarr' else
                              'that is a %s backup, not an Audarr one' % app)
         shown = ', '.join(sorted(base[n] for n in names)[:6]) or 'nothing'
         raise ValueError('that zip is not an Audarr backup: it has no audarr.db (it contains %s). Audarr backups are '
