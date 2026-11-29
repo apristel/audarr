@@ -8,6 +8,7 @@ import mimetypes
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import time
 import traceback
@@ -56,8 +57,18 @@ def need(body, *keys):
 
 # ================================================================== auth
 def _sign(user, exp):
-    sec = config.get('host')['session_secret'].encode()
+    h = config.get('host')
+    sec = (h['session_secret'] + '|' + (h.get('password_hash') or '')).encode()   # new password -> old sessions end
     return hmac.new(sec, ('%s|%d' % (user, exp)).encode(), hashlib.sha256).hexdigest()
+
+
+_FAILS = {}                                          # ip -> [failure times]; 10 failures in 15 min locks that address
+
+
+def _locked(ip):
+    now = time.time()
+    _FAILS[ip] = [t for t in _FAILS.get(ip, []) if now - t < 900]
+    return len(_FAILS[ip]) >= 10
 
 
 def make_session(user):
@@ -70,7 +81,8 @@ def valid_session(cookie):
         user, exp, sig = cookie.split('|')
         user = urllib.parse.unquote(user)
         exp = int(exp)
-        return exp > time.time() and hmac.compare_digest(sig, _sign(user, exp))
+        return (exp > time.time() and user == config.get('host')['username']
+                and hmac.compare_digest(sig, _sign(user, exp)))
     except (ValueError, AttributeError):
         return False
 
@@ -91,14 +103,27 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def _forwarded(self):
+        """Addresses named by proxy headers — believed only when the connection itself comes from the home network (the
+        proxy). A visitor can write these headers too, so they can only ever make a request look LESS local."""
+        if not is_local(self.client_address[0]):
+            return []
+        out = [x.strip() for x in (self.headers.get('X-Forwarded-For') or '').split(',') if x.strip()]
+        out += [(self.headers.get(k) or '').strip() for k in ('X-Real-IP', 'CF-Connecting-IP')]
+        return [x for x in out if x]
+
     def _client_ip(self):
-        """The visitor's address. Behind Cloudflare / IIS / nginx the socket address is the proxy's (a LAN address), so
-        use the forwarded one; otherwise the whole internet would look like the home network."""
-        cf = (self.headers.get('CF-Connecting-IP') or '').strip()
-        if cf:
-            return cf                                     # set by Cloudflare itself, cannot be supplied by the visitor
-        xff = (self.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
-        return xff or (self.headers.get('X-Real-IP') or '').strip() or self.client_address[0]
+        """The visitor's address, for messages and lockouts: Cloudflare's, else the one the nearest proxy added."""
+        if is_local(self.client_address[0]):
+            cf = (self.headers.get('CF-Connecting-IP') or '').strip()
+            xff = [x.strip() for x in (self.headers.get('X-Forwarded-For') or '').split(',') if x.strip()]
+            return cf or (xff[-1] if xff else '') or (self.headers.get('X-Real-IP') or '').strip() or self.client_address[0]
+        return self.client_address[0]
+
+    def _is_local(self):
+        """On the home network: the connection AND every forwarded address are private (so a proxied internet visitor,
+        or a forged header behind a proxy, never counts as home)."""
+        return is_local(self.client_address[0]) and all(is_local(x) for x in self._forwarded())
 
     def _cookies(self):
         out = {}
@@ -108,14 +133,17 @@ class Handler(BaseHTTPRequestHandler):
                 out[k] = urllib.parse.unquote(v)
         return out
 
+    def _api_key_ok(self):
+        key = self.headers.get('X-Api-Key') or urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('apikey', [''])[0]
+        return bool(key) and hmac.compare_digest(key, config.get('host')['api_key'])
+
     def _authed(self, api):
         h = config.get('host')
-        key = self.headers.get('X-Api-Key') or urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('apikey', [''])[0]
-        if key and hmac.compare_digest(key, h['api_key']):
+        if self._api_key_ok():
             return True
         if h['auth_method'] == 'none' or not h.get('password_hash'):
-            return is_local(self._client_ip())             # no login configured: home network only, never the internet
-        if h['auth_required'] == 'disabled_for_local' and is_local(self._client_ip()):
+            return self._is_local()                         # no login configured: home network only, never the internet
+        if h['auth_required'] == 'disabled_for_local' and self._is_local():
             return True
         if h['auth_method'] == 'basic':
             import base64
@@ -145,19 +173,29 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _body(self):
-        n = int(self.headers.get('Content-Length') or 0)
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            raise ApiError(400, 'bad Content-Length')
         if not n:
             return {}
-        raw = self.rfile.read(n)
         ct = self.headers.get('Content-Type') or ''
+        cap = (1 << 30) if ('zip' in ct or 'octet-stream' in ct) else (32 << 20)   # backup zips up to 1 GB, JSON 32 MB
+        if n < 0 or n > cap:
+            self.close_connection = True
+            raise ApiError(413, 'request too large (limit %d MB)' % (cap >> 20))
+        raw = self.rfile.read(n)
         if 'application/zip' in ct or 'application/octet-stream' in ct:
             return {'_raw': raw}
         if 'application/x-www-form-urlencoded' in ct:
             return {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
         try:
-            return json.loads(raw or b'{}')
+            body = json.loads(raw or b'{}')
         except ValueError:
             raise ApiError(400, 'invalid JSON body')
+        if not isinstance(body, dict):
+            raise ApiError(400, 'the request body must be a JSON object')
+        return body
 
     def _path(self):
         p = urllib.parse.urlsplit(self.path).path
@@ -210,9 +248,14 @@ class Handler(BaseHTTPRequestHandler):
             if re.match(r'^/api/v1/rip/agent/(hello|disc|next|progress|track|done)$', path):
                 return self._rip_agent(method, path, query)
             api = path.startswith('/api/')
+            if api and method in ('POST', 'PUT', 'DELETE') and not self._api_key_ok():
+                site = (self.headers.get('Sec-Fetch-Site') or '').lower()
+                ctype = (self.headers.get('Content-Type') or '').lower()
+                if site == 'cross-site' or ctype.startswith(('application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain')):
+                    return self._send(403, {'error': 'cross-site request refused (use the X-Api-Key header for scripts)'})
             if not self._authed(api):
                 h = config.get('host')
-                if (h['auth_method'] == 'none' or not h.get('password_hash')) and not is_local(self._client_ip()):
+                if (h['auth_method'] == 'none' or not h.get('password_hash')) and not self._is_local():
                     msg = ('Audarr has no login set, so it only answers on your home network. Set a username and '
                            'password in Settings > General (from home), then try again.')
                     return self._send(403, {'error': msg} if api else
@@ -240,6 +283,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {'error': str(e)})
         except HttpError as e:
             return self._send(502, {'error': str(e)})
+        except sqlite3.IntegrityError as e:
+            msg = str(e)
+            return self._send(409, {'error': 'that already exists' if 'UNIQUE' in msg else 'missing or invalid field (%s)' % msg})
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as e:
@@ -267,6 +313,9 @@ class Handler(BaseHTTPRequestHandler):
     def _login(self):
         b = self._body()
         h = config.get('host')
+        ip = self._client_ip()
+        if _locked(ip):
+            return self._send(429, {'error': 'Too many failed sign-ins — try again in 15 minutes'})
         if b.get('username') == h['username'] and config.check_password(b.get('password') or '', h['password_hash']):
             remember = b.get('remember') not in (False, 'false', '0', '', None) if 'remember' in b else True
             secure = '; Secure' if (self.headers.get('X-Forwarded-Proto') == 'https' or self.headers.get('CF-Visitor', '').find('https') >= 0) else ''
@@ -276,6 +325,8 @@ class Handler(BaseHTTPRequestHandler):
             if 'json' in (self.headers.get('Content-Type') or ''):
                 return self._send(200, {'ok': True}, headers={'Set-Cookie': ck})
             return self._send(302, '', headers={'Location': h['url_base'] + '/', 'Set-Cookie': ck})
+        _FAILS.setdefault(ip, []).append(time.time())
+        L.warning('Failed sign-in for "%s" from %s', str(b.get('username'))[:40], ip)
         time.sleep(1)
         if 'json' in (self.headers.get('Content-Type') or ''):
             return self._send(401, {'error': 'Invalid username or password'})
@@ -284,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
     def _static(self, rel):
         rel = rel.split('?')[0]
         full = os.path.realpath(os.path.join(WEB, rel))
-        if not full.startswith(os.path.realpath(WEB)) or not os.path.isfile(full):
+        if not inside(full, os.path.realpath(WEB)) or not os.path.isfile(full):
             full = os.path.join(WEB, 'index.html')            # SPA fallback (deep links)
         # fixed table first: on Windows mimetypes reads the registry, where .js is often "text/plain", and with
         # X-Content-Type-Options: nosniff the browser would then refuse to run the app's scripts
@@ -386,11 +437,18 @@ def backup_now(h, q, b):
     return jobs.backup(manual=True)
 
 
+_BACKUP_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*\.zip$')
+
+
+def _backup_path(kind, name):
+    if kind not in ('scheduled', 'manual') or not _BACKUP_NAME.match(name or ''):
+        raise ApiError(400, 'bad backup name')
+    return config.path('Backups', kind, name)
+
+
 @route('GET', '/system/backup/{kind}/{name}')
 def backup_file(h, q, b, kind, name):
-    if kind not in ('scheduled', 'manual') or '/' in name or not name.endswith('.zip'):
-        raise ApiError(400, 'bad backup name')
-    p = config.path('Backups', kind, name)
+    p = _backup_path(kind, name)
     if not os.path.isfile(p):
         raise ApiError(404, 'not found')
     with open(p, 'rb') as f:
@@ -404,10 +462,7 @@ def backup_restore(h, q, b):
     if b.get('_raw') is not None:
         data = b['_raw']
     else:
-        kind, name = b.get('type'), b.get('name') or ''
-        if kind not in ('scheduled', 'manual') or '/' in name or '\\' in name or not name.endswith('.zip'):
-            raise ApiError(400, 'bad backup name')
-        p = config.path('Backups', kind, name)
+        p = _backup_path(b.get('type'), b.get('name'))
         if not os.path.isfile(p):
             raise ApiError(404, 'backup not found')
         with open(p, 'rb') as f:
@@ -420,8 +475,8 @@ def backup_restore(h, q, b):
 
 @route('DELETE', '/system/backup/{kind}/{name}')
 def backup_delete(h, q, b, kind, name):
-    p = config.path('Backups', kind, name)
-    if kind in ('scheduled', 'manual') and '/' not in name and os.path.isfile(p):
+    p = _backup_path(kind, name)
+    if os.path.isfile(p):
         os.remove(p)
     return {'ok': True}
 
@@ -631,7 +686,9 @@ def album_get(h, q, b, alid):
 
 @route('PUT', '/album/monitor')
 def album_monitor(h, q, b):
-    ids = [_int(i) for i in b.get('ids') or []]
+    if not isinstance(b.get('ids') or [], list):
+        raise ApiError(400, 'ids must be a list')
+    ids = [i for i in (_int(x) for x in b.get('ids') or []) if i]
     with db.tx() as c:
         c.executemany('UPDATE albums SET monitored=? WHERE id=?', [(1 if b.get('monitored') else 0, i) for i in ids])
     return {'updated': len(ids)}
@@ -860,7 +917,10 @@ def commands(h, q, b):
 
 @route('GET', '/command/{cid}')
 def command_get(h, q, b, cid):
-    return db.q1('SELECT * FROM commands WHERE id=?', (_int(cid),)) or {}
+    c = db.q1('SELECT * FROM commands WHERE id=?', (_int(cid),))
+    if not c:
+        raise ApiError(404, 'command not found')
+    return c
 
 
 # ================================================================== settings
@@ -891,6 +951,11 @@ def config_put(h, q, b, section):
                 and not re.search(r'(?i)\{track title', b['standard_track_format']):
             raise ApiError(400, 'track format needs {track:00} or {Track Title}')
     config.update(section, b)
+    if section == 'host' and (b.get('password') or 'username' in b) and h._cookies().get('audarr_session'):
+        # the password/username change ended every session; keep THIS browser signed in with a fresh one
+        hs = config.get('host')
+        ck = 'audarr_session=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d' % (urllib.parse.quote(make_session(hs['username'])), 30 * 86400)
+        return (json.dumps(config.public(section)).encode(), 'application/json', {'Set-Cookie': ck})
     return config.public(section)
 
 
@@ -926,8 +991,16 @@ def _crud(table, list_fields=(), json_fields=('settings',), validate=None, after
             validate(row, b)
         return row
 
+    def required():
+        return [r['name'] for r in db.q("PRAGMA table_info(%s)" % table)
+                if r['notnull'] and r['dflt_value'] is None and r['name'] != 'id']
+
     def add(h, q, b):
-        rid = db.insert(table, _clean(b))
+        row = _clean(b)
+        missing = [k for k in required() if row.get(k) in (None, '')]
+        if missing:
+            raise ApiError(400, '%s is required' % ', '.join(missing))
+        rid = db.insert(table, row)
         if after:
             after()
         r = lst(h, q, b)
@@ -936,7 +1009,11 @@ def _crud(table, list_fields=(), json_fields=('settings',), validate=None, after
         return out
 
     def put(h, q, b, rid):
-        db.update(table, _int(rid), _clean(b))
+        if not db.q1('SELECT id FROM %s WHERE id=?' % table, (_int(rid),)):
+            raise ApiError(404, 'not found')
+        row = _clean(b)
+        if row:
+            db.update(table, _int(rid), row)
         if after:
             after()
         return next((x for x in lst(h, q, b) if x['id'] == _int(rid)), {})
@@ -1019,11 +1096,15 @@ def rootfolder_stats(h, q, b):
 
 @route('POST', '/indexer/test')
 def indexer_test(h, q, b):
+    if not ((b.get('settings') or {}).get('url') or '').strip():
+        raise ApiError(400, 'URL is required')
     return indexers.test({'name': b.get('name') or 'test', 'settings': b.get('settings') or {}})
 
 
 @route('POST', '/downloadclient/test')
 def client_test(h, q, b):
+    if b.get('kind') not in clients.KINDS:
+        raise ApiError(400, 'kind must be one of: %s' % ', '.join(clients.KINDS))
     return clients.make({'kind': b.get('kind'), 'settings': b.get('settings') or {}}).test()
 
 
@@ -1124,6 +1205,10 @@ def manual_import_list(h, q, b):
 @route('POST', '/manualimport')
 def manual_import(h, q, b):
     need(b, 'album_id', 'path')
+    if not db.q1('SELECT id FROM albums WHERE id=?', (_int(b['album_id']),)):
+        raise ApiError(404, 'album not found')
+    if not os.path.exists(b['path']):
+        raise ApiError(400, 'path does not exist: %s' % b['path'])
     cid = jobs.enqueue('ManualImport', {'album_id': _int(b['album_id']), 'path': b['path'], 'force': bool(b.get('force', True))})
     return {'id': cid}
 

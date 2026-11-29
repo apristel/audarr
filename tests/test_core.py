@@ -366,3 +366,69 @@ class LidarrTranslate(unittest.TestCase):
         self.assertIsNone(lidarr.translate_indexer({'implementation': 'Torznab', 'protocol': 'TorrentDownloadProtocol'}))
         self.assertEqual(lidarr.remap('/data/media/Audio/Skid Row', '/data/media/Audio', '/music'), os.path.join('/music', 'Skid Row'))
         self.assertEqual(lidarr.remap('D:\\Music\\AC DC', 'D:\\Music', '/music'), os.path.join('/music', 'AC DC'))
+
+
+class FolderRemovalSafety(unittest.TestCase):
+    """Reconcile may delete an album's folder only when it is strictly inside the artist folder."""
+    def test_only_album_subfolders_are_removable(self):
+        from audarr import library
+        d = tempfile.mkdtemp()
+        db.init(os.path.join(d, 'safety.db'))
+        root = os.path.join(d, 'Music'); art = os.path.join(root, 'Artist'); alb = os.path.join(art, 'Album (2001)')
+        os.makedirs(alb)
+        db.insert('root_folders', {'path': root})
+        aid = db.insert('artists', {'mbid': 'x-safety', 'name': 'Artist', 'path': art})
+        self.assertTrue(library._album_folder_removable(alb, aid))
+        self.assertFalse(library._album_folder_removable(art, aid))          # the artist folder itself
+        self.assertFalse(library._album_folder_removable(root, aid))         # the root folder
+        self.assertFalse(library._album_folder_removable(d, aid))            # outside the library
+        self.assertFalse(library._album_folder_removable(alb, 999999))       # unknown artist
+
+
+class DownloadCleanupSafety(unittest.TestCase):
+    """After a move-import only a folder of release leftovers may be deleted."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        db.init(os.path.join(self.d, 'cleanup.db'))
+
+    def _folder(self, *files):
+        f = tempfile.mkdtemp(dir=self.d)
+        for n in files:
+            open(os.path.join(f, n), 'wb').write(b'x')
+        return f
+
+    def test_leftovers_removed_everything_else_kept(self):
+        from audarr import importer
+        a = self._folder('release.nfo', 'cover.jpg', 'album.sfv')
+        importer._cleanup_source(a)
+        self.assertFalse(os.path.exists(a))
+        for other in ('Movie.2020.1080p.mkv', 'bonus track.flac', 'book.epub', 'data.rar'):
+            b = self._folder('release.nfo', other)
+            importer._cleanup_source(b)
+            self.assertTrue(os.path.exists(b), other)
+
+    def test_never_a_folder_holding_the_library(self):
+        from audarr import importer
+        top = self._folder('x.nfo')
+        lib = os.path.join(top, 'Music'); os.makedirs(lib)
+        db.insert('root_folders', {'path': lib})
+        importer._cleanup_source(top)
+        self.assertTrue(os.path.exists(lib))
+
+
+class ArtistDeleteSafety(unittest.TestCase):
+    def test_delete_files_refuses_root_and_shared_folders(self):
+        from audarr import library
+        d = tempfile.mkdtemp()
+        db.init(os.path.join(d, 'del.db'))
+        root = os.path.join(d, 'Music'); os.makedirs(os.path.join(root, 'A'))
+        db.insert('root_folders', {'path': root})
+        bad = db.insert('artists', {'mbid': 'm1', 'name': 'Bad', 'path': root})              # path = root folder
+        with self.assertRaises(ValueError):
+            library.delete_artist(bad, delete_files=True)
+        self.assertTrue(os.path.isdir(root))
+        a1 = db.insert('artists', {'mbid': 'm2', 'name': 'A', 'path': os.path.join(root, 'A')})
+        db.insert('artists', {'mbid': 'm3', 'name': 'A too', 'path': os.path.join(root, 'A')})  # shares the folder
+        with self.assertRaises(ValueError):
+            library.delete_artist(a1, delete_files=True)
+        self.assertTrue(os.path.isdir(os.path.join(root, 'A')))

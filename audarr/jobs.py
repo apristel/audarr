@@ -100,12 +100,18 @@ def _summ(res):
     return str(res)[:500]
 
 
+def _floor(v, lo):
+    """0 (or less) = off; otherwise at least lo minutes."""
+    v = int(v or 0)
+    return 0 if v <= 0 else max(lo, v)
+
+
 def interval(name):
     s, m, d = config.get('search'), config.get('metadata'), config.get('download')
     return {
         'CheckDownloads': max(1, int(d['check_interval_s'] / 60)),
-        'RssSync': s['rss_interval_min'],
-        'MissingAlbumSearch': int(s['missing_search_interval_h'] * 60),
+        'RssSync': _floor(s['rss_interval_min'], 10),                       # indexers ban faster RSS polling
+        'MissingAlbumSearch': _floor(int(s['missing_search_interval_h'] * 60), 60),
         'RefreshAllArtists': int(m['refresh_interval_h'] * 60),
         'Backup': int(config.get('backup')['interval_days'] * 1440),
     }.get(name, TASKS[name][0])
@@ -116,7 +122,11 @@ def _scheduler():
         try:
             last = {r['name']: r for r in db.q('SELECT * FROM tasks')}
             for name in TASKS:
-                iv = interval(name)
+                try:
+                    iv = interval(name)
+                except Exception as e:                 # one bad setting must not stop every other task
+                    L.warning('scheduler: bad interval for %s: %s', name, e)
+                    continue
                 if iv <= 0:
                     continue
                 lr = (last.get(name) or {}).get('last_run') or 0

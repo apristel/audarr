@@ -41,6 +41,8 @@ def evaluate_releases(album_id, releases):
 
 def search_album(album_id, interactive=False):
     al, ar, _p, _o, _h = _context(album_id)
+    if not interactive and active_download(album_id):
+        return {'grabbed': False, 'results': 0, 'reason': 'already downloading'}   # two searches for one album overlapped
     results, errors = [], []
     for ix in indexers.enabled('search'):
         try:
@@ -59,7 +61,12 @@ def search_album(album_id, interactive=False):
                               'source_title': '', 'quality': None,
                               'data': db.json_dumps({'results': len(results), 'reason': reason, 'errors': errors})})
         return {'grabbed': False, 'results': len(results), 'reason': reason}
-    grab(album_id, best.release, best.quality)
+    try:
+        grab(album_id, best.release, best.quality)
+    except ValueError as e:
+        if 'active download' in str(e):                 # another search grabbed it while this one was running
+            return {'grabbed': False, 'results': len(results), 'reason': 'already downloading'}
+        raise
     return {'grabbed': True, 'title': best.release['title'], 'quality': best.quality}
 
 

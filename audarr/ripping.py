@@ -380,19 +380,30 @@ def upload_track(agent, q, stream, length):
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, '%02d.pcm' % tn)
     left = length
-    with open(p + '.part', 'wb') as f:
-        while left > 0:
+    try:
+        with open(p + '.part', 'wb') as f:
+            while left > 0:
+                chunk = stream.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            os.remove(p + '.part')
+            raise ValueError('upload incomplete')
+        os.replace(p + '.part', p)
+    except FileNotFoundError:
+        # the rip was cancelled (its folder removed) while this track was uploading
+        while left > 0:                                  # drain the request so the connection stays sane
             chunk = stream.read(min(1 << 20, left))
             if not chunk:
                 break
-            f.write(chunk)
             left -= len(chunk)
-    if left:
-        os.remove(p + '.part')
-        raise ValueError('upload incomplete')
-    os.replace(p + '.part', p)
+        raise ValueError('this rip was cancelled')
     with _lock:
         j = db.q1('SELECT * FROM rip_jobs WHERE id=?', (jid,))
+        if not j or j['state'] not in ('ripping', 'rereading'):
+            raise ValueError('this rip was cancelled')
         trk = db.jload(j['tracks'], {})
         t = trk.get(str(tn)) or {}
         c1, c2, er = int(q.get('crc1') or 0), int(q.get('crc2') or 0), int(q.get('errors') or 0)

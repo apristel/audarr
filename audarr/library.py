@@ -5,7 +5,7 @@ import shutil
 import threading
 
 from . import config, db, metadata, naming, quality, tags
-from .util import core_title, fix_mojibake, log, norm, same_path, similarity, title_match, tokens, year_of
+from .util import core_title, fix_mojibake, inside, log, norm, same_path, similarity, title_match, tokens, year_of
 
 L = log('library')
 _refresh_lock = threading.Lock()
@@ -282,6 +282,17 @@ def album_folder_on_disk(alid):
 
 
 
+def _album_folder_removable(folder, artist_id):
+    """Only a folder strictly inside the artist's folder may be deleted as "the album folder" — never the artist folder
+    itself, a root folder, or anything outside the library."""
+    ar = db.q1('SELECT path FROM artists WHERE id=?', (artist_id,))
+    if not ar or not ar['path']:
+        return False
+    if same_path(folder, ar['path']) or not inside(folder, ar['path']):
+        return False
+    return not any(same_path(folder, r['path']) or inside(r['path'], folder) for r in db.q('SELECT path FROM root_folders'))
+
+
 # ------------------------------------------------------------------ disk scan
 def _audio_files(folder):
     exts = tuple(config.get('media')['allowed_extensions'])
@@ -536,6 +547,13 @@ def delete_artist(aid, delete_files=False):
     if not a:
         return
     if delete_files and a['path'] and os.path.isdir(a['path']):
+        roots = [r['path'] for r in db.q('SELECT path FROM root_folders')]
+        if not any(inside(a['path'], r) and not same_path(a['path'], r) for r in roots) \
+                or any(inside(r, a['path']) for r in roots):
+            raise ValueError("not deleting %s: it is not an artist folder inside a root folder" % a['path'])
+        if any(inside(o['path'], a['path']) or inside(a['path'], o['path'])
+               for o in db.q('SELECT path FROM artists WHERE id<>?', (aid,)) if o['path']):
+            raise ValueError("not deleting %s: another artist's files are in it" % a['path'])
         from .importer import recycle
         recycle(a['path'])
     db.x('DELETE FROM track_files WHERE artist_id=?', (aid,))
@@ -841,6 +859,8 @@ def apply_reconcile(r, action=None):
         search_x = True
     else:
         raise ValueError('nothing to do for this album')
+    if folder and os.path.isdir(folder) and not _album_folder_removable(folder, al['artist_id']):
+        folder = None                                   # loose files in the artist / root folder: never remove those
     if folder and os.path.isdir(folder):
         if action in ('delete', 'duplicate', 'purge') and not _audio_files(folder):
             if action == 'purge':

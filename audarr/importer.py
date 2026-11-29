@@ -8,7 +8,7 @@ import time
 import zipfile
 
 from . import config, db, library, naming, quality, tags
-from .util import last_part, log, rename_case_safe, retry_io, same_path, title_match
+from .util import inside, last_part, log, rename_case_safe, retry_io, same_path, title_match
 
 L = log('import')
 ARCHIVES = ('.zip', '.rar', '.7z', '.tar', '.tgz', '.tar.gz')
@@ -334,11 +334,33 @@ def import_album(album_id, source, release_title='', force=False, mode=None, dow
             'quality': qmain, 'files': results}
 
 
+LEFTOVER_EXTS = ('.nfo', '.sfv', '.txt', '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.m3u', '.m3u8', '.cue', '.log',
+                 '.par2', '.nzb', '.url', '.md5', '.sha1', '.ffp', '.st5', '.accurip', '.db', '.ini', '.pdf', '.htm', '.html')
+
+
 def _cleanup_source(source):
-    exts = tuple(config.get('media')['allowed_extensions'])
+    """Remove a finished download's folder — but only when what is left is release leftovers (nfo, covers, playlists,
+    par2…). A folder that still holds anything else (another app's video, a shared downloads root, a library folder) is
+    never deleted, whatever path the download client reported."""
+    if any(inside(r['path'], source) for r in db.q('SELECT path FROM root_folders')):
+        return
+    junk = ('.ds_store', 'thumbs.db', 'desktop.ini')
+    total = 0
     for root, _d, files in os.walk(source):
-        if any(f.lower().endswith(exts) for f in files):
-            return
+        for f in files:
+            lf = f.lower()
+            if lf in junk or lf.startswith('._'):
+                continue
+            if not lf.endswith(LEFTOVER_EXTS):
+                L.info('Leaving %s in place: it still contains %s', source, f)
+                return
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    if total > 100 * 1024 * 1024:
+        L.info('Leaving %s in place: %d MB of leftovers', source, total >> 20)
+        return
     try:
         shutil.rmtree(source)
     except OSError:

@@ -133,6 +133,14 @@ SCHEMA = [
 
 def init(path):
     global _path
+    if _path != path:                                  # (re)opening another database: drop this thread's old connection
+        old = getattr(_local, 'c', None)
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+            _local.c = None
     _path = path
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
     c = conn()

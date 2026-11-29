@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>A self-hosted music collection manager for Usenet — Lidarr, but working.</b><br>
-  One entry per real album · grabs that are actually the album · verified imports · CD ripping from any PC
+  One entry per artist → each real album once → every track verified · CD ripping from any PC
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/python-3.11%2B-3c8fdc?style=flat-square" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
-  <img src="https://img.shields.io/badge/version-0.9.1-9a7be6?style=flat-square" alt="v0.9.1">
+  <img src="https://img.shields.io/badge/version-0.9.2-9a7be6?style=flat-square" alt="v0.9.2">
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@ built around getting those two things right.
 
 | The usual problem | What Audarr does |
 |---|---|
-| An artist = hundreds of entries (editions, reissues, bootlegs, singles) | **One entry per real album** (MusicBrainz release group), filtered by a **metadata profile** — studio albums only, or + EPs, live, soundtracks… — and by release status, so bootleg-only "albums" never show up. |
+| An artist = hundreds of entries (editions, reissues, bootlegs, singles) | **One entry per artist**, and under it **each real album once** (a MusicBrainz release group, every edition folded in), filtered by a **metadata profile** — studio albums only, or + EPs, live, soundtracks… — and by release status, so bootleg-only "albums" never show up. |
 | It grabs the wrong thing | A **decision engine** with ~25 rules, each with a plain-English reason shown in interactive search: TV episodes named like albums, singles, lone tracks, "feat." appearances, VA compilations, another album by the same band, other artists with a similar title, best-ofs, password/exe malware, per-file indexer junk… Every rule exists because of a real misgrab, and every one has a test. |
 | A single track gets imported as "the album" | Downloads are imported only when the files **match the album's tracklist**. Otherwise they wait in the queue with the reason and an *Import anyway* button. |
 | A broken release is retried forever | Failed downloads are blocklisted (by name *and* size — the same upload is often listed under several names) and the next-best release is grabbed; after repeated failures it stops and tells you. |

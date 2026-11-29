@@ -8,7 +8,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/apristel/audarr/issues</Support>
   <Project>https://github.com/apristel/audarr</Project>
-  <Overview>Audarr is a music collection manager for Usenet - Lidarr, but working. One entry per real album (MusicBrainz release groups filtered by metadata profiles), a decision engine that only grabs releases that are actually the album, imports verified against the tracklist, library cleanup (Organize, Reconcile), and remote CD ripping from any Windows PC with MusicBrainz Disc ID and AccurateRip verification. Works with NZBGet or SABnzbd and Newznab indexers (Prowlarr import). Mount the SAME downloads path your download client uses.</Overview>
+  <Overview>Audarr is a music collection manager for Usenet - Lidarr, but working. One entry per artist, each real album once beneath it (MusicBrainz release groups filtered by metadata profiles), every track verified, a decision engine that only grabs releases that are actually the album, imports verified against the tracklist, library cleanup (Organize, Reconcile), and remote CD ripping from any Windows PC with MusicBrainz Disc ID and AccurateRip verification. Works with NZBGet or SABnzbd and Newznab indexers (Prowlarr import). Mount the SAME downloads path your download client uses.</Overview>
   <Category>Downloaders: MediaApp:Music</Category>
   <WebUI>http://[IP]:[PORT:8690]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/apristel/audarr/main/unraid/audarr.xml</TemplateURL>
