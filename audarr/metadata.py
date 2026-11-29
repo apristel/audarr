@@ -141,16 +141,27 @@ def discography(mbid, profile):
     return out
 
 
+VIDEO_MEDIA = ('dvd', 'blu-ray', 'hd-dvd', 'vhs', 'videotape', 'laserdisc', 'vcd', 'svcd', 'umd', 'betamax')
+
+
+def is_video_medium(m):
+    """DVD-Video / Blu-ray discs in a CD+DVD edition hold videos, not songs (DVD-Audio is audio)."""
+    f = (m.get('format') or '').lower()
+    return any(v in f for v in VIDEO_MEDIA) and 'audio' not in f
+
+
 def releases(rg_mbid):
     """All releases of a group with media/track counts (for picking the tracklist / letting the user choose)."""
     rels = _browse('release', {'release-group': rg_mbid, 'inc': 'media'}, 'releases')
     out = []
     for r in rels:
         media = r.get('media') or []
+        audio = [m for m in media if not is_video_medium(m)] or media
         out.append({'mbid': r['id'], 'title': r.get('title'), 'status': r.get('status') or '',
                     'date': r.get('date') or '', 'country': r.get('country') or '',
                     'format': ', '.join(sorted({m.get('format') or '?' for m in media})),
-                    'tracks': sum(m.get('track-count') or 0 for m in media), 'media': len(media),
+                    # songs only: the DVD of a CD+DVD edition would make "the most common track count" a video count
+                    'tracks': sum(m.get('track-count') or 0 for m in audio), 'media': len(audio),
                     'disambiguation': r.get('disambiguation') or ''})
     return out
 
@@ -177,7 +188,11 @@ def pick_release(rels):
 def tracklist(release_mbid):
     r = _mb('release/%s' % release_mbid, {'inc': 'recordings'}) or {}
     out = []
-    for mi, m in enumerate(r.get('media') or [], 1):
+    media = r.get('media') or []
+    keep = [m for m in media if not is_video_medium(m)] or media      # skip the DVD of a CD+DVD edition
+    for mi, m in enumerate(media, 1):
+        if m not in keep:
+            continue
         for t in m.get('tracks') or []:
             try:
                 num = int(t.get('position') or t.get('number') or 0)

@@ -14,8 +14,8 @@
   <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
-  <img src="https://img.shields.io/badge/tests-94%20passing-19b37a?style=flat-square" alt="94 tests passing">
-  <img src="https://img.shields.io/badge/version-0.9.3-9a7be6?style=flat-square" alt="v0.9.3">
+  <img src="https://img.shields.io/badge/tests-97%20passing-19b37a?style=flat-square" alt="97 tests passing">
+  <img src="https://img.shields.io/badge/version-0.9.4-9a7be6?style=flat-square" alt="v0.9.4">
 </p>
 
 <p align="center">
@@ -207,7 +207,7 @@ Backup…), `rip`, `rootfolder`, `qualityprofile`, `metadataprofile`, `indexer`,
 ## Development
 
 ```bash
-python3 -m unittest discover tests     # 94 tests: matching rules, security, and 42 end-to-end scenarios against
+python3 -m unittest discover tests     # 97 tests: matching rules, security, and 42 end-to-end scenarios against
                                        # a fake MusicBrainz / Newznab / NZBGet with real FLAC & MP3 files (needs ffmpeg, flac)
 python3 -m audarr --config ./config    # run locally
 ```

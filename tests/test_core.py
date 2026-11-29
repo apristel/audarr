@@ -41,8 +41,26 @@ class Matching(unittest.TestCase):
         ('Haji Outlaw-Johnny Beyonce-EP-16BIT-WEB-FLAC-2025-ENRiCH', 'BEYONCÉ', 'Beyoncé'),
         ('Rockabye Baby-Lullaby Renditions of Beyonce-WEB-2017-KNOWN', 'BEYONCÉ', 'Beyoncé'),
         ('Willie Nelson-Summertime Willie Nelson Sings Gershwin-24-96-WEB-FLAC-2016-OBZEN', 'Sings Willie Nelson', 'Willie Nelson'),
+        # the queue of 2026-11-29: self-titled / partial-name albums and EPs
+        ('Korn-Good God (UK Import)-1997-aPC - korn-good god (uk cd 1)-apc', 'Korn', 'Korn'),
+        ('Grant Miller - Madonna Her Name Is Just Madonna-WEB-2013-MWN', 'Madonna', 'Madonna'),
+        ('Patsy Cline-Remembering Patsy Cline Queen Of Country-CD-FLAC-1999-FLACME', 'Patsy Cline', 'Patsy Cline'),
+        ('Aerosmith-O, Yeah! Ultimate Aerosmith Hits-04- Amazing-Creative7164', 'Aerosmith', 'Aerosmith'),
+        ('Eric.Clapton-Eric.Clapton-24-192-WEB-FLAC-REMASTERED-2014-OBZEN', 'Clapton', 'Eric Clapton'),
+        ('John Coltrane Quartet-The John Coltrane Quartet Plays-REMASTERED-24BIT-192KHZ-WEB-FLAC-2016-OBZEN', 'Coltrane', 'John Coltrane'),
+        ('Mariah Carey-Butterfly EP-Reissue-24BIT-WEB-FLAC-2020-TiMES', 'Butterfly', 'Mariah Carey'),
+        ('Mariah Carey-Emotions EP-Reissue-24BIT-WEB-FLAC-2020-TiMES', 'Emotions', 'Mariah Carey'),
+        ('Patsy Cline - 1961 Showcase', 'Patsy Cline', 'Patsy Cline'),
     ]
     GOOD = [
+        ('Eric Clapton-Clapton-2010-FLAC', 'Clapton', 'Eric Clapton'),
+        ('John Coltrane - Coltrane (1962) [FLAC]', 'Coltrane', 'John Coltrane'),
+        ('John Coltrane Quartet-Coltrane-REMASTERED-WEB-FLAC-2015', 'Coltrane', 'John Coltrane'),
+        ('Korn-Korn-1994-FLAC', 'Korn', 'Korn'),
+        ('Madonna-Madonna-1983-WEB-FLAC', 'Madonna', 'Madonna'),
+        ('Patsy Cline - Patsy Cline (1957) FLAC', 'Patsy Cline', 'Patsy Cline'),
+        ('Aerosmith - Aerosmith (1973) [FLAC]', 'Aerosmith', 'Aerosmith'),
+        ('Mariah Carey-Butterfly-CD-FLAC-1997', 'Butterfly', 'Mariah Carey'),
         ('Frank Sinatra-Come Fly With Me-CD-FLAC-1958', 'Come Fly With Me', 'Frank Sinatra'),
         ('Korn.Take.a.Look.in.the.Mirror.2003.FLAC', 'Take A Look In The Mirror', 'KoЯn'),
         ('Motley Crue-Saints Of Los Angeles-2008-FLAC', 'Saints of Los Angeles', 'Mötley Crüe'),
@@ -82,6 +100,10 @@ class Matching(unittest.TestCase):
                others=['Junky Star', 'Mescalito'])
         self.assertFalse(d.approved)
         self.assertTrue(any('different album' in r for r in d.rejections))
+
+    def test_real_eps_still_allowed(self):
+        self.assertTrue(ev('Artist-Some Songs EP-2010-FLAC', 'Some Songs', 'Artist', kind='EP').approved)
+        self.assertTrue(ev('Artist-The EP-2010-FLAC', 'The EP', 'Artist').approved)
 
     def test_tv_category(self):
         self.assertFalse(ev('Frank Sinatra The Voice 1998', 'The Voice', 'Frank Sinatra', cats=[5000]).approved)
@@ -441,3 +463,37 @@ class Transliteration(unittest.TestCase):
         self.assertEqual(norm('Ágætis byrjun'), norm('Agaetis Byrjun'))
         self.assertEqual(clean_query('Røyksopp'), 'royksopp')
         self.assertEqual(clean_query('Łódź Œuvre Þór Straße'), 'lodz oeuvre thor strasse')
+
+
+class VideoDiscs(unittest.TestCase):
+    """CD+DVD editions: the DVD's videos are not songs (BEYONCÉ: 14 songs, not 32 'tracks')."""
+    def test_releases_count_songs_only(self):
+        from unittest import mock
+        from audarr import metadata
+        fake = [{'id': 'a', 'status': 'Official', 'media': [{'format': 'CD', 'track-count': 14}, {'format': 'DVD-Video', 'track-count': 18}]},
+                {'id': 'b', 'status': 'Official', 'media': [{'format': 'CD', 'track-count': 14}, {'format': 'DVD-Video', 'track-count': 18}]},
+                {'id': 'c', 'status': 'Official', 'media': [{'format': 'Digital Media', 'track-count': 14}]},
+                {'id': 'd', 'status': 'Official', 'media': [{'format': 'Blu-ray', 'track-count': 18}, {'format': 'CD', 'track-count': 14}]},
+                {'id': 'e', 'status': 'Official', 'media': [{'format': 'DVD-Audio', 'track-count': 10}]}]
+        with mock.patch.object(metadata, '_browse', return_value=fake):
+            rels = metadata.releases('rg')
+        self.assertEqual([r['tracks'] for r in rels], [14, 14, 14, 14, 10])     # DVD-Audio is audio
+        self.assertEqual(metadata.pick_release(rels)['tracks'], 14)
+
+
+class DownloadFolderDeletion(unittest.TestCase):
+    """A finished download's folder goes only when it is clearly that download's."""
+    def test_rules(self):
+        from audarr import importer
+        d = tempfile.mkdtemp()
+        db.init(os.path.join(d, 'dl.db'))
+        base = os.path.join(d, 'downloads', 'complete', 'Music'); lib = os.path.join(d, 'music')
+        os.makedirs(lib); db.insert('root_folders', {'path': lib})
+        job = os.path.join(base, 'Artist-Album-2020-FLAC-GRP'); os.makedirs(job)
+        open(os.path.join(job, '01.flac'), 'w').close()
+        self.assertFalse(importer.delete_download_folder(job, 'Somebody Else-Other-2020'))   # name doesn't match
+        self.assertFalse(importer.delete_download_folder(base, 'Music'))                    # not a job folder? name matches…
+        self.assertTrue(os.path.isdir(base))
+        self.assertFalse(importer.delete_download_folder(lib, 'music'))                     # the library
+        self.assertTrue(importer.delete_download_folder(job, 'Artist-Album-2020-FLAC-GRP'))
+        self.assertFalse(os.path.exists(job))

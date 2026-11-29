@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+## [0.9.4] — 2026-11-29
+Smarter grabs for self-titled albums, deluxe editions done right, and finished downloads really cleaned up. Found
+while clearing a real queue of 11 blocked downloads.
+
+### Fixed
+- **Self-titled and name-based albums grabbed the wrong release.** The artist's name turning up *anywhere* in a
+  release name was taken as "the self-titled album". It now has to repeat right after the artist:
+  - *Beyonce-BEYONCE-2013* counts.
+  - *Grant Miller – Madonna Her Name Is Just Madonna*, *Korn – Good God…*, *Patsy Cline – Remembering Patsy Cline…*
+    and *Aerosmith – Ultimate Aerosmith Hits* don't.
+
+  Albums named after part of the artist's name (*Clapton*, *Coltrane*) need that title on its own after the artist,
+  so *Eric Clapton – Eric Clapton* is no longer grabbed as *Clapton*. Band credits like *John Coltrane Quartet* are
+  understood.
+- **EPs are no longer grabbed for full albums** (*Butterfly EP* for *Butterfly*).
+- **A title word at the end of a release name is no longer ignored.** *Patsy Cline - 1961 Showcase* isn't her 1957
+  self-titled album. Only a scene-style *-GROUP* tag is skipped.
+- **CD+DVD and Blu-ray editions:** the videos on the DVD no longer count as songs. *BEYONCÉ* was expecting 32 tracks
+  (14 songs plus 18 videos), so the real 14-song album could never import. Album editions and tracklists now count
+  songs only.
+- **The same upload is never grabbed for two albums at once** (two different albums both titled *Coltrane*).
+- **Finished downloads are really removed.** NZBGet's "delete from history" leaves the files on disk, so Audarr
+  deletes the download's own folder after a successful import, a removal from the queue or a failure (when
+  *Remove completed/failed* is on). It only does this when the folder clearly belongs to that download: the name
+  matches, it isn't a category or top-level folder, and it isn't a library folder.
+
+### Tests
+- The real wrong releases and their correct counterparts were added to the matching tests. New tests cover video
+  discs and download-folder deletion: 97 tests in total.
+
 ## [0.9.3] — 2026-11-29
 
 ### New
@@ -133,7 +163,8 @@ First public release.
 - Remote CD ripping with AccurateRip.
 - PWA with a phone layout, REST API, NZBGet/SABnzbd, Newznab/Prowlarr, backups.
 
-[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.3...main
+[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.4...main
+[0.9.4]: https://github.com/apristel/audarr/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/apristel/audarr/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/apristel/audarr/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/apristel/audarr/compare/v0.9.0...v0.9.1

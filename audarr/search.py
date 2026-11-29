@@ -64,7 +64,10 @@ def search_album(album_id, interactive=False):
     # grab the best release; if its NZB can't be fetched, try the next-best (up to 3) — a broken link is not a reason to
     # give up on the album. A client that refuses everything is reported, not retried forever.
     problems = []
-    for cand in [d for d in ranked if d.approved][:3]:
+    # the same upload already downloading for ANOTHER album ("Coltrane" 1957 and "Coltrane" 1962): one of them is wrong
+    busy = {(r['title'] or '').lower() for r in db.q("SELECT title FROM downloads WHERE album_id<>? AND status IN "
+                                                     "('queued','downloading','completed','importing')", (album_id,))}
+    for cand in [d for d in ranked if d.approved and (d.release.get('title') or '').lower() not in busy][:3]:
         try:
             grab(album_id, cand.release, cand.quality)
             return {'grabbed': True, 'title': cand.release['title'], 'quality': cand.quality}
@@ -77,6 +80,9 @@ def search_album(album_id, interactive=False):
             L.warning('Could not grab %s: %s', cand.release['title'], e)
             if getattr(e, 'client', False) or 'NZBGet' in str(e) or 'SABnzbd' in str(e):
                 break                                   # the download client refused: same for every release
+    if not problems:                                    # every good release is already downloading for another album
+        return {'grabbed': False, 'results': len(results),
+                'reason': 'the matching release is already downloading for another album with the same title'}
     reason = 'could not grab: ' + '; '.join(problems)
     db.insert('history', {'date': db.now(), 'event': 'grabFailed', 'artist_id': ar['id'], 'album_id': album_id,
                           'source_title': best.release['title'], 'quality': best.quality,
@@ -205,6 +211,8 @@ def check_downloads():
             elif state == 'failed':
                 _fail(d, 'download failed in %s (%s)' % (row['name'], s.get('message')), blocklist=True,
                       client=cli if dl['remove_failed'] else None)
+                if dl['remove_failed'] and s.get('path'):
+                    importer.delete_download_folder(importer.map_remote_path(host, s.get('path')), d['title'])
             elif state == 'missing':
                 if time.time() - (d['added'] or 0) > 300:
                     _fail(d, 'download disappeared from %s' % row['name'], blocklist=False)
@@ -236,6 +244,7 @@ def _import(d, path, cli=None, force=False):
             cli.remove(d['download_id'], delete_files=True)
         except Exception as e:
             L.warning('could not remove %s from client: %s', d['title'], e)
+        importer.delete_download_folder(path, d['title'])          # what the album didn't use (extra discs, nfo…)
     notify.send('import', album_id=d['album_id'], title=d['title'], quality=r.get('quality'))
     return {'ok': True, 'result': r}
 
@@ -314,6 +323,8 @@ def remove_from_queue(did, blocklist=False, remove_from_client=True):
                 cli.remove(d['download_id'], delete_files=True)
             except Exception as e:
                 L.warning('remove from client failed: %s', e)
+        if d.get('output_path'):
+            importer.delete_download_folder(d['output_path'], d['title'])
     if blocklist:
         add_blocklist(d, 'removed by user')
     db.update('downloads', did, {'status': 'removed', 'updated': db.now()})

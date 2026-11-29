@@ -334,6 +334,38 @@ def import_album(album_id, source, release_title='', force=False, mode=None, dow
             'quality': qmain, 'files': results}
 
 
+def delete_download_folder(path, title):
+    """Delete a finished download's own folder (NZBGet's 'delete from history' leaves the files on disk). Only when the
+    folder is clearly that download's: its name matches the release, it is not a top-level folder, and it neither is nor
+    contains a library root folder."""
+    from .util import norm
+    if not path or not os.path.isdir(path):
+        return False
+    p = os.path.normpath(path)
+    name, parent = os.path.basename(p), os.path.dirname(p)
+    if not name or parent in ('', '/', os.path.dirname(parent)) or len([x for x in p.replace('\\', '/').split('/') if x]) < 3:
+        return False
+    cats = {'music', 'audio', 'complete', 'completed', 'downloads', 'intermediate'}
+    for r in db.q('SELECT settings FROM download_clients'):
+        cats.add(str((db.jload(r['settings'], {}) or {}).get('category') or '').lower())
+    if name.lower() in cats:
+        return False                                    # a client's category / base folder, never a job folder
+    a, b = norm(name), norm(title or '')
+    if not a or not b or not (a == b or (len(a) >= 8 and (b.startswith(a) or a.startswith(b)))):
+        L.info('Not deleting %s: the folder name does not match the release %r', p, title)
+        return False
+    for r in db.q('SELECT path FROM root_folders'):
+        if inside(r['path'], p) or inside(p, r['path']):
+            return False
+    try:
+        shutil.rmtree(p)
+        L.info('Removed finished download folder %s', p)
+        return True
+    except OSError as e:
+        L.warning('Could not remove %s: %s', p, e)
+        return False
+
+
 LEFTOVER_EXTS = ('.nfo', '.sfv', '.txt', '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.m3u', '.m3u8', '.cue', '.log',
                  '.par2', '.nzb', '.url', '.md5', '.sha1', '.ffp', '.st5', '.accurip', '.db', '.ini', '.pdf', '.htm', '.html')
 

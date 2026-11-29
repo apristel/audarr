@@ -79,6 +79,9 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
         d.reject('A single audio file, not an album post')
     if SINGLE.search(ft) and (album.get('album_type') or '').lower() != 'single':
         d.reject('Release is a single')
+    if re.search(r'\bep\b', ft) and (album.get('album_type') or '').lower() not in ('ep', 'single') \
+            and not re.search(r'\bep\b', fold(album.get('title'))):
+        d.reject('Release is an EP')
     if TRACKISH.match(ft):
         d.reject('Looks like one track ("01-…")')
     for w in s.get('reject_words') or []:
@@ -118,13 +121,37 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
     core = [w for w in words if w not in STOP] or words
     self_titled = set(core) <= set(atoks)
     if self_titled and core and ap is not None and ap >= 0:
-        # "Beyonce-BEYONCE-2013" or "Skid Row - 1989 - FLAC" are the self-titled album; "Beyonce-BDay-…" is not
-        twice = _contains_seq(tl[ap + len(atoks):], atoks) >= 0
+        after = tl[ap + len(atoks):]
+        # the artist's name REPEATED RIGHT AWAY ("Beyonce-BEYONCE-2013") is the self-titled album; the name turning up
+        # again later ("Grant Miller - Madonna Her Name Is Just Madonna", "Korn-Good God - korn-good god") is not
+        lead = list(after)
+        while lead and (lead[0] in NOISE or re.match(r'^(19|20)\d\d$', lead[0])):
+            lead.pop(0)                                 # "Musikjunkie-Beyonce.2013.BEYONCE": a year in between is fine
+        twice = lead[:len(atoks)] == atoks
+        partial = not set(atoks) <= set(core)            # "Clapton" by Eric Clapton, "Coltrane" by John Coltrane
+        if partial:
+            # the album title must stand on its own after the credit: "Eric Clapton-Clapton-2010" yes,
+            # "Eric.Clapton-Eric.Clapton" (the album "Eric Clapton") no; skip band words ("John Coltrane Quartet-…")
+            # (only EXTRA band words — never the artist's own name: "Eric.Clapton-Eric.Clapton" is the album "Eric Clapton")
+            credit = (set(tokens(album.get('artist_credit') or '')) | {'and', 'the', 'quartet', 'trio', 'quintet', 'band',
+                                                                       'orchestra', 'his', 'her'}) - set(atoks)
+            r = list(rest)
+            while r and r[0] in credit - set(core):
+                r.pop(0)
+            if r[:len(core)] != core:
+                d.reject('Album title not found (expected "%s" right after the artist)' % album.get('title'))
+                remainder = []
+            else:
+                remainder = r[len(core):]
+        else:
+            remainder = after[len(atoks):] if twice else rest
         # only years and audio-format numbers are "noise"; a bare "4" is a title (Beyoncé's album "4")
-        extra = [w for w in rest[:-1] if w not in NOISE and not re.match(
+        # the last word is the uploader's group only in scene form ("…-FLACME"); in "Patsy Cline - 1961 Showcase" it's a title
+        grp = remainder[:-1] if re.search(r'[\w)\]]-[A-Za-z0-9]{2,15}$', title.strip()) else remainder
+        extra = [w for w in grp if w not in NOISE and not re.match(
             r'^(19|20)\d\d$|^\d+(bit|khz|k|kbps)$|^(16|24|32|44|48|88|96|176|192|128|256|320)$', w)]
-        if not twice and extra:
-            d.reject('Not the self-titled album (another title follows the artist name)')
+        if extra and not (twice and not partial):
+            d.reject('Not the %s album (another title follows the artist name)' % ('self-titled' if not partial else 'right'))
         elif not twice and ap > 0:
             # "Haji Outlaw-Johnny Beyonce-EP", "Rockabye Baby-Lullaby Renditions of Beyonce": someone else's release
             d.reject('Not the self-titled album (the artist\'s name is not at the start)')
