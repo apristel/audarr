@@ -357,11 +357,30 @@ class Handler(BaseHTTPRequestHandler):
 
 
 # ================================================================== system
+def _learn_public_url(h):
+    """Remember the https address Audarr is reached at through the owner's proxy (Cloudflare / IIS / nginx), so 'Install
+    app' on the LAN http address can offer it. Only from signed-in requests arriving through a proxy on the home network."""
+    if not is_local(h.client_address[0]):
+        return
+    https = (h.headers.get('X-Forwarded-Proto') or '').lower() == 'https' or 'https' in (h.headers.get('CF-Visitor') or '')
+    host = (h.headers.get('X-Forwarded-Host') or h.headers.get('Host') or '').split(',')[0].strip()
+    if not https or not re.match(r'^[A-Za-z0-9.-]+(:\d+)?$', host) or is_local(host.split(':')[0]):
+        return
+    url = 'https://' + host + config.get('host')['url_base']
+    if config.get('host').get('public_url') != url:
+        config.update('host', {'public_url': url})
+
+
 @route('GET', '/system/status')
 def system_status(h, q, b):
     import platform
     import sys
-    return {'appName': 'Audarr', 'instanceName': config.get('host')['instance_name'], 'version': config.VERSION,
+    try:
+        _learn_public_url(h)
+    except Exception:
+        pass
+    return {'publicUrl': config.get('host').get('public_url') or '',
+            'appName': 'Audarr', 'instanceName': config.get('host')['instance_name'], 'version': config.VERSION,
             'startTime': STARTED, 'uptime': time.time() - STARTED, 'python': sys.version.split()[0],
             'os': platform.platform(), 'configDir': config.CONFIG_DIR, 'urlBase': config.get('host')['url_base'],
             'database': os.path.getsize(config.path('audarr.db')) if os.path.exists(config.path('audarr.db')) else 0,

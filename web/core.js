@@ -378,15 +378,60 @@ function registerPwa() {
     navigator.serviceWorker.register(B + '/sw.js', { scope: B + '/' }).catch(() => { /* not installable here */ });
   }
 }
+/* ---------------------------------------------------------------- "Install app" (PWA) */
+let installEvt = null;
+const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+function showInstallBtn() {
+  const b = $('#installbtn'); if (!b) return;
+  b.style.display = isStandalone() || store('installHidden') ? 'none' : '';
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; showInstallBtn(); });
+window.addEventListener('appinstalled', () => { installEvt = null; store('installHidden', true); showInstallBtn(); toast('Audarr is installed — find it on your home screen / app list'); });
+ACT['pwa-install'] = async () => {
+  if (installEvt) {                                   // Chrome / Edge / Android: the browser's own install dialog
+    installEvt.prompt();
+    const r = await installEvt.userChoice.catch(() => null);
+    if (r && r.outcome === 'accepted') { installEvt = null; showInstallBtn(); }
+    return;
+  }
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua), safariMac = /Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua);
+  const firefox = /Firefox|FxiOS/.test(ua), edge = /Edg\//.test(ua);
+  const pub = S.publicUrl, here = location.origin + B;
+  let h;
+  if (!window.isSecureContext) {
+    h = '<p style="margin-top:0">Phones and browsers only install apps from a <b>secure (https) address</b>. You opened Audarr at <span class="mono">' + esc(here) + '</span>, which is plain http.</p>' +
+      (pub ? '<p>Open Audarr at your secure address and press <b>Install app</b> there:</p><p><a class="btn primary" href="' + esc(pub) + '/">' + icon('link', 16) + ' Open ' + esc(pub.replace(/^https:\/\//, '')) + '</a></p>'
+           : '<p>Put Audarr behind an https address first (Cloudflare, a reverse proxy with a certificate…), open it there, and this button will install it.</p>');
+  } else if (ios) {
+    h = '<ol class="steps"><li>Tap the <b>Share</b> button <span class="muted">(the square with an arrow, at the bottom' + (/iPad/.test(ua) ? ' or top' : '') + ' of Safari)</span>.</li>' +
+      '<li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. Audarr opens full-screen from its icon, like any app.</li></ol>' +
+      (/CriOS|FxiOS|EdgiOS/.test(ua) ? '<p class="muted small">In Chrome/Firefox on iPhone the Share button is in the address bar or the ⋯ menu; if Add to Home Screen is missing, open this page in Safari.</p>' : '');
+  } else if (android) {
+    h = '<ol class="steps"><li>Open the browser menu <b>⋮</b> (top right).</li><li>Tap <b>Install app</b> (or <b>Add to Home screen</b>).</li><li>Confirm. Audarr gets its own icon and opens without the browser bar.</li></ol>';
+  } else if (safariMac) {
+    h = '<ol class="steps"><li>In the menu bar choose <b>File › Add to Dock…</b></li><li>Click <b>Add</b>. Audarr opens in its own window from the Dock.</li></ol>';
+  } else if (firefox) {
+    h = '<p style="margin-top:0">Firefox doesn\'t install web apps on computers. Open this page in <b>Chrome</b> or <b>Edge</b> and press <b>Install app</b> — or on your phone, use the browser menu’s <b>Add to Home screen</b>.</p>';
+  } else {
+    h = '<ol class="steps"><li>Look for the <b>install icon</b> at the right end of the address bar <span class="muted">(a screen with a down arrow)</span> and click it —</li>' +
+      '<li>or open the menu <b>⋮</b> › ' + (edge ? '<b>Apps › Install this site as an app</b>' : '<b>Cast, save and share › Install page as app…</b>') + '.</li>' +
+      '<li>Audarr opens in its own window and shows up with your other apps.</li></ol>' +
+      '<p class="muted small">Not offered? The browser may think it\'s already installed — check your app list.</p>';
+  }
+  const m = modal('Install Audarr as an app', h, { cls: 'confirm', footer: '<button class="btn ghost" data-act="pwa-hide">Hide this button</button><button class="btn primary" data-close>OK</button>', noFocus: true });
+  m.querySelector('[data-act=pwa-hide]').onclick = () => { store('installHidden', true); showInstallBtn(); closeModal(m); toast('Hidden — you can still install from the browser menu'); };
+};
 async function boot() {
   registerPwa();
   try {
     const st = await GET('/system/status');
-    $('#ver').textContent = 'v' + st.version; S.version = st.version;
+    $('#ver').textContent = 'v' + st.version; S.version = st.version; S.publicUrl = st.publicUrl;
     S.platform = st.platform; S.windowsMode = st.windows_mode;
     if (st.authentication !== 'none') $('#logoutbtn').style.display = '';
     document.title = st.instanceName || 'Audarr';
   } catch (e) { /* route() will show the error */ }
+  showInstallBtn();
   route();
   pollStatus();
   setInterval(pollStatus, 20000);

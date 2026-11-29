@@ -111,6 +111,15 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call('GET', '/api/v1/command/999999')[0], 404)
         self.assertEqual(self.call('POST', '/api/v1/manualimport', {'album_id': 999999, 'path': '/'})[0], 404)
 
+    def test_learns_public_https_address_for_install(self):
+        config.get('host')['public_url'] = ''
+        st, body, _ = self.call('GET', '/api/v1/system/status', headers={'X-Forwarded-Proto': 'https', 'Host': '192.168.1.9:8690'})
+        self.assertEqual(json.loads(body)['publicUrl'], '')                       # a LAN address is not "public"
+        st, body, _ = self.call('GET', '/api/v1/system/status', headers={'X-Forwarded-Proto': 'https', 'Host': 'bad host!'})
+        self.assertEqual(json.loads(body)['publicUrl'], '')
+        st, body, _ = self.call('GET', '/api/v1/system/status', headers={'X-Forwarded-Proto': 'https', 'Host': 'music.example.com'})
+        self.assertEqual(json.loads(body)['publicUrl'], 'https://music.example.com')
+
     def test_static_files_cannot_escape_web_folder(self):
         st, body, _ = self.call('GET', '/../audarr/config.py')
         self.assertEqual(st, 200)

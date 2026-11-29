@@ -22,6 +22,7 @@ DEFAULTS = {
         'auth_required': 'disabled_for_local',   # enabled | disabled_for_local
         'username': '', 'password_hash': '', 'session_secret': '',
         'instance_name': 'Audarr', 'log_level': 'info',
+        'public_url': '',                     # learned: the https address Audarr is reached at (for 'Install app')
     },
     'media': {
         'rename_tracks': True,

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### New
+- **Install app button** in the top bar. In Chrome, Edge and on Android it opens the browser's own install dialog. On
+  iPhone/iPad it shows the Share › *Add to Home Screen* steps, and Safari on Mac and Firefox get their own steps. On
+  a plain-http LAN address, where browsers never install apps, it explains why and offers a one-tap jump to your
+  https address. Audarr learns that address when you open it through your proxy. The button hides itself in the
+  installed app, and can be hidden by hand.
+
 ## [0.9.4] — 2026-11-29
 Smarter grabs for self-titled albums, deluxe editions done right, and finished downloads really cleaned up. Found
 while clearing a real queue of 11 blocked downloads.
