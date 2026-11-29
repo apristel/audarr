@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/python-3.11%2B-3c8fdc?style=flat-square" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
-  <img src="https://img.shields.io/badge/version-0.9.2-9a7be6?style=flat-square" alt="v0.9.2">
+  <img src="https://img.shields.io/badge/version-0.9.3-9a7be6?style=flat-square" alt="v0.9.3">
 </p>
 
 <p align="center">
@@ -153,8 +153,9 @@ the indexer keys and passwords that Lidarr's API hides; with a live Lidarr you t
 **Backups** (System › Backup) restore with one click, or from a file — the same way to move Audarr between Docker and
 Windows.
 
-**Tip:** point **Settings › Metadata** at your own [MusicBrainz mirror](https://github.com/metabrainz/musicbrainz-docker)
-for instant, unlimited lookups (artist search can stay on the public server).
+**Big library? Run your own MusicBrainz mirror.** The public server allows one lookup per second, while a mirror makes
+adding and refreshing artists instant. [The mirror guide](docs/musicbrainz-mirror.md) has a script that checks your
+machine and asks before downloading anything. Then choose **Settings › Metadata › My own MusicBrainz mirror**.
 
 ## Ripping CDs
 
@@ -190,7 +191,8 @@ Backup…), `rip`, `rootfolder`, `qualityprofile`, `metadataprofile`, `indexer`,
 ## Development
 
 ```bash
-python3 -m unittest discover tests     # matching rules, naming, tags, rip verdicts…
+python3 -m unittest discover tests     # 94 tests: matching rules, security, and 42 end-to-end scenarios against
+                                       # a fake MusicBrainz / Newznab / NZBGet with real FLAC & MP3 files (needs ffmpeg, flac)
 python3 -m audarr --config ./config    # run locally
 ```
 

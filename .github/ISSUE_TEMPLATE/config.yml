@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/apristel/audarr/security/advisories/new
+    about: Please report security issues privately, not as a public issue.
+  - name: Setting up a local MusicBrainz mirror
+    url: https://github.com/apristel/audarr/blob/main/docs/musicbrainz-mirror.md
+    about: The guide and script for instant, unlimited metadata lookups.

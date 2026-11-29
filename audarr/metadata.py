@@ -251,6 +251,43 @@ def wikipedia_overview(urls):
         return None
 
 
+def normalize_mirror_url(url):
+    """'192.168.1.10:5000' / 'http://host:5000/' / '.../ws/2' -> 'http://host:5000/ws/2'."""
+    u = (url or '').strip().rstrip('/')
+    if not u:
+        raise ValueError('enter the mirror address, e.g. http://192.168.1.10:5000')
+    if '://' not in u:
+        u = 'http://' + u
+    if not u.endswith('/ws/2'):
+        u += '/ws/2'
+    return u
+
+
+def check_mirror(url):
+    """Is this a working MusicBrainz web service? Used by Settings > Metadata before switching to it."""
+    u = normalize_mirror_url(url)
+    t0 = time.time()
+    try:
+        a = http('%s/artist/b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d?fmt=json' % u, timeout=15)        # The Beatles
+    except HttpError as e:
+        if e.status == 404:
+            raise ValueError('%s answered, but not like MusicBrainz (is the port right? the web service is usually :5000)' % u)
+        if e.status in (502, 503):
+            raise ValueError('the mirror is up but not ready (still importing the database, or the web service is starting)')
+        raise ValueError('cannot reach %s — %s' % (u, e))
+    if not isinstance(a, dict) or a.get('name') != 'The Beatles':
+        raise ValueError('%s did not return MusicBrainz data' % u)
+    ms = int((time.time() - t0) * 1000)
+    search_ok = False
+    try:
+        s = http('%s/artist?query=radiohead&limit=1&fmt=json' % u, timeout=15)
+        search_ok = bool(isinstance(s, dict) and s.get('artists'))
+    except HttpError:
+        pass
+    return {'ok': True, 'url': u, 'ms': ms, 'search': search_ok,
+            'public': 'musicbrainz.org' in u}
+
+
 def test():
     """Settings > Metadata 'Test' button."""
     t0 = time.time()

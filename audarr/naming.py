@@ -37,7 +37,10 @@ def clean_component(s, colon='smart'):
     stem, dot, rest = s.partition('.')
     if stem.upper() in RESERVED:                # CON, PRN, NUL, COM1… (with any extension) are invalid on Windows / SMB
         s = stem + '_' + dot + rest
-    return s[:180]
+    s = s[:180]
+    while len(s.encode('utf-8')) > 200:             # file systems count BYTES (255 max): long CJK titles are 3 bytes/char
+        s = s[:-1]
+    return s.rstrip('. ') or '_'
 
 
 def _clean_name(s):

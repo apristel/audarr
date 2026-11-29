@@ -432,3 +432,12 @@ class ArtistDeleteSafety(unittest.TestCase):
         with self.assertRaises(ValueError):
             library.delete_artist(a1, delete_files=True)
         self.assertTrue(os.path.isdir(os.path.join(root, 'A')))
+
+
+class Transliteration(unittest.TestCase):
+    def test_letters_without_accents_fold_to_ascii(self):
+        from audarr.util import clean_query, norm
+        self.assertEqual(clean_query('Sigur Rós Ágætis byrjun'), 'sigur ros agaetis byrjun')
+        self.assertEqual(norm('Ágætis byrjun'), norm('Agaetis Byrjun'))
+        self.assertEqual(clean_query('Røyksopp'), 'royksopp')
+        self.assertEqual(clean_query('Łódź Œuvre Þór Straße'), 'lodz oeuvre thor strasse')

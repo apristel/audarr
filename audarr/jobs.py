@@ -73,23 +73,39 @@ def _worker():
             _wake.wait(5)
             _wake.clear()
             continue
-        _running[cmd['id']] = cmd['name']
-        fn = HANDLERS.get(cmd['name'])
-        t0 = time.time()
-        try:
-            if not fn:
-                raise ValueError('unknown command %s' % cmd['name'])
-            res = fn(**db.jload(cmd['body'], {}))
-            msg = _summ(res)
-            db.update('commands', cmd['id'], {'status': 'completed', 'ended': time.time(), 'message': msg})
-        except Exception as e:
-            L.error('%s failed: %s\n%s', cmd['name'], e, traceback.format_exc(limit=4))
-            db.update('commands', cmd['id'], {'status': 'failed', 'ended': time.time(), 'message': str(e)[:500]})
-        finally:
-            _running.pop(cmd['id'], None)
-            if cmd['name'] in TASKS:
-                db.x('INSERT OR REPLACE INTO tasks(name,interval_min,last_run,last_duration) VALUES(?,?,?,?)',
-                     (cmd['name'], interval(cmd['name']), t0, time.time() - t0))
+        _execute(cmd)
+
+
+def _execute(cmd):
+    _running[cmd['id']] = cmd['name']
+    fn = HANDLERS.get(cmd['name'])
+    t0 = time.time()
+    try:
+        if not fn:
+            raise ValueError('unknown command %s' % cmd['name'])
+        res = fn(**db.jload(cmd['body'], {}))
+        msg = _summ(res)
+        db.update('commands', cmd['id'], {'status': 'completed', 'ended': time.time(), 'message': msg})
+    except Exception as e:
+        L.error('%s failed: %s\n%s', cmd['name'], e, traceback.format_exc(limit=4))
+        db.update('commands', cmd['id'], {'status': 'failed', 'ended': time.time(), 'message': str(e)[:500]})
+    finally:
+        _running.pop(cmd['id'], None)
+        if cmd['name'] in TASKS:
+            db.x('INSERT OR REPLACE INTO tasks(name,interval_min,last_run,last_duration) VALUES(?,?,?,?)',
+                 (cmd['name'], interval(cmd['name']), t0, time.time() - t0))
+
+
+def run_queued(limit=100):
+    """Run queued commands in this thread until the queue is empty (tests / one-shot CLI use)."""
+    done = []
+    for _ in range(limit):
+        cmd = _claim()
+        if not cmd:
+            break
+        _execute(cmd)
+        done.append(db.q1('SELECT name, status, message FROM commands WHERE id=?', (cmd['id'],)))
+    return done
 
 
 def _summ(res):

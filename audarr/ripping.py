@@ -325,7 +325,7 @@ def ensure_album(c):
                                     'album_type': rg.get('primary-type') or 'Album',
                                     'secondary_types': json.dumps(rg.get('secondary-types') or []),
                                     'release_date': rg.get('first-release-date') or c.get('date') or '',
-                                    'artist_credit': c.get('artist') or '', 'monitored': 1, 'added': db.now(),
+                                    'artist_credit': c.get('artist') or '', 'monitored': 1, 'pinned': 1, 'added': db.now(),
                                     'cover_url': metadata.cover_url(c['rg_mbid'])})
         al = db.q1('SELECT * FROM albums WHERE id=?', (alid,))
     library.load_tracks(al, c['release_mbid'])       # the tracklist of THIS pressing

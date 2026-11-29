@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in Audarr doesn't work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time! The more concrete, the faster it gets fixed.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what Audarr did instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Audarr version
+      description: System › Status › About (for example 0.9.3)
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is Audarr installed?
+      options: [Docker, Unraid, Windows (service), Windows (start at sign-in), From source]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: System › Logs. Remove anything private (API keys, addresses) before posting.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, the release title of a wrong grab, your naming format…

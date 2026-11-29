@@ -61,13 +61,27 @@ def search_album(album_id, interactive=False):
                               'source_title': '', 'quality': None,
                               'data': db.json_dumps({'results': len(results), 'reason': reason, 'errors': errors})})
         return {'grabbed': False, 'results': len(results), 'reason': reason}
-    try:
-        grab(album_id, best.release, best.quality)
-    except ValueError as e:
-        if 'active download' in str(e):                 # another search grabbed it while this one was running
-            return {'grabbed': False, 'results': len(results), 'reason': 'already downloading'}
-        raise
-    return {'grabbed': True, 'title': best.release['title'], 'quality': best.quality}
+    # grab the best release; if its NZB can't be fetched, try the next-best (up to 3) — a broken link is not a reason to
+    # give up on the album. A client that refuses everything is reported, not retried forever.
+    problems = []
+    for cand in [d for d in ranked if d.approved][:3]:
+        try:
+            grab(album_id, cand.release, cand.quality)
+            return {'grabbed': True, 'title': cand.release['title'], 'quality': cand.quality}
+        except ValueError as e:
+            if 'active download' in str(e):             # another search grabbed it while this one was running
+                return {'grabbed': False, 'results': len(results), 'reason': 'already downloading'}
+            problems.append(str(e)); break              # no client configured etc.: the next release won't help
+        except HttpError as e:
+            problems.append('%s: %s' % (cand.release['title'], e))
+            L.warning('Could not grab %s: %s', cand.release['title'], e)
+            if getattr(e, 'client', False) or 'NZBGet' in str(e) or 'SABnzbd' in str(e):
+                break                                   # the download client refused: same for every release
+    reason = 'could not grab: ' + '; '.join(problems)
+    db.insert('history', {'date': db.now(), 'event': 'grabFailed', 'artist_id': ar['id'], 'album_id': album_id,
+                          'source_title': best.release['title'], 'quality': best.quality,
+                          'data': db.json_dumps({'reason': reason})})
+    return {'grabbed': False, 'results': len(results), 'reason': reason[:300]}
 
 
 def active_download(album_id):

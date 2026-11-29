@@ -396,6 +396,11 @@ def health(h, q, b):
         out.append({'type': 'notice', 'source': 'Library',
                     'message': '%d album folder(s) hold files that don\'t match the album\'s tracklist (wrong album downloaded?) '
                                '— Wanted > Wrong Files can reconcile them.' % mism})
+    n_art = db.q1('SELECT COUNT(*) n FROM artists')['n']
+    if n_art >= 100 and 'musicbrainz.org' in (config.get('metadata')['musicbrainz_url'] or ''):
+        out.append({'type': 'notice', 'source': 'Metadata',
+                    'message': '%d artists on the public MusicBrainz server (1 lookup a second): refreshes are slow. Your own '
+                               'mirror makes them instant — Settings > Metadata.' % n_art})
     recent_fail = db.q1("SELECT message FROM commands WHERE name='CheckDownloads' AND status='failed' AND ended>? "
                         "ORDER BY id DESC LIMIT 1", (time.time() - 600,))
     if recent_fail:
@@ -706,6 +711,8 @@ def album_release(h, q, b, alid):
 
 @route('POST', '/trackfile/delete')
 def trackfile_delete(h, q, b):
+    if not isinstance(b.get('ids') or [], list):
+        raise ApiError(400, 'ids must be a list')
     n = 0
     for i in b.get('ids') or []:
         f = db.q1('SELECT * FROM track_files WHERE id=?', (_int(i),))
@@ -1111,6 +1118,33 @@ def client_test(h, q, b):
 @route('POST', '/notification/test')
 def notification_test(h, q, b):
     return notify.test({'kind': b.get('kind'), 'settings': db.json_dumps(b.get('settings') or {}), 'name': 'test'})
+
+
+@route('POST', '/metadata/check')
+def metadata_check(h, q, b):
+    """Check a MusicBrainz mirror address; with use=true also switch Audarr to it (lookups unlimited; artist search stays
+    on the public server unless the mirror has a search index)."""
+    try:
+        r = metadata.check_mirror(b.get('url'))
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    if b.get('use'):
+        upd = {'musicbrainz_url': r['url'], 'musicbrainz_rate_limit': 0 if not r['public'] else 1}
+        if r['search'] and not r['public']:
+            upd.update(musicbrainz_search_url=r['url'], search_rate_limit=0)
+        config.update('metadata', upd)
+        metadata._cache.clear()
+        r['saved'] = True
+    return r
+
+
+@route('POST', '/metadata/public')
+def metadata_public(h, q, b):
+    """Back to the public MusicBrainz server (polite 1 request/second)."""
+    config.update('metadata', {'musicbrainz_url': 'https://musicbrainz.org/ws/2', 'musicbrainz_rate_limit': 1,
+                               'musicbrainz_search_url': 'https://musicbrainz.org/ws/2', 'search_rate_limit': 1})
+    metadata._cache.clear()
+    return config.public('metadata')
 
 
 @route('POST', '/metadata/test')

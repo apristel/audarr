@@ -38,6 +38,9 @@ def _parse(xml_text, ix_name):
     err = root if root.tag == 'error' else root.find('error')
     if err is not None:
         raise HttpError('indexer error %s: %s' % (err.get('code'), err.get('description')))
+    if root.tag.split('}')[-1] not in ('rss', 'feed') and root.find('channel') is None:
+        # a login page, a Cloudflare check, a proxy error page… that happens to be well-formed
+        raise HttpError('indexer returned a <%s> page instead of a Newznab feed (check the URL and API key)' % root.tag[:20])
     for it in root.iter('item'):
         attrs = {}
         for a in it.findall('newznab:attr', NS):

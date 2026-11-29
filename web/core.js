@@ -262,8 +262,12 @@ function renderNav() {
       n[4] === 'health' && badges.health ? '<span class="badge ' + badges.healthLevel + '">' + badges.health + '</span>' : '';
     return '<div class="grp ' + (on ? 'open' : '') + '"><a class="nav ' + (on ? 'on' : '') + '" href="' + n[0] + '">' + icon(n[1]) + esc(n[2]) + b + '</a>' +
       (n[3] ? '<div class="sub">' + n[3].map(s => '<a href="' + s[0] + '" class="' + (h === s[0] || (s[0] === '#/' && h.startsWith('#/artist')) ? 'on' : '') + '">' + esc(s[1]) + '</a>').join('') + '</div>' : '') + '</div>';
-  }).join('');
+  }).join('') +
+    // a quiet maker's mark
+    '<a class="sig" href="https://github.com/apristel/audarr" target="_blank" rel="noopener" title="Audarr is free software by apristel">Audarr ' +
+    esc(S.version || '') + ' · <span>apristel</span></a>';
 }
+try { console.info('%c♪ Audarr%c — your music, sorted. Made by apristel · https://github.com/apristel/audarr', 'color:#19b37a;font-weight:700;font-size:14px', 'color:#9aa3b1'); } catch (e) {}
 function page(rx, fn) { PAGES.push([rx, fn]); }
 let currentRender = null, renderSeq = 0;
 async function route() {
@@ -378,7 +382,7 @@ async function boot() {
   registerPwa();
   try {
     const st = await GET('/system/status');
-    $('#ver').textContent = 'v' + st.version;
+    $('#ver').textContent = 'v' + st.version; S.version = st.version;
     S.platform = st.platform; S.windowsMode = st.windows_mode;
     if (st.authentication !== 'none') $('#logoutbtn').style.display = '';
     document.title = st.instanceName || 'Audarr';

@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+## [0.9.3] — 2026-11-29
+
+### New
+- **Your own MusicBrainz mirror, as an explicit choice.** Settings › Metadata now asks *Public MusicBrainz* or *My
+  own MusicBrainz mirror*. Enter the mirror's address and **Check mirror** confirms it really is MusicBrainz and how
+  fast it answers. **Use this mirror** switches lookups to unlimited.
+- **Mirror guide and setup script** ([docs/musicbrainz-mirror.md](docs/musicbrainz-mirror.md),
+  `scripts/musicbrainz-mirror.sh`):
+  - checks disk space, memory and Docker first;
+  - shows exactly what it will do, and downloads nothing until you type `yes`;
+  - starts only what Audarr needs, without the search index;
+  - can switch Audarr over for you.
+
+  `--dry-run` and `--status` are included.
+- A health notice suggests a mirror when a large library (100+ artists) is on the public server.
+- Issue templates and a security policy (report security problems privately).
+
+### Fixed
+- **Names with ligatures and special letters now match and search properly:** æ, ø, œ, ß, ł, đ, þ, ð
+  (*Ágætis byrjun*, Røyksopp, Œuvre). Searches used to send *"ag tis byrjun"* and reject the right release.
+- **If a release's NZB link is broken, Audarr tries the next-best release** (up to 3) instead of failing the search.
+  A download client that refuses the NZB is reported with the reason.
+- An indexer that answers with a login or Cloudflare page (well-formed HTML) is reported as such, instead of
+  silently returning no results.
+- Very long non-Latin titles are cut to fit the 255-byte file-name limit. A long Japanese title could make an import
+  fail with "file name too long".
+- Albums added by ripping a CD are pinned, so a later refresh keeps them even when they're outside your metadata
+  profile.
+- File deletion checks its input. One task failing no longer hides why.
+
+### Tests
+- **42 end-to-end scenarios** run against a fake MusicBrainz, a fake Newznab indexer and a fake NZBGet, with real
+  FLAC/MP3 files:
+  - **the normal lifecycle:** add, search, grab, import, upgrade, failure and blocklist, health-paused downloads,
+    reconcile, organize, rename, RSS sync, path mappings, zip releases, Library Import, Lidarr backup import,
+    backup and restore, a full CD rip with a re-read;
+  - **the awkward cases:** accented and punctuation-only names, multi-disc folders, untagged files, bonus tracks,
+    malware, services down, corrupt files, read-only folders, very long titles.
+
+  94 tests in total.
+
 ## [0.9.2] — 2026-11-29
 A security and safety release. Everyone should update.
 
@@ -92,7 +133,8 @@ First public release.
 - Remote CD ripping with AccurateRip.
 - PWA with a phone layout, REST API, NZBGet/SABnzbd, Newznab/Prowlarr, backups.
 
-[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.2...main
+[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.3...main
+[0.9.3]: https://github.com/apristel/audarr/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/apristel/audarr/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/apristel/audarr/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/apristel/audarr/releases/tag/v0.9.0

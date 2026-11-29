@@ -76,6 +76,7 @@
   button.go[disabled] .spinner { display: block; }
   .err { margin-top: 14px; color: var(--err); font-size: 13.5px; text-align: center; min-height: 20px; }
   .foot { margin-top: 18px; text-align: center; color: #5d6675; font-size: 12px; }
+  .foot a { color: #6f7a8a; text-decoration: none; } .foot a:hover { color: var(--accent); }
   @media (max-width: 420px) { .card { padding: 28px 20px 22px; border-radius: 18px; } .vinyl { right: -60vmin; bottom: -55vmin; opacity: .35; } }
 </style>
 </head>
@@ -106,7 +107,7 @@
   </div>
   <button class="go" type="submit" id="go"><span class="spinner"></span><span id="golabel">Sign in</span></button>
   <div class="err" id="err" role="alert"></div>
-  <div class="foot">Music collection manager</div>
+  <div class="foot">Music collection manager · <a href="https://github.com/apristel/audarr" target="_blank" rel="noopener">by apristel</a></div>
 </form>
 <script>
 (function () {

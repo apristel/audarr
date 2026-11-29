@@ -111,9 +111,15 @@ class RateLimiter:
 
 
 # ------------------------------------------------------------------ text
+# letters that are not "a letter + accent", so NFKD leaves them alone (Ágætis, Røyksopp, Œuvre, Łódź, Þór, Straße)
+_TRANSLIT = str.maketrans({'Я': 'R', 'я': 'r', 'ß': 'ss', 'ẞ': 'SS', 'ø': 'o', 'Ø': 'O', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe',
+                           'Œ': 'OE', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ð': 'd', 'Ð': 'D', 'þ': 'th', 'Þ': 'TH',
+                           'ı': 'i', 'ħ': 'h', 'Ħ': 'H', 'ŋ': 'ng', 'ĸ': 'k', 'ſ': 's', '‐': '-', '–': '-', '—': '-'})
+
+
 def fold(s):
     """Lower-case and strip accents ("Mötley Crüe" -> "motley crue", "KoЯn" -> "korn", "²" -> "2")."""
-    s = (s or '').replace('Я', 'R').replace('я', 'r').replace('ß', 'ss').replace('ø', 'o').replace('Ø', 'O')
+    s = (s or '').translate(_TRANSLIT)
     s = unicodedata.normalize('NFKD', s)
     return ''.join(c for c in s if not unicodedata.combining(c)).lower()
 

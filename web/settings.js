@@ -287,18 +287,54 @@ ACT['n-test'] = async b => {
 
 /* ================================================================ metadata */
 page(/^\/settings\/metadata$/, async (m, el) => {
-  settingsPage(el, 'Metadata', 'Audarr reads artists, albums and tracklists from MusicBrainz. Point it at your own MusicBrainz mirror for instant, unlimited lookups (artist search can stay on the public server).',
-    '<div class="section">' + formHtml(pref('metadata', [
-      { k: 'musicbrainz_url', label: 'MusicBrainz API', ph: 'https://musicbrainz.org/ws/2', help: 'A local mirror looks like http://mirror-host:5000/ws/2' },
+  const md = S.config.metadata || {}, mirror = !/musicbrainz\.org/.test(md.musicbrainz_url || '');
+  const GUIDE = 'https://github.com/apristel/audarr/blob/main/docs/musicbrainz-mirror.md';
+  settingsPage(el, 'Metadata', 'Audarr reads artists, albums and tracklists from MusicBrainz.',
+    '<h2 style="margin-top:0">Where Audarr gets music data</h2><div class="ldopts mbsrc">' +
+      '<label class="ldopt"><input type="radio" name="mbsrc" value="public" ' + (mirror ? '' : 'checked') + '><span><b>Public MusicBrainz</b> <span class="pill">default</span><br>' +
+        '<span class="muted small">Nothing to set up. MusicBrainz asks apps to make at most <b>one request per second</b>, so adding a big artist or refreshing a large library takes minutes instead of seconds.</span></span></label>' +
+      '<label class="ldopt"><input type="radio" name="mbsrc" value="mirror" ' + (mirror ? 'checked' : '') + '><span><b>My own MusicBrainz mirror</b> <span class="pill ok">fast</span><br>' +
+        '<span class="muted small">Instant, unlimited lookups from a copy of MusicBrainz on your own server. A one-time setup: about 100 GB of disk and a few hours of importing. ' +
+        '<a href="' + GUIDE + '" target="_blank" rel="noopener">How to set one up</a> — there\'s a script that does it for you.</span></span></label></div>' +
+    '<div id="mbmirror" class="section" style="margin-top:12px;' + (mirror ? '' : 'display:none') + '">' +
+      formHtml([{ k: 'mirror_url', label: 'Mirror address', ph: 'http://192.168.1.10:5000', def: mirror ? (md.musicbrainz_url || '').replace(/\/ws\/2\/?$/, '') : '',
+                  help: 'The computer running musicbrainz-docker and its web port (usually 5000). Audarr adds /ws/2 itself.' }]) +
+      '<div class="formact"><button class="btn" data-act="mb-check">' + icon('search', 16) + ' Check mirror</button> <button class="btn primary" data-act="mb-use">' + icon('check', 16) + ' Use this mirror</button></div>' +
+      '<div id="mbres" style="margin-top:10px"></div></div>' +
+    '<details style="margin-top:22px"><summary style="cursor:pointer;font-weight:600">Advanced</summary><div class="section" style="margin-top:10px">' + formHtml(pref('metadata', [
+      { k: 'musicbrainz_url', label: 'MusicBrainz API', ph: 'https://musicbrainz.org/ws/2', help: 'Set for you by the choice above.' },
       { k: 'musicbrainz_rate_limit', label: 'Requests per second', type: 'number', help: 'Public server: 1. Your own mirror: 0 (unlimited).' },
-      { k: 'musicbrainz_search_url', label: 'Artist search API', help: 'Mirrors without a search index can keep using the public server for search.' },
+      { k: 'musicbrainz_search_url', label: 'Artist search API', help: 'Mirrors without a search index keep using the public server for search (a few requests when you add an artist).' },
       { k: 'search_rate_limit', label: 'Search requests per second', type: 'number' },
       { k: 'refresh_interval_h', label: 'Refresh artists every (hours)', type: 'number' },
       { k: 'use_deezer_images', label: 'Artist photos from Deezer', type: 'checkbox', help: 'MusicBrainz has no artist images; Deezer\'s are free and need no key.' },
       { k: 'use_wikipedia_overview', label: 'Artist biography from Wikipedia', type: 'checkbox' }
-    ]), flat({ metadata: S.config.metadata })) + '<div class="formact"><button class="btn" data-act="md-test">' + icon('check', 16) + ' Test</button></div></div>');
+    ]), flat({ metadata: md })) + '<div class="formact"><button class="btn" data-act="md-test">' + icon('check', 16) + ' Test</button></div></div></details>');
   ACT['set-save'] = () => saveSection('metadata', el);
+  el.querySelectorAll('input[name=mbsrc]').forEach(r => r.onchange = async () => {
+    const v = el.querySelector('input[name=mbsrc]:checked').value;
+    $('#mbmirror').style.display = v === 'mirror' ? '' : 'none';
+    if (v === 'public' && mirror) {
+      try { S.config.metadata = await POST('/metadata/public'); toast('Back to the public MusicBrainz server'); refreshPage(); }
+      catch (e) { toast(e.message, 'err'); }
+    }
+  });
 });
+async function mbCheck(use) {
+  const url = $('#f_mirror_url').value, box = $('#mbres');
+  box.innerHTML = '<span class="muted"><span class="spin"></span> ' + (use ? 'Checking and switching…' : 'Checking…') + '</span>';
+  try {
+    const r = await POST('/metadata/check', { url: url, use: !!use });
+    box.innerHTML = '<div class="notice ok">' + icon('ok') + '<div><b>That\'s a working MusicBrainz mirror</b> — answered in ' + r.ms + ' ms.' +
+      (r.search ? ' It has a search index, so artist search uses it too.' : ' It has no search index, so artist search keeps using the public server (only when you add an artist).') +
+      (r.saved ? '<br><b>Audarr now uses it.</b>' : '') + '</div></div>';
+    if (r.saved) { S.config = await GET('/config'); toast('Using your MusicBrainz mirror'); }
+  } catch (e) {
+    box.innerHTML = '<div class="notice err">' + icon('warn') + '<div>' + esc(e.message) + '<br><span class="muted small">Not set up yet? See <a href="https://github.com/apristel/audarr/blob/main/docs/musicbrainz-mirror.md" target="_blank" rel="noopener">the mirror guide</a>.</span></div></div>';
+  }
+}
+ACT['mb-check'] = () => mbCheck(false);
+ACT['mb-use'] = () => mbCheck(true);
 ACT['md-test'] = async () => {
   try { const r = await POST('/metadata/test'); toast('MusicBrainz OK — lookup ' + r.lookup_ms + ' ms, search ' + r.search_ms + ' ms'); }
   catch (e) { toast('Test failed: ' + e.message, 'err'); }

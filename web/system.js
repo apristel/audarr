@@ -13,7 +13,10 @@ page(/^\/system\/status$/, async (m, el) => {
     roots.map(r => { const used = r.total_space ? 100 - Math.round(100 * r.free_space / r.total_space) : 0; return '<tr><td class="mono">' + esc(r.path) + '</td><td>' + size(r.free_space) + '</td><td>' + size(r.total_space) + '</td><td><div class="bar ' + (used > 90 ? 'err' : used > 80 ? 'warn' : '') + '"><i style="width:' + used + '%"></i></div></td></tr>'; }).join('') +
     '</tbody></table></div><h2>About</h2><div class="section"><div class="kv"><div>Version</div><div>' + esc(st.version) + '</div><div>Python</div><div>' + esc(st.python) + '</div>' +
     '<div>Operating system</div><div>' + esc(st.os) + '</div><div>Config folder</div><div class="mono">' + esc(st.configDir) + '</div><div>Database</div><div>' + size(st.database) + '</div>' +
-    '<div>Uptime</div><div>' + ago(st.startTime).replace(' ago', '') + '</div><div>API</div><div class="mono">' + esc(location.origin + B) + '/api/v1</div></div></div></div>';
+    '<div>Uptime</div><div>' + ago(st.startTime).replace(' ago', '') + '</div><div>API</div><div class="mono">' + esc(location.origin + B) + '/api/v1</div>' +
+    '<div>Made by</div><div><a href="https://github.com/apristel" target="_blank" rel="noopener">apristel</a> · free software (GPL-3.0)</div>' +
+    '<div>Links</div><div><a href="https://github.com/apristel/audarr" target="_blank" rel="noopener">GitHub</a> · <a href="https://apristel.github.io/audarr/" target="_blank" rel="noopener">Website</a> · ' +
+    '<a href="https://github.com/apristel/audarr/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a> · <a href="https://github.com/apristel/audarr/issues" target="_blank" rel="noopener">Report a problem</a></div></div></div></div>';
 });
 
 page(/^\/system\/tasks$/, async (m, el) => {
