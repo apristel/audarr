@@ -1017,6 +1017,29 @@ def prowlarr_import(h, q, b):
     return {'added': added}
 
 
+@route('POST', '/lidarr/preview')
+def lidarr_preview(h, q, b):
+    """Read a Lidarr server (URL + API key) and show what an import would bring over. Lidarr is only read."""
+    from . import lidarr
+    try:
+        return lidarr.preview(b.get('url'), b.get('api_key'))
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
+@route('POST', '/lidarr/import')
+def lidarr_import(h, q, b):
+    """Import settings now; artists (with Lidarr's album monitoring) are added by the ImportLidarr job."""
+    from . import lidarr
+    try:
+        report, plan = lidarr.run_import(b.get('url'), b.get('api_key'), b)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    report['command_id'] = jobs.enqueue('ImportLidarr', {'plan': plan, 'search': bool(b.get('search'))},
+                                        trigger='lidarr') if plan else None
+    return report
+
+
 # ================================================================== library import / manual import
 @route('GET', '/unmapped')
 def unmapped(h, q, b):

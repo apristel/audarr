@@ -222,6 +222,15 @@ def _refresh_artist(artist_id, initial_monitor=None, search=False):
     return {'new_albums': n}
 
 
+@handler('ImportLidarr')
+def _import_lidarr(plan, search=False):
+    from . import lidarr
+
+    def progress(msg):
+        db.x("UPDATE commands SET message=? WHERE name='ImportLidarr' AND status='started'", (msg,))
+    return lidarr.import_artists(plan, search, progress)
+
+
 @handler('RefreshAllArtists')
 def _refresh_all():
     from . import library

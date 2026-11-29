@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = [
     # ---- v1
@@ -123,6 +123,10 @@ SCHEMA = [
     """
     ALTER TABLE rip_agents ADD COLUMN pair_code TEXT;
     ALTER TABLE rip_agents ADD COLUMN pair_expires REAL;
+    """,
+    # ---- v10: albums kept even when the metadata profile doesn't include them (picked by hand, e.g. in Lidarr)
+    """
+    ALTER TABLE albums ADD COLUMN pinned INTEGER DEFAULT 0;
     """,
 ]
 

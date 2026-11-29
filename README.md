@@ -33,6 +33,7 @@ built around getting those two things right.
 | It grabs the wrong thing | A **decision engine** with ~25 rules, each with a plain-English reason shown in interactive search: TV episodes named like albums, singles, lone tracks, "feat." appearances, VA compilations, another album by the same band, other artists with a similar title, best-ofs, password/exe malware, per-file indexer junk… Every rule exists because of a real misgrab, and every one has a test. |
 | A single track gets imported as "the album" | Downloads are imported only when the files **match the album's tracklist**. Otherwise they wait in the queue with the reason and an *Import anyway* button. |
 | A broken release is retried forever | Failed downloads are blocklisted (by name *and* size — the same upload is often listed under several names) and the next-best release is grabbed; after repeated failures it stops and tells you. |
+| Coming from Lidarr | **Import from Lidarr** reads your Lidarr (URL + API key, read-only) and brings over artists with their monitored albums, profiles, indexers, download clients and path mappings. |
 | Your existing library is a mess | **Library Import** adopts existing folders, **Organize** renames and merges them into a clean structure, and **Wrong Files → Reconcile** works out what mislabeled folders really contain and fixes them. |
 | No CDs | **Rip CDs on any computer** straight into the library — identified by Disc ID, verified against AccurateRip, encoded to FLAC. |
 
@@ -61,7 +62,7 @@ built around getting those two things right.
 ## Features
 
 **Library** — poster & table views, sorting, filters, mass editor · Add New (MusicBrainz search) · Library Import
-(adopt existing folders) · owned EPs/singles/live albums outside your profile are tracked automatically · Organize
+(adopt existing folders) · Import from Lidarr · owned EPs/singles/live albums outside your profile are tracked automatically · Organize
 (one folder per album, renamed to your format, duplicates merged — always previewed first) · Wrong Files → Reconcile
 (other edition / other album / duplicate / other artist — fixed and re-searched) · Calendar
 
@@ -121,7 +122,8 @@ Open `http://your-server:8690` and:
 1. **Settings › Media Management** — add your music root folder (one sub-folder per artist).
 2. **Settings › Indexers** — add Newznab indexers, or *Import from Prowlarr*.
 3. **Settings › Download Clients** — add NZBGet or SABnzbd (use a `Music` category).
-4. **Library Import** to adopt the artists you already have, or **Add New**.
+4. **Library Import** to adopt the artists you already have — or **Import from Lidarr** to bring your whole Lidarr
+   setup over — or **Add New**.
 5. **Settings › General** — set a username and password.
 
 Build it yourself: `docker build -t audarr .` — or without Docker: `python3 -m audarr --config ./config` (Python 3.11+, no packages needed; `flac` and `7z` on the PATH
@@ -173,7 +175,7 @@ The ripper (`ripper/`) is a .NET Framework 4.8 console app; `dotnet build -c Rel
 ## Roadmap
 
 - Code-signed ripper, macOS/Linux ripping stations
-- Import lists (Last.fm, Spotify), Lidarr database import
+- Import lists (Last.fm, Spotify)
 - Per-track manual matching in Manual Import
 - Multi-architecture (ARM) images
 

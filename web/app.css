@@ -325,3 +325,16 @@ table.t .thumb { width: 38px; height: 38px; border-radius: 4px; object-fit: cove
 }
 .agenda img { width: 48px; height: 48px; border-radius: 5px; object-fit: cover; flex: none; background: var(--panel2); }
 .agenda .ev { border-left: 0; background: none; white-space: normal; }
+
+/* import from Lidarr */
+.ldopts { display: grid; gap: 8px; }
+.ldopt { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--line2); border-radius: 6px; cursor: pointer; }
+.ldopt input { margin-top: 3px; accent-color: var(--accent); }
+.ldopt.dim { opacity: .55; cursor: default; }
+.ldartists { margin-top: 16px; } .ldartists summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.ldtools { margin: 6px 0; }
+.ldlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 14px; max-height: 320px; overflow: auto; padding: 4px 2px; }
+.ldlist label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; padding: 3px 0; }
+.ldlist input { margin-top: 3px; accent-color: var(--accent); }
+.ldsum { margin: 0 0 12px; padding-left: 18px; } .ldsum li { margin: 3px 0; }
+span.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -2px; }

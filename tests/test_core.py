@@ -330,3 +330,39 @@ class Paths(unittest.TestCase):
         from audarr import library
         self.assertEqual(library._disc_from_path('/m/Album/CD2/01.flac'), 2)
         self.assertEqual(library._disc_from_path('\\\\nas\\Album\\Disc 3\\01.flac'), 3)
+
+
+class LidarrTranslate(unittest.TestCase):
+    def test_quality_profile_groups_and_cutoff(self):
+        from audarr import lidarr
+        p = {'name': 'Lossless', 'cutoff': 1005, 'upgradeAllowed': True, 'items': [
+            {'id': 1004, 'name': 'High Quality Lossy', 'allowed': False, 'items': [
+                {'quality': {'id': 4, 'name': 'MP3-320'}, 'allowed': False}]},
+            {'id': 1005, 'name': 'Lossless', 'allowed': True, 'items': [
+                {'quality': {'id': 6, 'name': 'FLAC'}, 'allowed': True}, {'quality': {'id': 7, 'name': 'ALAC'}, 'allowed': True},
+                {'quality': {'id': 8, 'name': 'APE'}, 'allowed': True}, {'quality': {'id': 21, 'name': 'FLAC 24bit'}, 'allowed': True}]}]}
+        t = lidarr.translate_quality_profile(p)
+        self.assertEqual(t['items'], ['alac', 'flac', 'flac-24'])     # APE has no Audarr equivalent
+        self.assertEqual(t['cutoff'], 'alac')                          # group cutoff = lowest quality in the group
+        self.assertEqual(t['upgrade_allowed'], 1)
+
+    def test_metadata_profile_and_none(self):
+        from audarr import lidarr
+        t = lidarr.translate_metadata_profile({'name': 'Standard',
+            'primaryAlbumTypes': [{'albumType': {'name': 'Album'}, 'allowed': True}, {'albumType': {'name': 'EP'}, 'allowed': False}],
+            'secondaryAlbumTypes': [{'albumType': {'name': 'Studio'}, 'allowed': True}, {'albumType': {'name': 'Live'}, 'allowed': True}],
+            'releaseStatuses': [{'releaseStatus': {'name': 'Official'}, 'allowed': True}]})
+        self.assertEqual((t['primary_types'], t['secondary_types'], t['release_statuses'], t['empty']),
+                         (['Album'], ['Studio', 'Live'], ['Official'], False))
+        self.assertTrue(lidarr.translate_metadata_profile({'name': 'None'})['empty'])
+
+    def test_masked_secrets_and_paths(self):
+        from audarr import lidarr
+        ix = lidarr.translate_indexer({'id': 7, 'name': 'geek', 'implementation': 'Newznab', 'protocol': 'UsenetDownloadProtocol',
+                                       'enableRss': True, 'fields': [{'name': 'baseUrl', 'value': 'http://prowlarr:9696/1/'},
+                                                                     {'name': 'apiKey', 'value': '********'}]})
+        self.assertTrue(ix['masked'])
+        self.assertEqual(ix['settings']['api_key'], '')
+        self.assertIsNone(lidarr.translate_indexer({'implementation': 'Torznab', 'protocol': 'TorrentDownloadProtocol'}))
+        self.assertEqual(lidarr.remap('/data/media/Audio/Skid Row', '/data/media/Audio', '/music'), os.path.join('/music', 'Skid Row'))
+        self.assertEqual(lidarr.remap('D:\\Music\\AC DC', 'D:\\Music', '/music'), os.path.join('/music', 'AC DC'))

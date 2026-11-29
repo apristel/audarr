@@ -33,7 +33,7 @@ def root_folder(rid):
 
 # ------------------------------------------------------------------ artists
 def add_artist(mbid, root_folder_id, quality_profile_id, metadata_profile_id, monitor='all', search=True,
-               monitor_new='all', tags_=None, name_hint=None):
+               monitor_new='all', tags_=None, name_hint=None, refresh=True):
     """monitor: all | future | missing | existing | first | latest | none"""
     if db.q1('SELECT id FROM artists WHERE mbid=?', (mbid,)):
         raise ValueError('artist is already in the library')
@@ -52,9 +52,10 @@ def add_artist(mbid, root_folder_id, quality_profile_id, metadata_profile_id, mo
     existing = find_existing_artist_folder(rf['path'], a['name'])
     row['path'] = existing or os.path.join(rf['path'], naming.artist_folder(media, row))
     aid = db.insert('artists', row)
-    from . import jobs
-    jobs.enqueue('RefreshArtist', {'artist_id': aid, 'initial_monitor': monitor, 'search': bool(search)},
-                 trigger='add')
+    if refresh:
+        from . import jobs
+        jobs.enqueue('RefreshArtist', {'artist_id': aid, 'initial_monitor': monitor, 'search': bool(search)},
+                     trigger='add')
     return get_artist(aid)
 
 
@@ -107,6 +108,8 @@ def refresh_artist(aid, initial_monitor=None):
         # albums no longer in the (profile-filtered) discography: drop them unless they have files
         for mbid, r in have.items():
             if mbid not in wanted_ids:
+                if r.get('pinned'):
+                    continue                                   # kept on purpose (picked by hand / from Lidarr)
                 if db.q1('SELECT id FROM track_files WHERE album_id=? LIMIT 1', (r['id'],)):
                     continue
                 if db.q1("SELECT id FROM rip_jobs WHERE album_id=? AND state IN ('queued','ripping','finalizing')", (r['id'],)):

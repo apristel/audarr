@@ -158,9 +158,111 @@ function addArtistModal(a, opts) {
   };
 }
 
+/* ================================================================ import from Lidarr */
+ACT['lidarr-import'] = () => {
+  const last = store('lidarrUrl') || '';
+  const m = modal('Import from Lidarr', '<p class="muted" style="margin-top:0">Bring your Lidarr setup over: artists with the albums you monitor, quality and metadata profiles, indexers, download clients and remote path mappings. Lidarr is only <b>read</b> — nothing in it changes, and you can keep both running.</p>' +
+    formHtml([{ k: 'url', label: 'Lidarr URL', ph: 'http://192.168.1.10:8686', def: last },
+              { k: 'api_key', label: 'API key', type: 'password', help: 'Lidarr › Settings › General › Security › API Key' }]) +
+    '<div class="err" id="lderr" style="color:var(--err);margin-top:10px"></div>',
+    { cls: 'wide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>' + icon('search', 16) + ' Read Lidarr</button>' });
+  const go = m.querySelector('[data-ok]');
+  const run = async () => {
+    const v = readForm(m);
+    go.disabled = true; go.innerHTML = '<span class="spin"></span> Reading Lidarr…'; $('#lderr', m).textContent = '';
+    try {
+      const pv = await POST('/lidarr/preview', v);
+      store('lidarrUrl', v.url);
+      closeModal(m); lidarrPreview(v, pv);
+    } catch (e) { go.disabled = false; go.innerHTML = icon('search', 16) + ' Read Lidarr'; $('#lderr', m).textContent = e.message; }
+  };
+  go.onclick = run;
+  m.querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') run(); }));
+};
+function lidarrPreview(cred, pv) {
+  const c = pv.counts, n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
+  const fresh = pv.artists.filter(a => !a.in_library);
+  const rootOpts = r => {
+    const o = pv.audarr_roots.map(a => ['root:' + a.id, 'Audarr root ' + a.path]);
+    if (r.exists_here && !pv.audarr_roots.some(a => a.path === r.path)) o.unshift(['add', 'Add ' + r.path + ' as a root folder']);
+    o.push(['skip', 'Skip the artists in this folder']);
+    return o;
+  };
+  const sugg = r => r.suggest.action === 'root' ? 'root:' + r.suggest.root_id : r.suggest.action;
+  const secretRows = pv.indexers.filter(x => x.masked && !x.exists).map(x => ({ k: 'secrets.indexer:' + x.lidarr_id, label: x.name + ' API key', type: 'password',
+      help: /prowlarr/i.test(x.settings.url) ? 'This indexer goes through Prowlarr: it is your <b>Prowlarr</b> API key.' : 'From your indexer\'s account page.' }))
+    .concat(pv.clients.filter(x => x.masked && !x.exists).map(x => ({ k: 'secrets.client:' + x.lidarr_id, label: x.name + ' ' + x.secret_label.toLowerCase(), type: 'password',
+      help: x.kind === 'nzbget' ? 'The NZBGet password for user <span class="mono">' + esc(x.settings.username || '') + '</span>.' : 'SABnzbd › Config › General › API Key.' })));
+  const what = (k, label, detail, on, dis) => '<label class="ldopt' + (dis ? ' dim' : '') + '"><input type="checkbox" name="' + k + '" ' + (on && !dis ? 'checked' : '') + (dis ? ' disabled' : '') + '><span><b>' + label + '</b><br><span class="muted small">' + detail + '</span></span></label>';
+  const list = (xs, f) => xs.length ? xs.map(f).join(', ') : 'none';
+  const body =
+    '<div class="notice ok">' + icon('ok') + '<div>Connected to <b>Lidarr ' + esc(pv.version) + '</b>: ' + n(c.artists, 'artist') + ', ' + n(c.albums, 'album') + ' (' + c.albums_monitored + ' monitored).' +
+      (c.new_artists < c.artists ? ' ' + (c.artists - c.new_artists) + ' are already in Audarr and are left alone.' : '') + '</div></div>' +
+    '<h3>Where your music is</h3><p class="muted small" style="margin-top:0">Lidarr\'s root folders, as Audarr should see them. Artist folders keep their names; nothing is moved.</p>' +
+    '<div class="form">' + pv.roots.map((r, i) => '<label>' + esc(r.path) + '<br><span class="muted small">' + n(r.artists, 'artist') + (r.exists_here ? '' : ' · not found at this path here') + '</span></label><div class="field"><select name="root' + i + '">' +
+      rootOpts(r).map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === sugg(r) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select></div>').join('') + '</div>' +
+    (!pv.audarr_roots.length && !pv.roots.some(r => r.exists_here) ? '<div class="notice warn">' + icon('warn') + '<div>Audarr has no root folder yet and Lidarr\'s path doesn\'t exist here. Add your music folder in <a href="#/settings/media">Settings › Media Management</a> first, then come back.</div></div>' : '') +
+    '<h3>What to import</h3><div class="ldopts">' +
+    what('artists', n(fresh.length, 'artist'), 'with Lidarr\'s monitored / unmonitored albums. Albums you picked by hand outside your profile are kept.', true, !fresh.length) +
+    what('profiles', 'Profiles', 'Quality: ' + list(pv.quality_profiles, p => esc(p.name)) + ' · Metadata: ' + list(pv.metadata_profiles.filter(p => !p.empty), p => esc(p.name)), true) +
+    what('indexers', n(pv.indexers.length, 'indexer'), list(pv.indexers, x => esc(x.name) + (x.exists ? ' (already here)' : '')), true, !pv.indexers.some(x => !x.exists)) +
+    what('clients', n(pv.clients.length, 'download client'), list(pv.clients, x => esc(x.name) + ' ' + esc(x.settings.host) + ':' + x.settings.port + (x.exists ? ' (already here)' : '')), true, !pv.clients.some(x => !x.exists)) +
+    what('mappings', n(pv.mappings.length, 'remote path mapping'), list(pv.mappings, x => esc(x.host) + ' ' + esc(x.remote_path) + ' → ' + esc(x.local_path)), true, !pv.mappings.length) +
+    what('search', 'Search for missing albums afterwards', 'Off is gentler on your indexers — run Wanted › Search all later.', false) +
+    '</div>' +
+    (pv.skipped.length ? '<p class="muted small">Not imported (torrent or unsupported): ' + pv.skipped.map(esc).join(', ') + '.</p>' : '') +
+    (secretRows.length ? '<h3>Keys Lidarr won\'t share</h3><p class="muted small" style="margin-top:0">Lidarr never reveals stored API keys and passwords. Type them here and those items are imported switched on; leave a box empty and the item is imported switched off, to finish later in Settings.</p>' + formHtml(secretRows) : '') +
+    (fresh.length ? '<details class="ldartists"><summary>Choose artists (' + fresh.length + ')</summary><div class="ldtools"><button class="btn sm" type="button" data-all="1">All</button> <button class="btn sm" type="button" data-all="0">None</button></div><div class="ldlist">' +
+      fresh.map(a => '<label><input type="checkbox" data-mbid="' + esc(a.mbid) + '" checked> <span>' + esc(a.name) + (a.monitored ? '' : ' <span class="pill">unmonitored</span>') +
+        '<br><span class="muted small">' + a.albums_monitored + '/' + a.albums + ' albums monitored · ' + esc(a.quality_profile || '') + ' · ' + esc(a.metadata_profile || '') + '</span></span></label>').join('') + '</div></details>' : '');
+  const m = modal('Import from Lidarr', body, { cls: 'wide', noFocus: true,
+    footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>' + icon('import', 16) + ' Import</button>' });
+  m.querySelectorAll('[data-all]').forEach(b => b.onclick = () => m.querySelectorAll('.ldlist input').forEach(i => { i.checked = b.dataset.all === '1'; }));
+  m.querySelector('[data-ok]').onclick = async e => {
+    const v = readForm(m), btn = e.currentTarget;
+    const body = Object.assign({}, cred, { artists: v.artists, profiles: v.profiles, indexers: v.indexers, clients: v.clients, mappings: v.mappings, search: v.search,
+      secrets: v.secrets || {}, roots: {} });
+    pv.roots.forEach((r, i) => { const x = v['root' + i] || 'skip'; body.roots[r.path] = x.indexOf('root:') === 0 ? { action: 'root', root_id: Number(x.slice(5)) } : { action: x }; });
+    const picked = $$('.ldlist input', m).filter(i => i.checked).map(i => i.dataset.mbid);
+    if (picked.length < fresh.length) body.only = picked.length ? picked : ['-'];
+    btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Importing…';
+    try {
+      const r = await POST('/lidarr/import', body);
+      closeModal(m); lidarrDone(r);
+    } catch (err) { btn.disabled = false; btn.innerHTML = icon('import', 16) + ' Import'; toast(err.message, 'err'); }
+  };
+}
+function lidarrDone(r) {
+  S.artists = null; loadShared(true);
+  const li = (label, xs) => xs && xs.length ? '<li><b>' + label + ':</b> ' + xs.map(esc).join(', ') + '</li>' : '';
+  const m = modal('Imported from Lidarr', '<ul class="ldsum">' +
+      li('Root folders added', r.root_folders) + li('Quality profiles', r.quality_profiles) + li('Metadata profiles', r.metadata_profiles) +
+      li('Indexers', r.indexers) + li('Download clients', r.clients) + (r.mappings ? '<li><b>Remote path mappings:</b> ' + r.mappings + '</li>' : '') + '</ul>' +
+      (r.disabled.length ? '<div class="notice warn">' + icon('warn') + '<div>Imported switched off until you add the key: ' + r.disabled.map(esc).join('; ') + '. <a href="#/settings/indexers" data-close>Settings</a></div></div>' : '') +
+      (r.problems.length ? '<div class="notice err">' + icon('warn') + '<div>' + r.problems.map(esc).join('<br>') + '</div></div>' : '') +
+      (r.command_id ? '<div class="notice info" id="ldprog">' + icon('refresh') + '<div><b>Adding ' + r.artists_queued + ' artists…</b><br><span class="muted" id="ldmsg">starting</span></div></div>' :
+        '<p class="muted">No new artists to add' + (r.artists_skipped ? ' (' + r.artists_skipped + ' skipped — already in Audarr, not selected, or their folder was skipped)' : '') + '.</p>'),
+    { footer: '<a class="btn primary" href="#/" data-close>Go to library</a>' });
+  if (!r.command_id) return;
+  const tick = async () => {
+    if (!document.body.contains(m)) return;
+    let c; try { c = await GET('/command/' + r.command_id); } catch (e) { setTimeout(tick, 3000); return; }
+    const box = $('#ldprog', m);
+    if (c.status === 'completed' || c.status === 'failed') {
+      S.artists = null;
+      box.className = 'notice ' + (c.status === 'completed' ? 'ok' : 'err');
+      box.innerHTML = icon(c.status === 'completed' ? 'ok' : 'warn') + '<div><b>' + (c.status === 'completed' ? 'Done' : 'Stopped') + '</b> — ' + esc(c.message || '') + (c.status === 'completed' ? '. Each artist\'s existing files were scanned, so you can see what you have and what\'s missing.' : '') + '</div>';
+      return;
+    }
+    $('#ldmsg', m).textContent = c.status === 'queued' ? 'waiting for other tasks' : (c.message || 'working');
+    setTimeout(tick, 2000);
+  };
+  tick();
+}
+
 /* ================================================================ library import */
 page(/^\/import$/, async (m, el) => {
-  el.innerHTML = '<div class="toolbar">' + tbtn('imp-all', 'import', 'Import all') + tbtn('imp-rescan', 'refresh', 'Rescan folders') + '</div><div class="page"><h1>Library Import</h1>' +
+  el.innerHTML = '<div class="toolbar">' + tbtn('imp-all', 'import', 'Import all') + tbtn('imp-rescan', 'refresh', 'Rescan folders') + tbtn('lidarr-import', 'copy', 'Import from Lidarr') + '</div><div class="page"><h1>Library Import</h1>' +
     '<p class="muted">Folders in your root folders that don\'t belong to any artist yet. Pick the right MusicBrainz artist and Audarr adopts the existing folder (nothing is moved or renamed).</p><div id="implist"><div class="loading">Scanning</div></div></div>';
   const rows = await GET('/unmapped');
   if (!S.roots.length) { $('#implist').innerHTML = '<div class="notice warn">' + icon('warn') + '<div>Add a root folder first: <a href="#/settings/media">Settings › Media Management</a></div></div>'; return; }
