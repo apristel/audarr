@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audarr — your music, sorted</title>
+<meta name="description" content="Audarr is a self-hosted music collection manager for Usenet: one entry per real album, grabs that are actually the album, verified imports, CD ripping from any PC, and a one-click move from Lidarr.">
+<meta property="og:title" content="Audarr — your music, sorted">
+<meta property="og:description" content="Self-hosted music manager for Usenet. Lidarr, but working. Docker, Unraid and Windows.">
+<meta property="og:image" content="https://apristel.github.io/audarr/banner.png">
+<meta name="theme-color" content="#0f1114">
+<link rel="icon" href="logo.svg">
+<style>
+  :root { --bg: #0f1114; --panel: #181b20; --panel2: #1e2228; --line: rgba(255,255,255,.08); --text: #e9edf2; --muted: #9aa3b1;
+    --dim: #6c7686; --accent: #19b37a; --accent2: #2be09a; --blue: #3c8fdc; --purple: #9a7be6; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  a { color: var(--accent2); text-decoration: none; } a:hover { text-decoration: underline; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+  code { font: 13.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel2); padding: 2px 6px; border-radius: 5px; }
+  pre { background: #0a0c0f; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; overflow-x: auto; margin: 0; }
+  pre code { background: none; padding: 0; font-size: 13px; line-height: 1.55; color: #cfd6df; }
+
+  /* nav */
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(15,17,20,.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
+  nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); }
+  nav .brand img { width: 30px; height: 30px; }
+  nav .links { display: flex; gap: 20px; margin-left: auto; font-size: 14.5px; }
+  nav .links a { color: var(--muted); } nav .links a:hover { color: var(--text); text-decoration: none; }
+  @media (max-width: 720px) { nav .links a.opt { display: none; } }
+
+  /* hero */
+  .hero { position: relative; overflow: hidden; padding: 84px 0 40px; text-align: center; }
+  .hero::before { content: ""; position: absolute; inset: -30% -10% auto; height: 760px; z-index: -1; filter: blur(80px); opacity: .5;
+    background: radial-gradient(35% 40% at 30% 40%, rgba(25,179,122,.55), transparent 70%), radial-gradient(30% 35% at 72% 55%, rgba(60,143,220,.35), transparent 70%), radial-gradient(25% 30% at 55% 20%, rgba(154,123,230,.25), transparent 70%); }
+  .hero img.logo { width: 84px; height: 84px; filter: drop-shadow(0 10px 30px rgba(25,179,122,.5)); }
+  .hero h1 { font-size: clamp(38px, 6vw, 64px); line-height: 1.05; margin: 18px 0 12px; letter-spacing: -.02em; }
+  .hero h1 span { background: linear-gradient(135deg, var(--accent2), var(--accent) 50%, var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p.lead { font-size: clamp(17px, 2.2vw, 20px); color: var(--muted); max-width: 720px; margin: 0 auto 30px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 9px; padding: 13px 22px; border-radius: 12px; font-weight: 650; font-size: 15.5px; border: 1px solid var(--line); color: var(--text); background: var(--panel2); }
+  .btn:hover { text-decoration: none; border-color: rgba(255,255,255,.2); }
+  .btn.primary { background: linear-gradient(135deg, var(--accent2), var(--accent) 55%, #12916a); border: 0; color: #fff; box-shadow: 0 10px 28px rgba(25,179,122,.35); }
+  .btn svg { width: 18px; height: 18px; }
+  .meta { margin-top: 18px; color: var(--dim); font-size: 13.5px; }
+  .shot { margin: 46px auto 0; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 100px rgba(0,0,0,.6); max-width: 1080px; }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  /* sections */
+  section { padding: 70px 0; }
+  section h2 { font-size: clamp(28px, 4vw, 38px); margin: 0 0 10px; letter-spacing: -.01em; text-align: center; }
+  section p.sub { color: var(--muted); text-align: center; max-width: 680px; margin: 0 auto 40px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+  .card h3 { margin: 10px 0 6px; font-size: 17.5px; } .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .card .ic { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: rgba(25,179,122,.14); color: var(--accent2); }
+  .card .ic svg { width: 22px; height: 22px; }
+  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .vs div { padding: 16px 20px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .vs div:nth-child(odd) { color: var(--muted); background: var(--panel); } .vs div:nth-child(even) { background: var(--panel2); }
+  .vs .h { font-weight: 700; color: var(--text) !important; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+  .vs b { color: var(--text); }
+  @media (max-width: 720px) { .vs { grid-template-columns: 1fr; } .vs .h:nth-child(2) { display: none; } .vs div:nth-child(odd):not(.h) { border-bottom: 0; padding-bottom: 4px; font-size: 13.5px; } }
+
+  .feature { display: grid; grid-template-columns: 1fr 1.25fr; gap: 40px; align-items: center; margin-bottom: 70px; }
+  .feature.flip { grid-template-columns: 1.25fr 1fr; } .feature.flip .txt { order: 2; }
+  .feature h3 { font-size: 26px; margin: 0 0 10px; } .feature p { color: var(--muted); margin: 0 0 12px; }
+  .feature ul { color: var(--muted); padding-left: 20px; margin: 0; } .feature li { margin: 4px 0; } .feature li b { color: var(--text); }
+  .feature .img { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0,0,0,.5); }
+  .feature .img img { display: block; width: 100%; height: auto; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent2); margin-bottom: 8px; }
+  @media (max-width: 860px) { .feature, .feature.flip { grid-template-columns: 1fr; gap: 20px; } .feature.flip .txt { order: 0; } }
+
+  .phones { text-align: center; } .phones img { width: 100%; max-width: 1080px; height: auto; border-radius: 16px; }
+
+  /* install tabs */
+  .tabs { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 18px; }
+  .tabs button { font: inherit; font-size: 14.5px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 16px; cursor: pointer; }
+  .tabs button.on { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .pane { display: none; max-width: 860px; margin: 0 auto; } .pane.on { display: block; }
+  .pane p { color: var(--muted); } .pane ol { color: var(--muted); } .pane li b { color: var(--text); }
+
+  footer { border-top: 1px solid var(--line); padding: 30px 0 50px; color: var(--dim); font-size: 14px; }
+  footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="#"><img src="logo.svg" alt="">Audarr</a>
+  <div class="links">
+    <a class="opt" href="#why">Why</a><a class="opt" href="#features">Features</a><a href="#install">Install</a>
+    <a href="https://github.com/apristel/audarr">GitHub</a>
+  </div>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <img class="logo" src="logo.svg" alt="Audarr">
+  <h1>Your music, <span>sorted.</span></h1>
+  <p class="lead">A self-hosted music collection manager for Usenet — one entry per real album, grabs that are actually the album, verified imports, and CD ripping from any PC. Lidarr, but working.</p>
+  <div class="cta">
+    <a class="btn primary" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Get Audarr</a>
+    <a class="btn" href="https://github.com/apristel/audarr"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>View on GitHub</a>
+  </div>
+  <div class="meta">Free &amp; open source (GPL-3.0) · Docker · Unraid · Windows · no dependencies</div>
+  <div class="shot"><img src="demo.gif" alt="Audarr: library, artist page, album files and a verified CD rip" loading="eager"></div>
+</div></header>
+
+<section id="why"><div class="wrap">
+  <h2>Built around getting it right</h2>
+  <p class="sub">Add an artist to most music managers and you get hundreds of “albums” — and grabs that turn out to be a TV episode, a remix single or another band's record.</p>
+  <div class="vs">
+    <div class="h">The usual problem</div><div class="h">What Audarr does</div>
+    <div>An artist becomes hundreds of entries: editions, reissues, bootlegs, singles</div><div><b>One entry per real album</b>, filtered by a metadata profile — studio albums only, or add EPs, live, soundtracks.</div>
+    <div>It grabs the wrong thing</div><div>A <b>decision engine</b> with ~25 rules, each with a plain-English reason you can read in interactive search.</div>
+    <div>A single track gets imported as “the album”</div><div>Imports only when the files <b>match the album's tracklist</b> — otherwise it waits, with the reason and <i>Import anyway</i>.</div>
+    <div>A broken release is retried forever</div><div>Failed downloads are <b>blocklisted by name and size</b>, the next-best release is grabbed, and it stops after repeated failures.</div>
+    <div>Your existing library is a mess</div><div><b>Library Import</b>, <b>Organize</b> and <b>Wrong Files › Reconcile</b> work out what you have and clean it up.</div>
+    <div>You're on Lidarr already</div><div><b>Import from Lidarr</b> — from a running Lidarr or a backup zip — artists, monitoring, profiles, indexers and clients.</div>
+  </div>
+</div></section>
+
+<section id="features" style="padding-top:20px"><div class="wrap">
+  <div class="feature">
+    <div class="txt"><span class="tag">Interactive search</span><h3>Search that explains itself</h3>
+      <p>Every release gets a score, a quality and — when it's rejected — the reason in plain English: a TV episode named like the album, a single, a VA compilation, another album by the same band, password-protected junk.</p>
+      <p>Disagree? Grab it anyway.</p></div>
+    <div class="img"><img src="screenshots/interactive-search.jpg" alt="Interactive search with rejection reasons" loading="lazy"></div>
+  </div>
+  <div class="feature flip">
+    <div class="txt"><span class="tag">CD ripping</span><h3>Rip CDs on any PC — straight into the library</h3>
+      <p>Your server has no CD drive. Your laptop does.</p>
+      <ul><li>Exact pressing found by its <b>MusicBrainz Disc ID</b></li><li>Drive <b>read offset</b> corrected</li><li>Every track checked against <b>AccurateRip</b>, re-read if it doesn't verify</li><li>Encoded to <b>FLAC</b>, tagged, cover art, imported</li></ul></div>
+    <div class="img"><img src="screenshots/rip-cd.jpg" alt="Remote CD ripping with AccurateRip verification" loading="lazy"></div>
+  </div>
+  <div class="feature">
+    <div class="txt"><span class="tag">New in 0.9.1</span><h3>Move over from Lidarr in a minute</h3>
+      <p>Point Audarr at your Lidarr — or drop in a Lidarr backup zip — and it brings over artists with each album's monitored state, quality and metadata profiles, indexers, download clients and path mappings. Lidarr is only read, so you can run both side by side.</p></div>
+    <div class="img"><img src="screenshots/lidarr-import.jpg" alt="Import from Lidarr" loading="lazy"></div>
+  </div>
+  <div class="feature flip">
+    <div class="txt"><span class="tag">Library</span><h3>Every file, every path</h3>
+      <p>See exactly where each album lives on disk, where new imports will go, and the file, size and bit depth of every track. Rename with tokens like <code>{Artist Name} - {Album Title}</code> and preview the result as you type.</p></div>
+    <div class="img"><img src="screenshots/album-files.jpg" alt="Album tracks and files" loading="lazy"></div>
+  </div>
+
+  <div class="phones">
+    <h2>On your phone, too</h2>
+    <p class="sub">A real mobile layout for every page, installable as an app from your browser.</p>
+    <img src="screenshots/phones-0.9.1.png" alt="Rip CD, mass editor and restore on a phone" loading="lazy">
+  </div>
+
+  <h2 style="margin-top:80px">Everything you expect from an *arr</h2>
+  <p class="sub">And no dependencies — pure Python standard library.</p>
+  <div class="grid">
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><h3>Getting music</h3><p>Automatic, RSS and scheduled searches · quality profiles with cutoff &amp; upgrades · Newznab indexers (Prowlarr import) · NZBGet &amp; SABnzbd · remote path mappings</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg></div><h3>Importing</h3><p>Tracklist matching from tags and file names · edition picker · zip/rar/7z · rename tokens · move, copy or hardlink · recycle bin · cover art</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"/></svg></div><h3>Library</h3><p>Posters &amp; tables · mass editor · Library Import · Organize · Wrong Files › Reconcile · calendar · wanted &amp; cutoff lists</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></div><h3>Safe to run</h3><p>Durable job queue that survives restarts · scheduled backups with one-click restore · health checks · logs · login + API key · locked to your network until a password is set</p></div>
+  </div>
+</div></section>
+
+<section id="install" style="background:linear-gradient(180deg,transparent,rgba(25,179,122,.05))"><div class="wrap">
+  <h2>Install</h2>
+  <p class="sub">Pick your platform. Then open <code>http://your-server:8690</code>, add your music folder, your indexers and your download client — or Import from Lidarr.</p>
+  <div class="tabs">
+    <button class="on" data-t="docker">Docker</button><button data-t="compose">Compose</button><button data-t="unraid">Unraid</button><button data-t="windows">Windows</button>
+  </div>
+  <div class="pane on" id="p-docker"><pre><code>docker run -d --name audarr -p 8690:8690 \
+  -e PUID=1000 -e PGID=1000 -e TZ=America/Chicago \
+  -v /path/to/audarr-config:/config \
+  -v /path/to/downloads:/data/downloads \
+  -v /path/to/music:/data/media/Audio \
+  --restart unless-stopped ghcr.io/apristel/audarr:latest</code></pre>
+  <p>Map <code>/data/downloads</code> to the <b>same</b> path your download client uses.</p></div>
+  <div class="pane" id="p-compose"><pre><code>services:
+  audarr:
+    image: ghcr.io/apristel/audarr:latest
+    container_name: audarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Chicago
+    volumes:
+      - ./config:/config
+      - /path/to/downloads:/data/downloads
+      - /path/to/music:/data/media/Audio
+    ports:
+      - "8690:8690"
+    restart: unless-stopped</code></pre></div>
+  <div class="pane" id="p-unraid"><ol>
+    <li>Docker → <b>Add Container</b> → <b>Template repositories</b>, add <code>https://github.com/apristel/audarr</code></li>
+    <li>Pick <b>Audarr</b> from the template list</li>
+    <li>Map <b>Downloads</b> to the same share your download client uses, and <b>Music</b> to your library</li></ol></div>
+  <div class="pane" id="p-windows">
+    <p>Download <b>AudarrSetup.exe</b> from the <a href="https://github.com/apristel/audarr/releases/latest">latest release</a> and run it. Python, FLAC and 7-Zip are included. The installer asks one question:</p>
+    <ol><li><b>Start when I sign in</b> — if your music is on a NAS or network share</li><li><b>Windows service</b> — runs before anyone signs in, local disks only</li></ol>
+    <p>The PC's own CD drive is ready to rip as the <b>This PC</b> ripping station.</p>
+    <p style="text-align:center;margin-top:22px"><a class="btn primary" href="https://github.com/apristel/audarr/releases/latest">Download for Windows</a></p></div>
+</div></section>
+
+<footer><div class="wrap">
+  <span>Audarr · free software under the GPL-3.0</span>
+  <span><a href="https://github.com/apristel/audarr">GitHub</a> · <a href="https://github.com/apristel/audarr/releases">Releases</a> · <a href="https://github.com/apristel/audarr/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/apristel/audarr/issues">Issues</a></span>
+</div></footer>
+
+<script>
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t));
+});
+</script>
+</body>
+</html>
