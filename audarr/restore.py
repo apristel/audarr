@@ -25,14 +25,26 @@ def _check(data):
         z = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
         raise ValueError('that file is not a zip')
-    names = set(z.namelist())
-    if 'audarr.db' not in names:
-        raise ValueError('that zip is not an Audarr backup (no audarr.db inside)')
-    raw_db = z.read('audarr.db')
+    names = [n for n in z.namelist() if not n.endswith('/') and '__MACOSX' not in n]
+    base = {n: n.replace('\\', '/').rsplit('/', 1)[-1].lower() for n in names}
+    dbs = [n for n in names if base[n] == 'audarr.db']
+    if not dbs:
+        if any(base[n] in ('lidarr.db', 'readarr.db', 'sonarr.db', 'radarr.db', 'prowlarr.db') for n in names):
+            app = next(base[n] for n in names if base[n].endswith('arr.db'))[:-3].capitalize()
+            raise ValueError('that is a %s backup, not an Audarr one. To bring a Lidarr setup over, use Library Import › '
+                             'Import from Lidarr (it reads Lidarr directly).' % app if app == 'Lidarr' else
+                             'that is a %s backup, not an Audarr one' % app)
+        shown = ', '.join(sorted(base[n] for n in names)[:6]) or 'nothing'
+        raise ValueError('that zip is not an Audarr backup: it has no audarr.db (it contains %s). Audarr backups are '
+                         'named audarr_backup_<date>.zip — download one from System › Backup.' % shown)
+    dbn = min(dbs, key=len)                                    # also accepts a backup re-zipped inside a folder
+    folder = dbn[:len(dbn) - len('audarr.db')]
+    raw_db = z.read(dbn)
     cfg = None
-    if 'config.json' in names:
+    cfgn = next((n for n in names if n.lower() == (folder + 'config.json').lower()), None)
+    if cfgn:
         try:
-            cfg = json.loads(z.read('config.json'))
+            cfg = json.loads(z.read(cfgn))
         except ValueError:
             raise ValueError('the backup\'s config.json is damaged')
     fd, tmp = tempfile.mkstemp(suffix='.db')
