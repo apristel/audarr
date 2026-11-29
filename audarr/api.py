@@ -518,9 +518,27 @@ def artist_add(h, q, b):
 @route('PUT', '/artist/editor')
 def artist_editor(h, q, b):
     ids = [_int(i) for i in b.get('ids') or []]
+    albums = 0
     for i in ids:
         _artist_update(i, b)
-    return {'updated': len(ids)}
+        albums += _monitor_albums(i, b.get('albums'))
+    return {'updated': len(ids), 'albums': albums}
+
+
+def _monitor_albums(aid, mode):
+    """albums: 'all' monitor every album · 'missing' monitor albums that have no files · 'none' unmonitor all."""
+    if mode not in ('all', 'missing', 'none'):
+        return 0
+    if mode == 'none':
+        n = db.q1('SELECT COUNT(*) n FROM albums WHERE artist_id=? AND monitored=1', (aid,))['n']
+        db.x('UPDATE albums SET monitored=0 WHERE artist_id=? AND monitored=1', (aid,))
+        return n
+    where = 'artist_id=? AND monitored=0' + (' AND NOT EXISTS (SELECT 1 FROM track_files f WHERE f.album_id=albums.id)'
+                                             if mode == 'missing' else '')
+    n = db.q1('SELECT COUNT(*) n FROM albums WHERE ' + where, (aid,))['n']
+    db.x('UPDATE albums SET monitored=1 WHERE ' + where, (aid,))
+    db.x('UPDATE artists SET monitored=1 WHERE id=?', (aid,))     # monitored albums of an unmonitored artist do nothing
+    return n
 
 
 @route('PUT', '/artist/{aid}')

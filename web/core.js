@@ -140,7 +140,7 @@ function modal(title, body, opts) {
   o.className = 'overlay';
   o.innerHTML = '<div class="modal ' + (opts.cls || '') + '"><header><h2>' + title + '</h2>' + (opts.headerRight || '') +
     '<button class="iconbtn" data-close>' + icon('x') + '</button></header><div class="body">' + body + '</div>' +
-    (opts.footer !== false ? '<footer>' + (opts.footerLeft ? '<div class="left">' + opts.footerLeft + '</div>' : '') + (opts.footer || '<button class="btn" data-close>Close</button>') + '</footer>' : '') + '</div>';
+    (opts.footer !== false ? '<footer>' + (opts.footerLeft ? '<div class="left">' + opts.footerLeft + '</div>' : '') + (opts.footer || '<button class="btn closebtn" data-close>Close</button>') + '</footer>' : '') + '</div>';
   o.addEventListener('mousedown', e => { if (e.target === o) closeModal(o); });
   o.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(o); });
   document.body.appendChild(o);
@@ -342,6 +342,8 @@ function labelTables(root) {
           td.setAttribute('data-label', h);
           if (!h && !td.classList.contains('act')) td.classList.add('cell-tight');
           if (!h && td.classList.contains('act')) td.classList.add('cell-tight');
+          // short values (date, size, quality, country…) sit two to a row on phones instead of one per line
+          if (h && td.textContent.trim().length <= 24 && !td.querySelector('button, select, input, textarea, .bar, img')) td.classList.add('cell-half');
         }
         i += span;
       });

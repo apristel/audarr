@@ -12,56 +12,59 @@ page(/^\/rip$/, async (m, el, refresh) => {
     (!st.agents.length ? '<div class="empty">' + icon('disc') + '<h2>No ripping station yet</h2><p>Add the computer your CD drive is plugged into: download a small program and double-click it — nothing to install.</p><button class="btn primary" data-act="rip-add">' + icon('add', 16) + ' Add ripping station</button></div>' :
       st.agents.map(ripAgent).join('')) +
     (st.recent.length ? '<h2>Recent rips</h2><div class="tablewrap"><table class="t"><thead><tr><th>Album</th><th>Disc ID</th><th>Drive</th><th>Result</th><th>When</th></tr></thead><tbody>' +
-      st.recent.map(j => { const c = j.chosen ? JSON.parse(j.chosen) : {}; return '<tr><td>' + (j.album_id ? '<a href="#" data-act="al-open" data-id="' + j.album_id + '">' : '') + esc((c.artist || '') + ' — ' + (c.title || '?')) + (j.album_id ? '</a>' : '') + '</td><td class="mono small">' + esc(j.discid) + '</td><td class="small">' + esc(j.drive_model || '') + '</td><td>' + ripPill(j.state) + ' <span class="small muted">' + esc(j.message || '') + '</span></td><td class="small nowrap">' + ago(j.updated) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+      st.recent.map(j => { const c = j.chosen ? JSON.parse(j.chosen) : {}; return '<tr><td>' + ripArtist(c.artist, j.artist_id) + ' — ' + (j.album_id ? '<a href="#" data-act="al-open" data-id="' + j.album_id + '">' : '') + esc(c.title || '?') + (j.album_id ? '</a>' : '') + '</td><td class="mono small brk">' + esc(j.discid) + '</td><td class="small">' + esc(j.drive_model || '') + '</td><td>' + ripPill(j.state) + ' <span class="small muted">' + esc(j.message || '') + '</span></td><td class="small nowrap">' + ago(j.updated) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
     '<h2>Ripping options</h2><div class="section">' + formHtml([
       { k: 'rip.max_rereads', label: 'Re-read tracks that don\'t verify', type: 'number', help: 'Up to this many extra reads of a track that doesn\'t match AccurateRip. The drive cache is flushed before each re-read so the drive really reads the disc again.' },
       { k: 'rip.verify_unknown', label: 'Test & copy unknown discs', type: 'checkbox', help: 'Disc not in AccurateRip: read every track twice and compare (twice as slow, but proves the rip is consistent).' },
       ...(S.platform === 'windows' ? [{ k: 'rip.local_station', label: 'Use this PC\'s CD drive', type: 'checkbox', help: 'Audarr runs the ripper for this computer\'s own drive itself (the “This PC” station) — no download or pairing needed. Other computers still use Add ripping station.' }] : []),
       { k: 'rip.agent_url', label: 'Ripper connects to', ph: 'e.g. http://192.168.1.10:8690 (empty = this page\'s address)', help: 'The address AudarrRipper.exe uses. Set your LAN address here when you open Audarr through HTTPS or a remote proxy — rips upload hundreds of MB and should stay on your network. Download the ripper again after changing it.' }
-    ], flat({ rip: S.config.rip || {} })) + '<div style="margin-top:12px;padding-left:252px"><button class="btn" data-act="rip-opts">Save options</button></div></div>' +
+    ], flat({ rip: S.config.rip || {} })) + '<div class="formact"><button class="btn" data-act="rip-opts">Save options</button></div></div>' +
     '</div>';
   window._rip = st;
   clearTimeout(ripTimer);
   ripTimer = setTimeout(() => { const typing = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName); if (location.hash === '#/rip' && !modalStack.length && !typing) refreshPage(); else if (location.hash === '#/rip') ripTimer = setTimeout(refreshPage, 3000); }, 2000);
 });
+function ripArtist(name, id) { return id ? '<a href="#/artist/' + id + '" title="Open the artist in your library">' + esc(name || '') + '</a>' : esc(name || ''); }
 function ripPill(s) { const x = RIPST[s] || ['', s]; return '<span class="pill ' + x[0] + '">' + x[1] + '</span>'; }
 function ripAgent(a) {
   const drives = (a.drives || []).map(d => esc(d.letter + ': ' + (d.vendor + ' ' + d.product).trim())).join(', ');
   const active = a.jobs.filter(j => !['removed', 'cancelled'].includes(j.state));
   const job = active[0];
-  return '<div class="section"><h3>' + icon('system') + esc(a.name) + ' <span class="small muted" style="font-weight:400">' + esc(a.hostname || '') + (drives ? ' · ' + drives : '') + '</span><span class="spacer"></span>' +
+  return '<div class="section ripst"><div class="riphead"><h3>' + icon('system') + esc(a.name) + '</h3>' +
     (a.online ? '<span class="pill ok">online</span>' : '<span class="pill">' + (a.last_seen ? 'offline · seen ' + ago(a.last_seen) : 'waiting for first connection') + '</span>') +
-    ' <button class="iconbtn" title="Pair a computer (download + code)" data-act="rip-cmd" data-id="' + a.id + '">' + icon('download', 16) + '</button><button class="iconbtn" title="Remove station" data-act="rip-del" data-id="' + a.id + '">' + icon('trash', 16) + '</button></h3>' +
+    '<span class="btns"><button class="iconbtn" title="Pair a computer (download + code)" data-act="rip-cmd" data-id="' + a.id + '">' + icon('download', 16) + '</button><button class="iconbtn" title="Remove station" data-act="rip-del" data-id="' + a.id + '">' + icon('trash', 16) + '</button></span>' +
+    '<div class="ripmeta small muted">' + esc(a.hostname || '') + (drives ? ' · ' + drives : '') + '</div></div>' +
     (a.outdated ? '<div class="notice warn">' + icon('warn') + '<div>This ripper is version ' + esc(a.version) + '; version ' + esc(a.latest_version) + ' adds automatic re-reading of tracks that don\'t verify. Close it, <a href="#" data-act="rip-cmd" data-id="' + a.id + '">download the new one</a> and start it again (it asks for a pairing code once).</div></div>' : '') +
     (!job ? '<div class="muted">' + (a.online ? icon('disc', 16) + ' Insert a CD in ' + (drives || 'the drive') + '.' : 'Start AudarrRipper.exe on that computer (it remembers the pairing).') + '</div>' : ripJob(job)) + '</div>';
 }
 function ripJob(j) {
   const toc = j.toc || {}, n = (toc.last || 0) - (toc.first || 0) + 1, mins = Math.round(((toc.leadout || 0) - ((toc.offsets || [0])[0] || 0)) / 75 / 60);
-  let h = '<div class="row wrap" style="gap:10px;margin-bottom:12px">' + ripPill(j.state) + '<span class="muted small">' + n + ' tracks · ' + mins + ' min · Disc ID <span class="mono">' + esc(j.discid) + '</span>' +
+  let h = '<div class="row wrap" style="gap:10px;margin-bottom:12px">' + ripPill(j.state) + '<span class="muted small">' + n + ' tracks · ' + mins + ' min · Disc ID <span class="mono brk">' + esc(j.discid) + '</span>' +
     ' · read offset ' + (j.read_offset > 0 ? '+' : '') + j.read_offset + (j.offset_known ? '' : ' <span class="pill warn" title="This drive is not in AccurateRip\'s drive list; rips may not verify">unknown drive</span>') + '</span></div>';
   if (j.state === 'identified' || j.state === 'unknown') {
     if (j.candidates.length) {
       h += '<div class="muted small" style="margin-bottom:8px">' + (j.candidates[0].exact ? 'MusicBrainz knows this exact disc:' : 'No exact match; closest releases by track layout:') + '</div><div class="col">' +
-        j.candidates.map((c, i) => '<div class="row" style="gap:14px;padding:10px;border:1px solid var(--line);border-radius:8px;align-items:flex-start">' +
-          '<img src="https://coverartarchive.org/release/' + c.release_mbid + '/front-250" style="width:84px;height:84px;border-radius:6px;object-fit:cover;background:var(--panel2);flex:none" onerror="this.style.visibility=\'hidden\'">' +
-          '<div style="flex:1;min-width:0"><b style="font-size:15px">' + esc(c.artist) + ' — ' + esc(c.title) + '</b>' + (c.disambiguation ? ' <span class="muted">(' + esc(c.disambiguation) + ')</span>' : '') +
+        j.candidates.map((c, i) => '<div class="ripcand">' +
+          '<img src="https://coverartarchive.org/release/' + c.release_mbid + '/front-250" onerror="this.style.visibility=\'hidden\'">' +
+          '<div class="info"><b style="font-size:15px">' + ripArtist(c.artist, c.artist_id) + ' — ' + esc(c.title) + '</b>' + (c.artist_id ? ' <span class="pill ok" title="This artist is already in your library">in library</span>' : '') + (c.disambiguation ? ' <span class="muted">(' + esc(c.disambiguation) + ')</span>' : '') +
           '<div class="small muted">' + [fdate(c.date), c.country, c.format, c.media > 1 ? 'disc ' + c.medium + ' of ' + c.media : '', c.rg_type, c.status].filter(Boolean).map(esc).join(' · ') + ' · <a href="https://musicbrainz.org/release/' + c.release_mbid + '" target="_blank" rel="noopener">MusicBrainz</a></div>' +
           '<div class="small dim" style="margin-top:4px">' + c.tracks.slice(0, 30).map(t => t.number + '. ' + esc(t.title)).join(' · ') + '</div></div>' +
           '<button class="btn primary" data-act="rip-start" data-job="' + j.id + '" data-rel="' + c.release_mbid + '">' + icon('disc', 16) + ' Rip to library</button></div>').join('') + '</div>';
     } else {
       h += '<div class="notice warn">' + icon('warn') + '<div>MusicBrainz doesn\'t know this disc yet. Paste the MusicBrainz release link of your CD and Audarr will rip it as that release.</div></div>';
     }
-    h += '<div class="row" style="margin-top:12px"><input type="text" placeholder="…or paste a MusicBrainz release link/id" id="ripmb' + j.id + '" style="max-width:520px"><button class="btn" data-act="rip-start" data-job="' + j.id + '">Use this release</button>' +
+    h += '<div class="row ripmbrow"><input type="text" placeholder="…or paste a MusicBrainz release link/id" id="ripmb' + j.id + '"><button class="btn" data-act="rip-start" data-job="' + j.id + '">Use this release</button>' +
       '<span class="spacer"></span><button class="btn ghost" data-act="rip-eject" data-job="' + j.id + '">Eject</button></div>';
   } else {
     const c = j.chosen ? JSON.parse(j.chosen) : {};
     const titles = {}; (c.tracks || []).forEach(t => { titles[t.number] = t.title; });
     const keys = Object.keys(j.tracks || {}).sort((a, b) => a - b);
-    h += '<div class="row" style="gap:14px;margin-bottom:10px"><img src="https://coverartarchive.org/release/' + c.release_mbid + '/front-250" style="width:64px;height:64px;border-radius:6px;object-fit:cover" onerror="this.style.visibility=\'hidden\'"><div><b>' + esc(c.artist) + ' — ' + esc(c.title) + '</b><div class="small muted">' + esc(j.message || '') + '</div></div><span class="spacer"></span>' +
+    h += '<div class="ripalbum"><img src="https://coverartarchive.org/release/' + c.release_mbid + '/front-250" onerror="this.style.visibility=\'hidden\'"><div class="info"><b>' + ripArtist(c.artist, j.artist_id) + ' — ' + esc(c.title) + '</b><div class="small muted">' + esc(j.message || '') + '</div></div><span class="btns">' +
       (['queued', 'ripping'].includes(j.state) ? '<button class="btn" data-act="rip-cancel" data-job="' + j.id + '">Cancel</button>' : '') +
       (j.state === 'done' && j.album_id ? '<button class="btn primary" data-act="al-open" data-id="' + j.album_id + '">' + icon('list', 16) + ' Open album</button>' : '') +
-      (j.state === 'failed' ? '<button class="btn" data-act="rip-start" data-job="' + j.id + '" data-rel="' + c.release_mbid + '">Try again</button>' : '') + '</div>' +
-      '<table class="tracks"><tbody>' + keys.map(k => {
+      (j.state === 'failed' ? '<button class="btn" data-act="rip-start" data-job="' + j.id + '" data-rel="' + c.release_mbid + '">Try again</button>' : '') +
+      (j.artist_id ? '<a class="btn" href="#/artist/' + j.artist_id + '">' + icon('user', 16) + ' Artist</a>' : '') + '</span></div>' +
+      '<table class="tracks riptracks"><tbody>' + keys.map(k => {
         const t = j.tracks[k], pos = k - toc.first + 1, pct = t.pct || 0;
         const reads = (t.rips || []).length;
         const AR = {
@@ -75,8 +78,8 @@ function ripJob(j) {
         const ar = (AR ? '<span class="pill ' + AR[0] + '" title="' + esc(AR[2]) + '">' + esc(AR[1]) + '</span>' : (t.ar ? '<span class="pill">' + esc(t.ar) + '</span>' : '')) +
           (reads > 1 ? ' <span class="small dim" title="Times this track was read">×' + reads + '</span>' : '');
         const label = { queued: 'waiting', ripping: 'reading' + (t.speed ? ' · ' + t.speed + 'x' : ''), uploaded: 'ripped', encoded: 'encoded' }[t.state] || t.state || '';
-        return '<tr><td class="n">' + pos + '</td><td style="width:40%">' + esc(titles[pos] || ('Track ' + pos)) + '</td><td style="width:28%"><div class="bar ' + (t.state === 'ripping' ? 'blue' : '') + '"><i style="width:' + (['uploaded', 'encoded'].includes(t.state) ? 100 : pct) + '%"></i></div></td>' +
-          '<td class="small muted nowrap">' + esc(label) + (t.errors ? ' <span class="rej">' + t.errors + ' read errors</span>' : '') + '</td><td>' + ar + '</td></tr>';
+        return '<tr><td class="n">' + pos + '</td><td class="ttl">' + esc(titles[pos] || ('Track ' + pos)) + '</td><td class="prog"><div class="bar ' + (t.state === 'ripping' ? 'blue' : '') + '"><i style="width:' + (['uploaded', 'encoded'].includes(t.state) ? 100 : pct) + '%"></i></div></td>' +
+          '<td class="small muted nowrap lbl">' + esc(label) + (t.errors ? ' <span class="rej">' + t.errors + ' read errors</span>' : '') + '</td><td class="ar">' + ar + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
   return h;

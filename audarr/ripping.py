@@ -265,6 +265,12 @@ def _job_out(j):
     j = dict(j)
     for k, d in (('toc', {}), ('candidates', []), ('tracks', {}), ('result', {})):
         j[k] = db.jload(j.get(k), d)
+    # link to the artist page when the artist is in the library
+    lib = lambda mbid: (db.q1('SELECT id FROM artists WHERE mbid=?', (mbid,)) or {}).get('id') if mbid else None
+    for c in j['candidates']:
+        c['artist_id'] = lib(c.get('artist_mbid'))
+    al = db.q1('SELECT artist_id FROM albums WHERE id=?', (j['album_id'],)) if j.get('album_id') else None
+    j['artist_id'] = (al or {}).get('artist_id') or lib(db.jload(j.get('chosen'), {}).get('artist_mbid'))
     return j
 
 

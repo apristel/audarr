@@ -284,7 +284,8 @@ table.t .thumb { width: 38px; height: 38px; border-radius: 4px; object-fit: cove
   table.t td.cell-tight + td.cell-tight + td:not(.cell-tight) { flex: 1 1 50%; }
   table.t td.act { flex: 1 1 100%; text-align: left; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start; }
   table.t td.act:empty { display: none; }
-  table.t td.cell-half { flex: 1 1 40%; }
+  table.t td.cell-half { flex: 1 1 40%; min-width: 120px; }
+  table.t td select, table.t td input[type=text] { max-width: 100%; }
   table.t .thumb { width: 48px; height: 48px; }
   table.t td[style*="max-width"] { max-width: none !important; }
   .hide-sm { display: none !important; }
@@ -304,7 +305,10 @@ table.t .thumb { width: 38px; height: 38px; border-radius: 4px; object-fit: cove
   .modal > .body { padding: 14px; flex: 1; }
   .modal > footer { flex-wrap: wrap; padding: 10px 14px; position: sticky; bottom: 0; background: var(--panel); }
   .modal > footer .left { margin-right: 0; flex-wrap: wrap; width: 100%; }
-  .modal > footer .btn { flex: 1 1 auto; justify-content: center; }
+  .modal > footer .btn { flex: 1 1 auto; justify-content: center; padding: 8px 10px; font-size: 13.5px; min-height: 40px; }
+  .modal > footer { gap: 6px; }
+  .modal > footer .left { gap: 6px; }
+  .modal > footer .closebtn { display: none; }                      /* the header × closes it on a phone */
   .tabs { overflow-x: auto; flex-wrap: nowrap; }
   .tabs button { flex: none; }
 
@@ -325,6 +329,35 @@ table.t .thumb { width: 38px; height: 38px; border-radius: 4px; object-fit: cove
 }
 .agenda img { width: 48px; height: 48px; border-radius: 5px; object-fit: cover; flex: none; background: var(--panel2); }
 .agenda .ev { border-left: 0; background: none; white-space: normal; }
+
+/* rip page */
+.formact { margin-top: 12px; padding-left: 252px; }
+.riphead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 12px; }
+.riphead h3 { margin: 0; display: flex; align-items: center; gap: 8px; }
+.riphead .btns { margin-left: auto; display: flex; }
+.riphead .ripmeta { flex: 1 1 100%; order: 5; }
+.brk { word-break: break-all; }
+.ripcand { display: flex; gap: 14px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; align-items: flex-start; }
+.ripcand img { width: 84px; height: 84px; border-radius: 6px; object-fit: cover; background: var(--panel2); flex: none; }
+.ripcand .info, .ripalbum .info { flex: 1; min-width: 0; }
+.ripmbrow { margin-top: 12px; flex-wrap: wrap; gap: 8px; } .ripmbrow input { flex: 1 1 260px; max-width: 520px; }
+.ripmbrow .spacer { flex: 1; }
+.ripalbum { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; }
+.ripalbum img { width: 64px; height: 64px; border-radius: 6px; object-fit: cover; flex: none; }
+.ripalbum .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.riptracks td.ttl { width: 40%; } .riptracks td.prog { width: 28%; }
+@media (max-width: 900px) { .formact { padding-left: 0; } }
+@media (max-width: 700px) {
+  .ripcand { flex-wrap: wrap; } .ripcand img { width: 64px; height: 64px; } .ripcand .info { flex: 1 1 calc(100% - 80px); }
+  .ripcand > .btn { flex: 1 1 100%; justify-content: center; }
+  .ripmbrow input { max-width: none; flex: 1 1 100%; } .ripmbrow .btn { flex: 1 1 auto; justify-content: center; } .ripmbrow .spacer { display: none; }
+  .ripalbum { flex-wrap: wrap; } .ripalbum .info { flex: 1 1 calc(100% - 80px); }
+  .ripalbum .btns { flex: 1 1 100%; } .ripalbum .btns .btn { flex: 1 1 auto; justify-content: center; }
+  .riptracks tr { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 8px 0; }
+  .riptracks td { padding: 0; } .riptracks td.n { grid-column: 1; grid-row: 1 / span 2; align-self: start; padding-top: 1px; text-align: right; }
+  .riptracks td.ttl { grid-column: 2; grid-row: 1; width: auto; } .riptracks td.ar { grid-column: 3; grid-row: 1; text-align: right; }
+  .riptracks td.prog { grid-column: 2; grid-row: 2; width: auto; } .riptracks td.lbl { grid-column: 3; grid-row: 2; text-align: right; }
+}
 
 /* import from Lidarr */
 .ldopts { display: grid; gap: 8px; }

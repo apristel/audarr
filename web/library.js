@@ -23,9 +23,12 @@ function libRender(el, arts) {
   list.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * LIB.dir; });
   const tot = arts.reduce((t, a) => { t.tracks += a.track_file_count; t.size += a.size_on_disk; t.mon += a.monitored ? 1 : 0; return t; }, { tracks: 0, size: 0, mon: 0 });
   el.innerHTML = '<div class="toolbar">' +
-    tbtn('lib-refresh', 'refresh', 'Update all') + tbtn('lib-rss', 'activity', 'RSS sync') + tbtn('lib-search', 'search', 'Search all missing') + tbtn('lib-organize', 'folder', 'Organize library') +
-    '<span class="sep"></span>' + tbtn('lib-select', 'select', LIB.select ? 'Done editing' : 'Mass editor', LIB.select ? 'class="tbtn on"' : '') +
-    (LIB.select ? tbtn('lib-edit', 'edit', 'Edit ' + libSelected.size, libSelected.size ? '' : 'disabled') + tbtn('lib-del', 'trash', 'Delete', libSelected.size ? '' : 'disabled') : '') +
+    (LIB.select ?      // mass editor: its buttons come first so they're on screen on a phone
+      tbtn('lib-select', 'check', 'Done', 'class="tbtn on"') +
+      tbtn('lib-pickall', 'select', libSelected.size && libSelected.size === list.length ? 'Select none' : 'Select all (' + list.length + ')') +
+      tbtn('lib-edit', 'edit', 'Edit ' + libSelected.size, libSelected.size ? '' : 'disabled') + tbtn('lib-del', 'trash', 'Delete', libSelected.size ? '' : 'disabled') + '<span class="sep"></span>' :
+      tbtn('lib-refresh', 'refresh', 'Update all') + tbtn('lib-rss', 'activity', 'RSS sync') + tbtn('lib-search', 'search', 'Search all missing') + tbtn('lib-organize', 'folder', 'Organize library') +
+      '<span class="sep"></span>' + tbtn('lib-select', 'select', 'Mass editor')) +
     '<span class="grow"></span>' +
     (LIB.view === 'posters' ? '<input type="range" min="120" max="260" value="' + LIB.size + '" id="psize" title="Poster size" class="hide-sm" style="width:90px">' : '') +
     tbtn('lib-view', LIB.view === 'posters' ? 'table' : 'grid', LIB.view === 'posters' ? 'Table' : 'Posters') +
@@ -93,6 +96,8 @@ function massEdit(ids) {
     { k: 'monitored', label: 'Monitored', type: 'select', options: [['', 'No change'], ['1', 'Monitored'], ['0', 'Unmonitored']] },
     { k: 'quality_profile_id', label: 'Quality profile', type: 'select', options: [['', 'No change']].concat(S.profiles.map(p => [p.id, p.name])) },
     { k: 'metadata_profile_id', label: 'Metadata profile', type: 'select', options: [['', 'No change']].concat(S.mprofiles.map(p => [p.id, p.name])) },
+    { k: 'albums', label: 'Albums', type: 'select', options: [['', 'No change'], ['all', 'Monitor all albums'], ['missing', 'Monitor albums I don\'t have yet'], ['none', 'Unmonitor all albums']],
+      help: 'Applies to every album currently listed for these artists. Monitoring albums also monitors the artist. Nothing is searched until you press Search.' },
     { k: 'monitor_new', label: 'Monitor new albums', type: 'select', options: [['', 'No change'], ['all', 'All new albums'], ['none', 'None']] },
     { k: 'root_folder_id', label: 'Root folder', type: 'select', options: [['', 'No change']].concat(S.roots.map(r => [r.id, r.path])), help: 'Changing the root folder points the artists at the new location; tick "move files" to move them.' },
     { k: 'move_files', label: 'Move files', type: 'checkbox' }
@@ -100,10 +105,10 @@ function massEdit(ids) {
   m.querySelector('[data-ok]').onclick = async () => {
     const v = readForm(m), body = { ids: ids };
     if (v.monitored !== '') body.monitored = v.monitored === '1';
-    ['quality_profile_id', 'metadata_profile_id', 'root_folder_id', 'monitor_new'].forEach(k => { if (v[k] !== '') body[k] = v[k]; });
+    ['quality_profile_id', 'metadata_profile_id', 'root_folder_id', 'monitor_new', 'albums'].forEach(k => { if (v[k] !== '') body[k] = v[k]; });
     body.move_files = v.move_files;
-    await PUT('/artist/editor', body);
-    closeModal(m); toast('Updated ' + ids.length + ' artists'); libSelected.clear(); route();
+    const r = await PUT('/artist/editor', body);
+    closeModal(m); toast('Updated ' + ids.length + ' artists' + (r.albums ? ' · ' + r.albums + ' albums ' + (v.albums === 'none' ? 'unmonitored' : 'monitored') : '')); libSelected.clear(); route();
   };
 }
 
@@ -378,7 +383,7 @@ page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
   a.albums.forEach(al => { const g = al.album_type + (al.secondary_types.length ? ' · ' + al.secondary_types.join(', ') : ''); (groups[g] = groups[g] || []).push(al); });
   const order = Object.keys(groups).sort((x, y) => (x === 'Album' ? -1 : y === 'Album' ? 1 : x.localeCompare(y)));
   el.innerHTML = '<div class="toolbar">' + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + tbtn('ar-rename', 'folder', 'Organize') +
-    '<span class="sep"></span>' + tbtn('ar-edit', 'edit', 'Edit') + tbtn('ar-delete', 'trash', 'Delete') + '<span class="grow"></span>' +
+    '<span class="sep"></span>' + tbtn('ar-monevery', 'bookmarkf', 'Monitor all albums') + tbtn('ar-edit', 'edit', 'Edit') + tbtn('ar-delete', 'trash', 'Delete') + '<span class="grow"></span>' +
     tbtn('ar-expand', 'chevd', 'Expand all') + tbtn('ar-collapse', 'chevron', 'Collapse all') + '</div>' +
     '<div class="hero"><div class="bg" style="background-image:url(' + B + '/api/v1/mediacover/artist/' + a.id + ')"></div><div class="in">' +
     '<img class="pic" src="' + B + '/api/v1/mediacover/artist/' + a.id + '" onerror="this.style.visibility=\'hidden\'">' +
@@ -428,6 +433,13 @@ ACT['ar-collapse'] = () => { const o = {}; $$('.albumgroup').forEach(x => { o[x.
 ACT['ar-mon'] = async () => { const a = window._artist; await PUT('/artist/' + a.id, { monitored: !a.monitored }); toast(a.name + (a.monitored ? ' unmonitored' : ' monitored')); refreshPage(); };
 ACT['ar-refresh'] = b => { b.classList.add('spin'); return command('RefreshArtist', { artist_id: window._artist.id }, 'Refresh ' + window._artist.name); };
 ACT['ar-search'] = () => command('ArtistSearch', { artist_id: window._artist.id }, 'Search ' + window._artist.name);
+ACT['ar-monevery'] = async () => {
+  const a = window._artist, n = a.albums.filter(al => !al.monitored).length;
+  if (!n && a.monitored) { toast('Every album is already monitored'); return; }
+  const r = await PUT('/artist/editor', { ids: [a.id], albums: 'all' });
+  toast('Monitoring all ' + a.albums.length + ' albums' + (r.albums ? ' (' + r.albums + ' newly)' : '') + ' — press Search monitored to look for them');
+  refreshPage();
+};
 ACT['ar-monall'] = async b => {
   const ids = window._artist.albums.filter(al => (al.album_type + (al.secondary_types.length ? ' · ' + al.secondary_types.join(', ') : '')) === b.dataset.g).map(al => al.id);
   await PUT('/album/monitor', { ids: ids, monitored: b.dataset.on === '1' }); refreshPage();

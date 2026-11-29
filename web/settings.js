@@ -152,7 +152,7 @@ page(/^\/settings\/indexers$/, async (m, el) => {
     '<div class="cards">' + ixs.map(i => '<div class="card" data-act="ix-edit" data-id="' + i.id + '"><b>' + esc(i.name) + '</b><div class="small muted mono ellipsis">' + esc(i.settings.url || '') + '</div><div class="tags">' +
       (i.enabled ? '' : '<span class="pill err">disabled</span>') + (i.rss ? '<span class="pill ok">RSS</span>' : '') + (i.search ? '<span class="pill ok">Search</span>' : '') + '<span class="pill">priority ' + i.priority + '</span></div></div>').join('') +
     '<div class="card add" data-act="ix-edit" data-id="">+</div></div><h2>Import from Prowlarr</h2><div class="section">' + formHtml([{ k: 'url', label: 'Prowlarr URL', ph: 'http://192.168.1.10:9696' }, { k: 'api_key', label: 'Prowlarr API key', type: 'password' }]) +
-    '<div style="margin-top:12px;padding-left:252px"><button class="btn" data-act="ix-prowlarr">' + icon('import', 16) + ' Import usenet indexers</button></div></div></div>';
+    '<div class="formact"><button class="btn" data-act="ix-prowlarr">' + icon('import', 16) + ' Import usenet indexers</button></div></div></div>';
   window._ixs = ixs;
 });
 function testBtn(act) { return '<button class="btn" data-act="' + act + '" style="margin-right:auto">' + icon('check', 16) + ' Test</button>'; }
@@ -296,7 +296,7 @@ page(/^\/settings\/metadata$/, async (m, el) => {
       { k: 'refresh_interval_h', label: 'Refresh artists every (hours)', type: 'number' },
       { k: 'use_deezer_images', label: 'Artist photos from Deezer', type: 'checkbox', help: 'MusicBrainz has no artist images; Deezer\'s are free and need no key.' },
       { k: 'use_wikipedia_overview', label: 'Artist biography from Wikipedia', type: 'checkbox' }
-    ]), flat({ metadata: S.config.metadata })) + '<div style="margin-top:14px;padding-left:252px"><button class="btn" data-act="md-test">' + icon('check', 16) + ' Test</button></div></div>');
+    ]), flat({ metadata: S.config.metadata })) + '<div class="formact"><button class="btn" data-act="md-test">' + icon('check', 16) + ' Test</button></div></div>');
   ACT['set-save'] = () => saveSection('metadata', el);
 });
 ACT['md-test'] = async () => {
