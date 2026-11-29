@@ -4,7 +4,8 @@
 
 <p align="center">
   <b>A self-hosted music collection manager for Usenet — Lidarr, but working.</b><br>
-  One entry per artist → each real album once → every track verified · CD ripping from any PC
+  One entry per artist → each real album once → every track verified · CD ripping from any PC<br>
+  <sub>by <a href="https://github.com/apristel">apristel</a> · <a href="https://apristel.github.io/audarr/">website</a> · <a href="https://github.com/apristel/audarr/releases/latest">download</a></sub>
 </p>
 
 <p align="center">
@@ -12,6 +13,8 @@
   <img src="https://img.shields.io/badge/python-3.11%2B-3c8fdc?style=flat-square" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
+  <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
+  <img src="https://img.shields.io/badge/tests-94%20passing-19b37a?style=flat-square" alt="94 tests passing">
   <img src="https://img.shields.io/badge/version-0.9.3-9a7be6?style=flat-square" alt="v0.9.3">
 </p>
 
@@ -63,8 +66,9 @@ built around getting those two things right.
 
 ## Features
 
-**Library** — poster & table views, sorting, filters, mass editor · Add New (MusicBrainz search) · Library Import
-(adopt existing folders) · Import from Lidarr · owned EPs/singles/live albums outside your profile are tracked automatically · Organize
+**Library** — poster & table views, sorting, filters · mass editor with *Select all* and *monitor all / missing / none*
+albums · *Monitor all albums* per artist · Add New (MusicBrainz search) · Library Import (adopt existing folders, or
+*Import all*) · Import from Lidarr (live, or from a Lidarr backup zip — keys included) · owned EPs/singles/live albums outside your profile are tracked automatically · Organize
 (one folder per album, renamed to your format, duplicates merged — always previewed first) · Wrong Files → Reconcile
 (other edition / other album / duplicate / other artist — fixed and re-searched) · Calendar
 
@@ -75,9 +79,21 @@ remote path mappings · blocklist · failed-download handling
 **Importing** — tracklist matching (tags + filenames, decorations like "(Produced By …)" ignored) · edition picker per
 album · zip/rar/7z unpacking · rename tokens · move/copy/hardlink · permissions · recycle bin · cover art & extras
 
-**CD ripping** — ripping stations on any Windows PC (one small program, nothing installed) · MusicBrainz Disc ID ·
+**CD ripping** — ripping stations on any Windows PC (one small program, nothing installed, paired with a code) · the
+Audarr PC's own drive as the built-in *This PC* station · MusicBrainz Disc ID ·
 drive read-offset correction · AccurateRip v1/v2 verification · automatic re-reads of tracks that don't verify (drive
 cache flushed) · test & copy for unknown discs · FLAC with full MusicBrainz tags and cover art
+
+**Runs anywhere** — Docker (amd64) · Unraid template · Windows installer (as a service, or at sign-in for NAS shares;
+switchable later) · installable PWA with a real phone layout · behind Cloudflare / IIS / nginx
+
+**Metadata** — public MusicBrainz, or your own mirror as an explicit choice (Settings › Metadata checks it before
+switching; [guide + script](docs/musicbrainz-mirror.md)) · international names matched properly (Røyksopp,
+*Ágætis byrjun*, Beyoncé, KoЯn) · artist photos (Deezer) and biographies (Wikipedia)
+
+**Safe by default** — home-network only until you set a password · forwarded addresses believed only from your own
+proxy · cross-site requests refused · sign-in lockout · sessions end on password change · deletes limited to album
+folders and download leftovers, never a root folder · executables in releases refused · every rule covered by tests
 
 **Everything else** — Queue / History / Blocklist · health checks · tasks · logs · scheduled backups with one-click
 restore (also from a file — move a Docker install to Windows or back) · Webhook & Plex
@@ -200,10 +216,22 @@ The ripper (`ripper/`) is a .NET Framework 4.8 console app; `dotnet build -c Rel
 
 ## Roadmap
 
-- Code-signed ripper, macOS/Linux ripping stations
+- Code-signed ripper and installer, macOS/Linux ripping stations
 - Import lists (Last.fm, Spotify)
 - Per-track manual matching in Manual Import
 - Multi-architecture (ARM) images
+
+Ideas and bug reports are welcome: [open an issue](https://github.com/apristel/audarr/issues/new/choose). Security
+problems: please report them [privately](SECURITY.md).
+
+## Made by
+
+Audarr is written and maintained by **[apristel](https://github.com/apristel)**: a home-lab music manager built because
+the existing one kept grabbing TV episodes and calling them albums. If it sorts out your library too, a ⭐ on the repo
+is the nicest way to say so.
+
+[Website](https://apristel.github.io/audarr/) · [Releases](https://github.com/apristel/audarr/releases) ·
+[Changelog](CHANGELOG.md) · [Issues](https://github.com/apristel/audarr/issues)
 
 ## License
 
