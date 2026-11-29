@@ -3,6 +3,7 @@ import argparse
 import os
 import signal
 import sys
+import time
 
 from . import config, db, jobs, quality
 from .util import setup_logging
@@ -38,6 +39,8 @@ def main(argv=None):
     if args.config:
         config.CONFIG_DIR = os.path.abspath(args.config)
     os.makedirs(config.CONFIG_DIR, exist_ok=True)
+    from . import restore
+    restored = restore.apply_pending()                     # a backup restore staged before the restart
     cfg = config.load()
     if args.port:
         cfg['host']['port'] = args.port
@@ -45,9 +48,18 @@ def main(argv=None):
     L = setup_logging(cfg['host']['log_level'])
     seed()
     from . import api   # noqa: F401  (registers routes)
-    try:
-        srv = api.bind()
-    except OSError as e:
+    if restored:
+        L.info('Backup restored')
+    srv = None
+    for attempt in range(20 if os.environ.pop('AUDARR_RESTARTED', None) else 1):
+        try:
+            srv = api.bind()
+            break
+        except OSError as e:
+            err = e
+            time.sleep(0.5)                                # after a restart the old process may still hold the port
+    if srv is None:
+        e = err
         L.error('Cannot listen on port %s: %s (is another Audarr already running?)', cfg['host']['port'], e)
         sys.exit(1)
     if not args.no_jobs:

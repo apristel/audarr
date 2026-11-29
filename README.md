@@ -77,7 +77,8 @@ album · zip/rar/7z unpacking · rename tokens · move/copy/hardlink · permissi
 drive read-offset correction · AccurateRip v1/v2 verification · automatic re-reads of tracks that don't verify (drive
 cache flushed) · test & copy for unknown discs · FLAC with full MusicBrainz tags and cover art
 
-**Everything else** — Queue / History / Blocklist · health checks · tasks · logs · backups · Webhook & Plex
+**Everything else** — Queue / History / Blocklist · health checks · tasks · logs · scheduled backups with one-click
+restore (also from a file — move a Docker install to Windows or back) · Webhook & Plex
 notifications · forms/basic login + API key · dark & light themes · REST API (`/api/v1`) · durable SQLite job queue
 (work survives restarts) · pure Python standard library, no dependencies
 

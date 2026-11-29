@@ -313,10 +313,13 @@ def _housekeeping():
 
 
 @handler('Backup')
-def backup(manual=False):
+def backup(manual=False, label=''):
     d = config.path('Backups', 'manual' if manual else 'scheduled')
     os.makedirs(d, exist_ok=True)
-    name = os.path.join(d, 'audarr_backup_%s.zip' % time.strftime('%Y.%m.%d_%H.%M.%S'))
+    stem = 'audarr_backup_%s%s' % (time.strftime('%Y.%m.%d_%H.%M.%S'), label)
+    name, n = os.path.join(d, stem + '.zip'), 2
+    while os.path.exists(name):                        # never overwrite (two backups in the same second)
+        name = os.path.join(d, '%s_%d.zip' % (stem, n)); n += 1
     tmpdb = config.path('backup.db.tmp')
     src = sqlite3.connect(config.path('audarr.db'))
     dst = sqlite3.connect(tmpdb)

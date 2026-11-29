@@ -32,12 +32,41 @@ ACT['t-run'] = b => command(b.dataset.n, {}, b.dataset.n.replace(/([a-z])([A-Z])
 
 page(/^\/system\/backup$/, async (m, el) => {
   const rows = await GET('/system/backup');
-  el.innerHTML = '<div class="toolbar">' + tbtn('b-now', 'backup', 'Back up now') + '</div><div class="page"><h1>Backups</h1><p class="muted">A backup holds the database and settings (not your music). Restore by stopping Audarr and unzipping one into the config folder.</p>' +
+  el.innerHTML = '<div class="toolbar">' + tbtn('b-now', 'backup', 'Back up now') + tbtn('b-upload', 'import', 'Restore from file') + '</div><div class="page"><h1>Backups</h1><p class="muted">A backup holds the database and settings (not your music). <b>Restore</b> puts Audarr back the way it was at that moment and restarts it — your current state is backed up first, so a restore can be undone. A backup from another Audarr (say, Docker → Windows) works too: use <b>Restore from file</b>.</p>' +
     (!rows.length ? '<div class="empty">' + icon('backup') + '<h2>No backups yet</h2></div>' : '<div class="tablewrap"><table class="t"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Date</th><th></th></tr></thead><tbody>' +
-      rows.map(r => '<tr><td><a href="' + B + '/api/v1/system/backup/' + r.type + '/' + encodeURIComponent(r.name) + '">' + esc(r.name) + '</a></td><td>' + esc(r.type) + '</td><td>' + size(r.size) + '</td><td>' + new Date(r.time * 1000).toLocaleString() + '</td><td class="act"><button class="iconbtn" data-act="b-del" data-t="' + r.type + '" data-n="' + esc(r.name) + '">' + icon('trash') + '</button></td></tr>').join('') +
+      rows.map(r => '<tr><td><a href="' + B + '/api/v1/system/backup/' + r.type + '/' + encodeURIComponent(r.name) + '">' + esc(r.name) + '</a></td><td>' + esc(r.type) + '</td><td>' + size(r.size) + '</td><td>' + new Date(r.time * 1000).toLocaleString() + '</td><td class="act"><button class="btn sm" data-act="b-restore" data-t="' + r.type + '" data-n="' + esc(r.name) + '">' + icon('refresh', 14) + ' Restore</button> <button class="iconbtn" data-act="b-del" data-t="' + r.type + '" data-n="' + esc(r.name) + '">' + icon('trash') + '</button></td></tr>').join('') +
       '</tbody></table></div>') + '</div>';
 });
 ACT['b-now'] = async () => { const r = await POST('/system/backup'); toast('Backup created: ' + r.file); refreshPage(); };
+async function restoreRun(send, label) {
+  const ok = await confirmBox('Restore ' + label + '?', 'Audarr will go back to how it was when this backup was made — artists, albums, history and all settings. Your music files are not touched. The current state is saved as a new backup first, and Audarr restarts (about 10 seconds).', 'Restore', true);
+  if (!ok) return;
+  const m = modal('Restoring', '<div class="notice info">' + icon('refresh') + '<div id="rsmsg">Checking the backup…</div></div>', { footer: false });
+  let r;
+  try { r = await send(); }
+  catch (e) { closeModal(m); toast(e.message, 'err'); return; }
+  $('#rsmsg', m).innerHTML = 'Backup is good (' + r.artists + ' artists). Current state saved as <span class="mono">' + esc(r.safety_backup) + '</span>.<br>Restarting Audarr…';
+  await new Promise(x => setTimeout(x, 4000));
+  for (let i = 0; i < 60; i++) {
+    try { const res = await fetch(B + '/ping', { cache: 'no-store' }); if (res.ok) { location.reload(); return; } } catch (e) {}
+    await new Promise(x => setTimeout(x, 1000));
+  }
+  $('#rsmsg', m).innerHTML = 'Audarr hasn\'t come back yet. If it runs as a Windows service it may take a little longer; otherwise start it again.';
+}
+ACT['b-restore'] = b => restoreRun(() => POST('/system/backup/restore', { type: b.dataset.t, name: b.dataset.n }), b.dataset.n);
+ACT['b-upload'] = () => {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.zip,application/zip';
+  inp.onchange = () => {
+    const f = inp.files[0]; if (!f) return;
+    restoreRun(async () => {
+      const res = await fetch(B + '/api/v1/system/backup/restore', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/zip' }, body: f });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || ('Restore failed (' + res.status + ')'));
+      return j;
+    }, f.name);
+  };
+  inp.click();
+};
 ACT['b-del'] = async b => { await DEL('/system/backup/' + b.dataset.t + '/' + encodeURIComponent(b.dataset.n)); refreshPage(); };
 
 let logPage = 1, logLevel = '';

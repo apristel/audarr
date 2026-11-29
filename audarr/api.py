@@ -150,6 +150,8 @@ class Handler(BaseHTTPRequestHandler):
             return {}
         raw = self.rfile.read(n)
         ct = self.headers.get('Content-Type') or ''
+        if 'application/zip' in ct or 'application/octet-stream' in ct:
+            return {'_raw': raw}
         if 'application/x-www-form-urlencoded' in ct:
             return {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
         try:
@@ -393,6 +395,27 @@ def backup_file(h, q, b, kind, name):
         raise ApiError(404, 'not found')
     with open(p, 'rb') as f:
         return (f.read(), 'application/zip', {'Content-Disposition': 'attachment; filename="%s"' % name})
+
+
+@route('POST', '/system/backup/restore')
+def backup_restore(h, q, b):
+    """Restore a stored backup ({type, name}) or an uploaded zip (Content-Type: application/zip). Audarr restarts."""
+    from . import restore
+    if b.get('_raw') is not None:
+        data = b['_raw']
+    else:
+        kind, name = b.get('type'), b.get('name') or ''
+        if kind not in ('scheduled', 'manual') or '/' in name or '\\' in name or not name.endswith('.zip'):
+            raise ApiError(400, 'bad backup name')
+        p = config.path('Backups', kind, name)
+        if not os.path.isfile(p):
+            raise ApiError(404, 'backup not found')
+        with open(p, 'rb') as f:
+            data = f.read()
+    try:
+        return restore.stage(data)
+    except ValueError as e:
+        raise ApiError(400, str(e))
 
 
 @route('DELETE', '/system/backup/{kind}/{name}')
