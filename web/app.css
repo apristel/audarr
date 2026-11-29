@@ -308,7 +308,10 @@ table.t .thumb { width: 38px; height: 38px; border-radius: 4px; object-fit: cove
   .modal > footer .btn { flex: 1 1 auto; justify-content: center; padding: 8px 10px; font-size: 13.5px; min-height: 40px; }
   .modal > footer { gap: 6px; }
   .modal > footer .left { gap: 6px; }
-  .modal > footer .closebtn { display: none; }                      /* the header × closes it on a phone */
+  .modal > footer .closebtn { display: none; }
+  .modal > header h2 { overflow-wrap: anywhere; min-width: 0; }
+  .overlay:has(> .modal.confirm) { align-items: center; padding: 14px; }       /* a yes/no question: a card, not a full screen */
+  .modal.confirm { min-height: 0; border-radius: 14px; border: 1px solid var(--line2); }                      /* the header × closes it on a phone */
   .tabs { overflow-x: auto; flex-wrap: nowrap; }
   .tabs button { flex: none; }
 

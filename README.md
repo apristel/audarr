@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/python-3.11%2B-3c8fdc?style=flat-square" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
-  <img src="https://img.shields.io/badge/version-0.9.1-9a7be6?style=flat-square" alt="v0.9.0">
+  <img src="https://img.shields.io/badge/version-0.9.1-9a7be6?style=flat-square" alt="v0.9.1">
 </p>
 
 <p align="center">
@@ -58,6 +58,8 @@ built around getting those two things right.
 
 <p align="center"><img src="docs/screenshots/phones.png" alt="Audarr on a phone" width="80%"><br>
 <b>Installable on your phone</b> — a real mobile layout and a PWA you can add to your home screen.</p>
+
+<p align="center"><img src="docs/screenshots/phones-0.9.1.png" alt="Rip CD, mass editor and restore on a phone" width="100%"></p>
 
 ## Features
 
@@ -113,6 +115,15 @@ services:
     restart: unless-stopped
 ```
 
+**Windows:** download **[AudarrSetup.exe](https://github.com/apristel/audarr/releases/latest)** from the latest release
+and run it. Python, FLAC and 7-Zip are bundled — nothing else to install. The installer asks one question:
+
+- **Start when I sign in** — pick this if your music is on a **network share** (NAS, `\\server\Music`, mapped drive).
+- **Windows service** — runs before anyone signs in, but can only see local disks.
+
+You can switch later in Settings. Settings and the database live in `C:\ProgramData\Audarr`; upgrading is running the
+newer installer. The CD drive in that PC works straight away as the **This PC** ripping station.
+
 **Unraid:** Docker → *Add Container* → *Template repositories*, add
 `https://github.com/apristel/audarr`, then pick **Audarr** — or paste the template URL
 `https://raw.githubusercontent.com/apristel/audarr/main/unraid/audarr.xml`. Map *Downloads* to the same share your
@@ -129,6 +140,18 @@ Open `http://your-server:8690` and:
 
 Build it yourself: `docker build -t audarr .` — or without Docker: `python3 -m audarr --config ./config` (Python 3.11+, no packages needed; `flac` and `7z` on the PATH
 enable CD ripping and packed releases).
+
+### Coming from Lidarr
+
+<img src="docs/screenshots/lidarr-import.jpg" alt="Import from Lidarr" width="100%">
+
+**Library Import › Import from Lidarr** reads a running Lidarr (URL + API key) or a **Lidarr backup zip** and brings
+over your artists with each album's monitored state, quality and metadata profiles, indexers, download clients and
+remote path mappings. Lidarr is only read — keep it running side by side until you're happy. A backup zip also carries
+the indexer keys and passwords that Lidarr's API hides; with a live Lidarr you type those in during the import.
+
+**Backups** (System › Backup) restore with one click, or from a file — the same way to move Audarr between Docker and
+Windows.
 
 **Tip:** point **Settings › Metadata** at your own [MusicBrainz mirror](https://github.com/metabrainz/musicbrainz-docker)
 for instant, unlimited lookups (artist search can stay on the public server).

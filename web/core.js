@@ -160,7 +160,7 @@ function closeModal(o) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalStack.length) closeModal(); });
 function confirmBox(title, text, okLabel, danger, extra) {
   return new Promise(res => {
-    const m = modal(esc(title), '<p style="margin:0">' + text + '</p>' + (extra || ''), {
+    const m = modal(esc(title), '<p style="margin:0">' + text + '</p>' + (extra || ''), { cls: 'confirm',
       footer: '<button class="btn" data-close>Cancel</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-ok>' + esc(okLabel || 'OK') + '</button>',
       onClose: () => res(null), noFocus: true
     });
