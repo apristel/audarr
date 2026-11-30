@@ -99,6 +99,12 @@ class Discovery(unittest.TestCase):
         _, state = discover._state(); state['similar'] = [self.card('Aerosmith', ART)]
         self.add_artist(); self.assertEqual(discover.feed()['similar'], [])
 
+    def test_removing_custom_inspiration_stops_its_cached_recommendations(self):
+        discover.seed(ART, 'Aerosmith'); _, state = discover._state(); state['similar'] = [self.card()]
+        self.assertEqual(len(discover.feed()['similar']), 1)
+        discover.seed(ART, 'Aerosmith', remove=True)
+        self.assertEqual(discover.feed()['similar'], [])
+
 
 if __name__ == '__main__':
     unittest.main()

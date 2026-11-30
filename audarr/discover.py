@@ -165,12 +165,18 @@ def feed(refresh=False):
         data = copy.deepcopy(state)
         refreshing = path in _running or bool(due and (custom or library_seeds) and state['signature'] != signature)
     hidden = prefs['hidden']
+    inspirations = {norm(s['name']) for s in custom + library_seeds}
     seen = set()
     def visible(rows):
         out = []
         for row in rows:
             if row['key'] in hidden or row['key'] in seen or row.get('mbid') in ids or norm(row['name']) in names:
                 continue
+            if row.get('seeds'):
+                current_seeds = [name for name in row['seeds'] if norm(name) in inspirations]
+                if not current_seeds:
+                    continue
+                row = dict(row, seeds=current_seeds, reason=('Because you like ' if row['source'] == 'similar' else 'A different direction from ') + current_seeds[0])
             seen.add(row['key']); out.append(row)
             if len(out) == 18:
                 break
