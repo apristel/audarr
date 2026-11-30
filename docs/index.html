@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Audarr — your music, sorted</title>
-<meta name="description" content="Audarr is a self-hosted music collection manager for Usenet: one entry per artist, each real album once, every track verified, CD ripping from any PC, and a one-click move from Lidarr.">
+<meta name="description" content="Audarr is a self-hosted music collection manager for Usenet: one entry per artist, each real album once, individual song selection, read-only YouTube Music library import, CD ripping, and a one-click move from Lidarr.">
 <meta property="og:title" content="Audarr — your music, sorted">
-<meta property="og:description" content="Self-hosted music manager for Usenet. Lidarr, but working. Docker, Unraid and Windows.">
+<meta property="og:description" content="Self-hosted music manager for Usenet. Lidarr, but working. Choose songs, browse music likes and playlists. Docker, Unraid and Windows.">
 <meta property="og:image" content="https://apristel.github.io/audarr/banner.png">
 <meta name="theme-color" content="#0f1114">
 <link rel="icon" href="logo.svg">
@@ -103,15 +103,16 @@
     <a class="btn primary" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Get Audarr</a>
     <a class="btn" href="https://github.com/apristel/audarr"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>View on GitHub</a>
   </div>
-  <div class="meta">Free &amp; open source (GPL-3.0) · Docker · Unraid · Windows · no dependencies</div>
+  <div class="meta">Free &amp; open source (GPL-3.0) · Docker · Unraid · Windows · version 0.9.9</div>
   <div class="shot"><img src="demo.gif" alt="Audarr: library, artist page, album files and a verified CD rip" loading="eager"></div>
 </div></header>
 
 <section id="why"><div class="wrap">
   <h2>Built around getting it right</h2>
-  <p class="sub">Add an artist to most music managers and you get hundreds of “albums” — and grabs that turn out to be a TV episode, a remix single or another band's record.</p>
+  <p class="sub">Audarr started with one frustration: adding an artist in Lidarr. The same artist came back several times with nothing to tell the entries apart, and the wrong pick brought the wrong discography. In Audarr, finding the right artist is the easy part, and everything else follows from it.</p>
   <div class="vs">
     <div class="h">The usual problem</div><div class="h">What Audarr does</div>
+    <div>Adding an artist: the same name listed several times, no way to tell which one you want</div><div><b>One result per real artist</b>, each with a photo, MusicBrainz's description (“Brighton UK two piece rock band”), type, country and start year, and <b>In library</b> when you have them. Renamed artists (Ye, formerly Kanye West) are found under every name.</div>
     <div>An artist becomes hundreds of entries: editions, reissues, bootlegs, singles</div><div><b>One entry per artist</b>, and under it <b>each real album once</b> — every edition folded in, filtered by a metadata profile — studio albums only, or add EPs, live, soundtracks.</div>
     <div>It grabs the wrong thing</div><div>A <b>decision engine</b> with ~25 rules, each with a plain-English reason you can read in interactive search.</div>
     <div>A single track gets imported as “the album”</div><div>Imports only when the files <b>match the album's tracklist</b> — otherwise it waits, with the reason and <i>Import anyway</i>.</div>
@@ -122,6 +123,14 @@
 </div></section>
 
 <section id="features" style="padding-top:20px"><div class="wrap">
+  <h2>Choose the songs you want</h2>
+  <p class="sub">New in 0.9.9: select individual tracks and bring your YouTube favorites into the same manual download flow.</p>
+  <div class="grid" style="margin-bottom:40px">
+    <article class="card"><span class="tag">Song selection</span><h3>One song, or a whole shortlist</h3><p>Open an artist or album, filter its songs, select one or several, then review Usenet releases before downloading. Only the selected songs enter your library. Packed NZBs may still require the full release download.</p></article>
+    <article class="card"><span class="tag">YouTube Music</span><h3>Your favorites, ready to browse</h3><p>Import liked-song and playlist exports, or connect with Google to browse music likes and playlists you own. Filter, find artists, and choose what to download. Importing and refreshing never start downloads.</p></article>
+    <article class="card"><span class="tag">Read-only access</span><h3>A code, a click, connected</h3><p>Copy a short code, finish sign-in at Google, and Audarr refreshes automatically. No cookie copying. Log out whenever you want and keep your imported library. Server owners configure a Google OAuth client once.</p></article>
+  </div>
+  <p class="sub">Google's read-only API includes liked music videos and owned playlists. Some playlists saved from other creators and song details need file import. <a href="https://github.com/apristel/audarr/blob/main/docs/song-selection-youtube-preview.md">Setup and limitations</a> · <a href="https://github.com/apristel/audarr/releases/tag/v0.9.9">What's new in 0.9.9</a></p>
   <div class="feature">
     <div class="txt"><span class="tag">Interactive search</span><h3>Search that explains itself</h3>
       <p>Every release gets a score, a quality and — when it's rejected — the reason in plain English: a TV episode named like the album, a single, a VA compilation, another album by the same band, password-protected junk.</p>
@@ -164,7 +173,7 @@
   </div>
 
   <h2 style="margin-top:80px">Everything you expect from an *arr</h2>
-  <p class="sub">And no dependencies — pure Python standard library.</p>
+  <p class="sub">A standard-library core, with Google sign-in included in Docker and Windows.</p>
   <div class="grid">
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><h3>Getting music</h3><p>Automatic, RSS and scheduled searches · quality profiles with cutoff &amp; upgrades · Newznab indexers (Prowlarr import) · NZBGet &amp; SABnzbd · remote path mappings</p></div>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg></div><h3>Importing</h3><p>Tracklist matching from tags and file names · edition picker · zip/rar/7z · rename tokens · move, copy or hardlink · recycle bin · cover art</p></div>

@@ -1,11 +1,13 @@
 # Audarr — music collection manager for Usenet ("Lidarr, but working").
 FROM python:3.13-alpine
 LABEL org.opencontainers.image.title="Audarr" org.opencontainers.image.description="Music collection manager for Usenet" \
-      org.opencontainers.image.version="0.9.4" org.opencontainers.image.licenses="GPL-3.0-only" org.opencontainers.image.source="https://github.com/apristel/audarr"
+      org.opencontainers.image.version="0.9.9" org.opencontainers.image.licenses="GPL-3.0-only" org.opencontainers.image.source="https://github.com/apristel/audarr"
 # 7zip: extracts .zip/.rar/.7z releases that the download client left packed
 # flac: encodes CD rips
 RUN apk add --no-cache 7zip flac tzdata su-exec
 WORKDIR /app
+COPY requirements-youtube.txt ./
+RUN pip install --no-cache-dir -r requirements-youtube.txt
 COPY audarr ./audarr
 COPY web ./web
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

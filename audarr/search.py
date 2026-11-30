@@ -121,11 +121,23 @@ def active_download(album_id):
                  (album_id,))
 
 
-def grab(album_id, release, qid=None, client_id=None):
+def grab(album_id, release, qid=None, client_id=None, track_ids=None):
     with _grab_lock:
+        selection = None
+        if track_ids is not None:
+            if not isinstance(track_ids, list) or not track_ids or len(track_ids) > 500:
+                raise ValueError('select between 1 and 500 songs')
+            if any(type(i) is not int for i in track_ids):
+                raise ValueError('song IDs must be integers')
+            tracks = db.q('SELECT id, mbid, medium, number, title FROM tracks WHERE album_id=?', (album_id,))
+            selection = [t for t in tracks if t['id'] in set(track_ids)]
+            if len(selection) != len(set(track_ids)):
+                raise ValueError('selected songs do not belong to this album; refresh the tracklist')
         if active_download(album_id):
             raise ValueError('album already has an active download')
         al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
+        if not al:
+            raise ValueError('album not found')
         row, cli = clients.get(client_id) if client_id else clients.first_enabled()
         if not cli:
             raise ValueError('no download client configured (Settings > Download Clients)')
@@ -135,7 +147,10 @@ def grab(album_id, release, qid=None, client_id=None):
         db.insert('downloads', {'album_id': album_id, 'artist_id': al['artist_id'], 'client_id': row['id'],
                                 'download_id': did, 'title': release['title'], 'indexer': release.get('indexer'),
                                 'quality': qid, 'size': release.get('size'), 'status': 'queued', 'added': db.now(),
-                                'updated': db.now(), 'guid': release.get('guid')})
+                                'updated': db.now(), 'guid': release.get('guid'),
+                                'selected_tracks': db.json_dumps(selection) if selection is not None else None})
+        if selection:
+            db.update('albums', album_id, {'pinned': 1})
         db.insert('history', {'date': db.now(), 'event': 'grabbed', 'artist_id': al['artist_id'], 'album_id': album_id,
                               'source_title': release['title'], 'quality': qid,
                               'data': db.json_dumps({'indexer': release.get('indexer'), 'size': release.get('size'),
@@ -250,7 +265,8 @@ def check_downloads():
 def _import(d, path, cli=None, force=False):
     db.update('downloads', d['id'], {'status': 'importing', 'output_path': path, 'updated': db.now()})
     try:
-        r = importer.import_album(d['album_id'], path, d['title'], force=force, download_id=d['download_id'])
+        r = importer.import_album(d['album_id'], path, d['title'], force=force, download_id=d['download_id'],
+                                  selected_tracks=db.jload(d.get('selected_tracks')))
     except importer.ImportBlocked as e:
         db.update('downloads', d['id'], {'status': 'blocked', 'status_message': str(e), 'updated': db.now()})
         db.insert('history', {'date': db.now(), 'event': 'importBlocked', 'artist_id': d['artist_id'],
@@ -289,7 +305,7 @@ def _fail(d, reason, blocklist=True, client=None):
             pass
     L.warning('Download failed: %s (%s)', d['title'], reason)
     notify.send('failure', album_id=d['album_id'], title=d['title'], reason=reason)
-    if blocklist and config.get('download')['redownload_failed']:
+    if blocklist and not d.get('selected_tracks') and config.get('download')['redownload_failed']:
         recent = db.q1("SELECT COUNT(*) n FROM history WHERE album_id=? AND event='downloadFailed' AND date>?",
                        (d['album_id'], time.time() - 7 * 86400))['n']
         if recent >= 5:

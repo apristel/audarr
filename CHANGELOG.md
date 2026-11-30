@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.9.9] — 2026-11-30
+
+### New
+- **Choose individual songs.** Select one or more songs from an artist or album, review matching Usenet releases,
+  and import only those songs. Packed NZBs may still require downloading the full release. Selecting songs never
+  enables monitoring or automatic searches; failed selected-song downloads do not retry as whole albums.
+- **YouTube Music library.** Import liked-song and playlist JSON exports, browse and filter songs, match against
+  the library, then manually review songs to download. Importing or refreshing never starts music downloads.
+- **Read-only Google sign-in.** A device code with a Copy code button connects Google without browser cookies.
+  The server owner must configure an OAuth client first. Google's supported read-only API returns music-category
+  likes (including music videos) and playlists owned by the signed-in account; some saved playlists and music metadata
+  still need file imports. See the [setup guide](docs/song-selection-youtube-preview.md).
+- **Connection controls.** Sign-in refreshes Audarr automatically, and logout is shown only while connected.
+  Saved library imports remain available after logout. YouTube Music appears below Rip CD in the sidebar.
+
+### Upgrade notes
+- Based on stable 0.9.7; excludes the withdrawn 0.9.8 metadata changes. Database schema advances to version 12;
+  back up your configuration before upgrading and restore that backup before downgrading.
+- Older broad Google grants and browser-cookie authentication are not used. Revoke an older Audarr grant in your
+  Google account and reconnect with read-only access. Google's consent screen still grants account-wide YouTube
+  read access because Google provides no scope limited to Music likes and playlists.
+- Windows installer, checksums, and Docker image are built and checked by the release workflow.
+
 ## [0.9.7] — 2026-11-30
 Audarr tells you when there's a new version, and installs it for you on Windows.
 

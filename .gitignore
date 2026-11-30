@@ -1,6 +1,8 @@
 __pycache__/
 *.pyc
 config/
+youtube-auth.json
+youtube-oauth*.json
 ripper/bin/
 ripper/obj/
 windows/cache/

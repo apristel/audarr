@@ -20,7 +20,11 @@ async function api(path, opts) {
   let data = null;
   const txt = await r.text();
   try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = txt; }
-  if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+  if (!r.ok) {
+    const error = new Error((data && data.error) || ('HTTP ' + r.status));
+    error.status = r.status;
+    throw error;
+  }
   return data;
 }
 const GET = p => api(p);
@@ -246,6 +250,7 @@ const NAV = [
   ['#/', 'library', 'Library', [['#/', 'Artists'], ['#/add', 'Add New'], ['#/import', 'Library Import']]],
   ['#/calendar', 'calendar', 'Calendar'],
   ['#/rip', 'disc', 'Rip CD'],
+  ['#/youtube', 'heart', 'YouTube Music'],
   ['#/activity/queue', 'activity', 'Activity', [['#/activity/queue', 'Queue'], ['#/activity/history', 'History'], ['#/activity/blocklist', 'Blocklist']], 'queue'],
   ['#/wanted/missing', 'wanted', 'Wanted', [['#/wanted/missing', 'Missing'], ['#/wanted/cutoff', 'Cutoff Unmet'], ['#/wanted/mismatch', 'Wrong Files']]],
   ['#/settings/media', 'settings', 'Settings', [['#/settings/media', 'Media Management'], ['#/settings/profiles', 'Profiles'], ['#/settings/indexers', 'Indexers'],

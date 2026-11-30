@@ -17,6 +17,8 @@ fetch "https://github.com/winsw/winsw/releases/download/v$WINSW/WinSW-x64.exe" "
 
 rm -rf stage && mkdir -p stage/app stage/tools
 cp -r "$ROOT/audarr" "$ROOT/web" stage/app/
+python3 -m pip install --target stage/app --no-compile --only-binary=:all: \
+  --platform win_amd64 --python-version 3.13 --implementation cp --abi cp313 -r "$ROOT/requirements-youtube.txt"
 find stage/app -name __pycache__ -prune -exec rm -rf {} +
 cp "$ROOT/LICENSE" stage/LICENSE.txt
 cp cache/winsw.exe stage/AudarrService.exe

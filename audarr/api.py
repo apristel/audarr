@@ -15,7 +15,7 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (clients, config, db, importer, indexers, jobs, library, metadata, naming, notify, quality, search)
+from . import (clients, config, db, importer, indexers, jobs, library, metadata, music_sources, naming, notify, quality, search, youtube_oauth)
 from .util import HttpError, http, inside, last_part, log, norm
 
 L = log('api')
@@ -818,6 +818,86 @@ def trackfile_delete(h, q, b):
     return {'deleted': n}
 
 
+# ================================================================== songs / browse-only external libraries
+@route('GET', '/artist/{aid}/songs')
+def artist_songs(h, q, b, aid):
+    if not db.q1('SELECT id FROM artists WHERE id=?', (_int(aid),)):
+        raise ApiError(404, 'artist not found')
+    return db.q('''SELECT t.*,al.title album,al.release_date FROM tracks t
+                   JOIN albums al ON al.id=t.album_id WHERE al.artist_id=?
+                   ORDER BY al.release_date,al.title,t.medium,t.number''', (_int(aid),))
+
+
+@route('GET', '/music/youtube')
+def youtube_status(h, q, b):
+    return dict(music_sources.status(), collections=music_sources.collections())
+
+
+@route('POST', '/music/youtube/connect')
+def youtube_connect(h, q, b):
+    try:
+        return music_sources.connect(b.get('headers'))
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
+@route('POST', '/music/youtube/oauth/configure')
+def youtube_oauth_configure(h, q, b):
+    with music_sources._sync_lock:
+        return youtube_oauth.configure(b.get('client_id'), b.get('client_secret'))
+
+
+@route('POST', '/music/youtube/oauth/start')
+def youtube_oauth_start(h, q, b):
+    return youtube_oauth.start()
+
+
+@route('POST', '/music/youtube/oauth/poll')
+def youtube_oauth_poll(h, q, b):
+    with music_sources._sync_lock:
+        return youtube_oauth.poll(b.get('flow_id'))
+
+
+@route('POST', '/music/youtube/oauth/cancel')
+def youtube_oauth_cancel(h, q, b):
+    return youtube_oauth.cancel(b.get('flow_id'))
+
+
+@route('POST', '/music/youtube/disconnect')
+def youtube_disconnect(h, q, b):
+    return music_sources.disconnect()
+
+
+@route('POST', '/music/youtube/refresh')
+def youtube_refresh(h, q, b):
+    try:
+        return music_sources.refresh()
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
+@route('POST', '/music/youtube/import')
+def youtube_import(h, q, b):
+    try:
+        return music_sources.import_collections(b.get('collections'))
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
+@route('GET', '/music/collections/{cid}')
+def music_collection(h, q, b, cid):
+    item = music_sources.collection(_int(cid))
+    if not item:
+        raise ApiError(404, 'playlist not found')
+    return item
+
+
+@route('DELETE', '/music/collections/{cid}')
+def music_collection_delete(h, q, b, cid):
+    db.x('DELETE FROM music_collections WHERE id=?', (_int(cid),))
+    return {'ok': True}
+
+
 # ================================================================== search / releases
 @route('GET', '/release')
 def releases(h, q, b):
@@ -831,7 +911,10 @@ def release_grab(h, q, b):
     rel = b['release']
     if not rel.get('download_url'):
         raise ApiError(400, 'release has no download URL')
-    did = search.grab(_int(b['album_id']), rel, rel.get('quality'))
+    try:
+        did = search.grab(_int(b['album_id']), rel, rel.get('quality'), track_ids=b.get('track_ids'))
+    except ValueError as e:
+        raise ApiError(400, str(e))
     return {'ok': True, 'download_id': did}
 
 

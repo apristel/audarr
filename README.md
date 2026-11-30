@@ -4,19 +4,19 @@
 
 <p align="center">
   <b>A self-hosted music collection manager for Usenet — Lidarr, but working.</b><br>
-  One entry per artist → each real album once → every track verified · CD ripping from any PC<br>
+  Choose individual songs → browse music likes and playlists → every track verified · CD ripping from any PC<br>
   <sub>by <a href="https://github.com/apristel">apristel</a> · <a href="https://apristel.github.io/audarr/">website</a> · <a href="https://github.com/apristel/audarr/releases/latest">download</a></sub>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-19b37a?style=flat-square" alt="GPL-3.0"></a>
   <img src="https://img.shields.io/badge/python-3.11%2B-3c8fdc?style=flat-square" alt="Python 3.11+">
-  <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
+  <img src="https://img.shields.io/badge/core-standard%20library-19b37a?style=flat-square" alt="Standard-library core">
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
-  <img src="https://img.shields.io/badge/tests-117%20passing-19b37a?style=flat-square" alt="117 tests passing">
-  <img src="https://img.shields.io/badge/version-0.9.7-9a7be6?style=flat-square" alt="v0.9.7">
+  <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
+  <img src="https://img.shields.io/badge/version-0.9.9-9a7be6?style=flat-square" alt="v0.9.9">
 </p>
 
 <p align="center">
@@ -27,12 +27,24 @@
 
 ## Why Audarr?
 
-Add an artist to most music managers and you get hundreds of "albums" — every compilation, regional edition, live
-bootleg and single — and grabs that turn out to be a TV episode, a remix single or another band's record. Audarr is
-built around getting those two things right.
+Audarr started with one frustration: **adding an artist in Lidarr**. Search for a name and the same artist came back
+several times over, with nothing to tell the entries apart. Getting the one you actually wanted was guesswork, and the
+wrong pick brought the wrong discography with it.
+
+So in Audarr, adding an artist is the easy part:
+
+- **One result per real artist**, straight from MusicBrainz.
+- **You can see who each one is**: a photo, MusicBrainz's own description (*"Brighton UK two piece rock band"*,
+  *"90's metal band"*), whether it's a person or a group, the country and the year they started. Artists you already
+  have say **In library**.
+- **Renamed artists are found under every name.** Ye is still found as Kanye West, and his old uploads still count.
+- **Adding reuses the artist's existing folder** instead of making a second one.
+
+The rest follows from getting the artist right:
 
 | The usual problem | What Audarr does |
 |---|---|
+| Adding an artist: the same name listed several times, no way to tell which one is right | **One result per real artist** with a photo, description, type, country and start year, plus *In library* when you have them already. Former names found too. |
 | An artist = hundreds of entries (editions, reissues, bootlegs, singles) | **One entry per artist**, and under it **each real album once** (a MusicBrainz release group, every edition folded in), filtered by a **metadata profile** — studio albums only, or + EPs, live, soundtracks… — and by release status, so bootleg-only "albums" never show up. |
 | It grabs the wrong thing | A **decision engine** with ~25 rules, each with a plain-English reason shown in interactive search: TV episodes named like albums, singles, lone tracks, "feat." appearances, VA compilations, another album by the same band, other artists with a similar title, best-ofs, password/exe malware, per-file indexer junk… Every rule exists because of a real misgrab, and every one has a test. |
 | A single track gets imported as "the album" | Downloads are imported only when the files **match the album's tracklist**. Otherwise they wait in the queue with the reason and an *Import anyway* button. |
@@ -66,6 +78,12 @@ built around getting those two things right.
 <p align="center"><img src="docs/screenshots/phones-0.9.1.png" alt="Rip CD, mass editor and restore on a phone" width="100%"></p>
 
 ## Features
+
+**Choose songs and browse YouTube Music** — choose individual songs from an artist or album and review releases before downloading;
+import and browse YouTube Music likes and playlists without starting downloads.
+See the [song selection and YouTube Music guide](docs/song-selection-youtube-preview.md) for behavior, Google setup and limitations.
+Google sign-in requires a server owner's OAuth client and imports music-category likes and owned playlists with read-only access.
+Docker and Windows include the sign-in dependency; source installs can use `pip install -r requirements-youtube.txt`.
 
 **Library** — poster & table views, sorting, filters · mass editor with *Select all* and *monitor all / missing / none*
 albums · *Monitor all albums* per artist · Add New (MusicBrainz search) · Library Import (adopt existing folders, or
@@ -275,7 +293,7 @@ one call: status, health, library numbers, queue, recent imports, upcoming relea
 ## Development
 
 ```bash
-python3 -m unittest discover tests     # 117 tests: matching rules, security, and 42 end-to-end scenarios against
+python3 -m unittest discover tests     # matching rules, security, and end-to-end scenarios against
                                        # a fake MusicBrainz / Newznab / NZBGet with real FLAC & MP3 files (needs ffmpeg, flac)
 python3 -m audarr --config ./config    # run locally
 ```

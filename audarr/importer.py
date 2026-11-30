@@ -216,7 +216,7 @@ def free_space_ok(path, need_bytes):
     return free - need_bytes > m.get('min_free_space_mb', 1000) * 1e6
 
 
-def import_album(album_id, source, release_title='', force=False, mode=None, download_id=None):
+def import_album(album_id, source, release_title='', force=False, mode=None, download_id=None, selected_tracks=None):
     """Returns a dict summary; raises ImportBlocked with a human reason when it refuses."""
     al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
     if not al:
@@ -240,9 +240,26 @@ def import_album(album_id, source, release_title='', force=False, mode=None, dow
         except Exception:
             pass
     matched, tracks = match_files(album_id, audio)
+    selected_ids = None
+    if selected_tracks is not None:
+        if not selected_tracks:
+            raise ImportBlocked('empty song selection')
+        selected_ids = set()
+        for wanted in selected_tracks:
+            candidates = [t for t in tracks if t['title'] == wanted['title'] and
+                          t['medium'] == wanted['medium'] and t['number'] == wanted['number'] and
+                          (not wanted.get('mbid') or t['mbid'] == wanted['mbid'])]
+            if len(candidates) != 1:
+                raise ImportBlocked('the tracklist changed after song selection; choose the songs again')
+            selected_ids.add(candidates[0]['id'])
+        # Partial imports require strong title evidence; never rely on positional fallback alone.
+        matched = [(f, info, t) for f, info, t in matched if t and t['id'] in selected_ids
+                   and info.get('title') and title_match(info['title'], t['title']) >= 0.85]
+        if {t['id'] for _, _, t in matched} != selected_ids:
+            raise ImportBlocked('not all selected songs could be confidently matched; no songs were imported')
     hits = [m for m in matched if m[2]]
     expected = len(tracks)
-    if not force:
+    if not force and selected_ids is None:
         if len(audio) < min(dl['min_tracks_for_album'], expected or 99) and (al['album_type'] or '').lower() != 'single':
             raise ImportBlocked('only %d audio file(s) — looks like a single/track, not the album' % len(audio))
         if expected and len(hits) < max(1, int(expected * dl['min_track_match'] + 0.5)):
@@ -307,7 +324,7 @@ def import_album(album_id, source, release_title='', force=False, mode=None, dow
             db.x('UPDATE tracks SET track_file_id=? WHERE id=?', (fid, t['id']))
         imported += 1
         results.append({'file': f, 'result': how, 'path': dst, 'track': (t or {}).get('title'), 'quality': q})
-    if media.get('import_extra_files'):
+    if media.get('import_extra_files') and selected_ids is None:
         for e in extras:
             low = os.path.basename(e).lower()
             if low.endswith(('.jpg', '.png')) and not any(k in low for k in ('cover', 'folder', 'front')):

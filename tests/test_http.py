@@ -49,6 +49,58 @@ class Http(unittest.TestCase):
             return e.code, e.read(), dict(e.headers)
 
     # ---------------------------------------------------------------- who is "home"
+    def test_youtube_import_and_browse_never_enqueue(self):
+        payload = {'collections': [{'id': 'http-playlist', 'title': 'HTTP playlist', 'tracks': [
+            {'title': 'Example song', 'artists': [{'name': 'Example artist'}], 'videoId': 'abc'}]}]}
+        with mock.patch('audarr.jobs.enqueue') as enqueue, mock.patch('audarr.search.grab') as grab:
+            self.assertEqual(self.call('POST', '/api/v1/music/youtube/import', payload)[0], 200)
+            status, raw, _ = self.call('GET', '/api/v1/music/youtube')
+            self.assertEqual(status, 200)
+            item = next(c for c in json.loads(raw)['collections'] if c['source_id'] == 'http-playlist')
+            status, raw, _ = self.call('GET', '/api/v1/music/collections/' + str(item['id']))
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw)['tracks'][0]['title'], 'Example song')
+            enqueue.assert_not_called()
+            grab.assert_not_called()
+
+    def test_youtube_invalid_import_and_auth_return_useful_errors(self):
+        for path, body in [('/music/youtube/import', {'collections': []}),
+                           ('/music/youtube/connect', {'headers': {}})]:
+            status, raw, _ = self.call('POST', '/api/v1' + path, body)
+            self.assertEqual(status, 400)
+            self.assertIn('error', json.loads(raw))
+
+    def test_google_device_sign_in_routes_keep_secrets_on_server(self):
+        with mock.patch.dict(os.environ, {'AUDARR_YOUTUBE_CLIENT_ID': '', 'AUDARR_YOUTUBE_CLIENT_SECRET': ''}), \
+             mock.patch('audarr.youtube_oauth._credentials') as provider, \
+             mock.patch('audarr.jobs.enqueue') as enqueue:
+            provider.return_value.get_code.return_value = {
+                'device_code': 'private-device-code', 'user_code': 'ABCD-EFGH',
+                'verification_url': 'https://www.google.com/device', 'expires_in': 120, 'interval': 5,
+            }
+            status, raw, _ = self.call('POST', '/api/v1/music/youtube/oauth/configure', {
+                'client_id': 'http-test.apps.googleusercontent.com', 'client_secret': 'private-client-secret'})
+            self.assertEqual(status, 200)
+            self.assertNotIn(b'private-', raw)
+            status, raw, _ = self.call('POST', '/api/v1/music/youtube/oauth/start', {})
+            self.assertEqual(status, 200)
+            self.assertNotIn(b'private-', raw)
+            flow = json.loads(raw)
+            status, raw, _ = self.call('POST', '/api/v1/music/youtube/oauth/poll', {'flow_id': flow['flow_id']})
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw)['state'], 'pending')
+            self.call('POST', '/api/v1/music/youtube/oauth/cancel', {'flow_id': flow['flow_id']})
+            self.assertEqual(self.call('POST', '/api/v1/music/youtube/oauth/poll', {'flow_id': flow['flow_id']})[0], 400)
+            enqueue.assert_not_called()
+
+    def test_song_selection_reaches_grab_without_becoming_album_request(self):
+        with mock.patch('audarr.search.grab', return_value='123') as grab:
+            status, _, _ = self.call('POST', '/api/v1/release', {
+                'album_id': 1, 'release': {'download_url': 'http://indexer/nzb', 'title': 'Release'},
+                'track_ids': [4, 8]})
+            self.assertEqual(status, 200)
+            self.assertEqual(grab.call_args.kwargs['track_ids'], [4, 8])
+
     def test_home_network_without_password(self):
         self.assertEqual(self.call('GET', '/api/v1/system/status')[0], 200)
 

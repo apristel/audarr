@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA = [
     # ---- v1
@@ -132,6 +132,14 @@ SCHEMA = [
     """
     ALTER TABLE artists ADD COLUMN aliases TEXT DEFAULT '[]';
     ALTER TABLE artists ADD COLUMN extra_names TEXT DEFAULT '[]';
+    """,
+    # ---- v12: explicit song selections and a browse-only external music library
+    """
+    ALTER TABLE downloads ADD COLUMN selected_tracks TEXT;
+    CREATE TABLE IF NOT EXISTS music_collections (
+        id INTEGER PRIMARY KEY, source TEXT NOT NULL, source_id TEXT NOT NULL,
+        title TEXT NOT NULL, tracks TEXT NOT NULL, updated REAL NOT NULL,
+        UNIQUE(source, source_id));
     """,
 ]
 
