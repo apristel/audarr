@@ -15,8 +15,8 @@
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
-  <img src="https://img.shields.io/badge/tests-117%20passing-19b37a?style=flat-square" alt="117 tests passing">
-  <img src="https://img.shields.io/badge/version-0.9.7-9a7be6?style=flat-square" alt="v0.9.7">
+  <img src="https://img.shields.io/badge/tests-127%20passing-19b37a?style=flat-square" alt="127 tests passing">
+  <img src="https://img.shields.io/badge/version-0.9.8-9a7be6?style=flat-square" alt="v0.9.8">
 </p>
 
 <p align="center">
@@ -275,7 +275,7 @@ one call: status, health, library numbers, queue, recent imports, upcoming relea
 ## Development
 
 ```bash
-python3 -m unittest discover tests     # 117 tests: matching rules, security, and 42 end-to-end scenarios against
+python3 -m unittest discover tests     # 127 tests: matching rules, security, and 42 end-to-end scenarios against
                                        # a fake MusicBrainz / Newznab / NZBGet with real FLAC & MP3 files (needs ffmpeg, flac)
 python3 -m audarr --config ./config    # run locally
 ```

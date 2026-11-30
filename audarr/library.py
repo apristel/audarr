@@ -5,7 +5,7 @@ import shutil
 import threading
 
 from . import config, db, metadata, naming, quality, tags
-from .util import core_title, fix_mojibake, inside, log, norm, same_path, similarity, title_match, tokens, year_of
+from .util import HttpError, core_title, fix_mojibake, inside, log, norm, same_path, similarity, title_match, tokens, year_of
 
 L = log('library')
 _refresh_lock = threading.Lock()
@@ -97,6 +97,38 @@ def artist_names(a, credit=None):
 
 
 def refresh_artist(aid, initial_monitor=None):
+    try:
+        return _refresh_artist(aid, initial_monitor)
+    except HttpError:
+        if not metadata.mb_status()['ok']:                 # MusicBrainz is down: at least notice new albums on Deezer
+            a = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
+            if a:
+                watch_new_releases(a)
+        raise
+
+
+def watch_new_releases(a):
+    """While MusicBrainz is down, Deezer can still tell us an artist has a new album. It is recorded (history event
+    "releaseSeen") and shown as a notice, never added: the next successful refresh adds it properly from MusicBrainz."""
+    rows = db.q('SELECT title, release_date FROM albums WHERE artist_id=?', (a['id'],))
+    newest = max((r['release_date'] or '' for r in rows), default='')
+    seen = {(db.jload(h['data'], {}) or {}).get('title', '').lower() for h in
+            db.q("SELECT data FROM history WHERE event='releaseSeen' AND artist_id=?", (a['id'],))}
+    found = []
+    for n in metadata.deezer_new_albums(a['name'], [r['title'] for r in rows], newest):
+        if n['title'].lower() in seen:
+            continue
+        db.insert('history', {'date': db.now(), 'event': 'releaseSeen', 'artist_id': a['id'], 'album_id': None,
+                              'source_title': '%s - %s' % (a['name'], n['title']), 'quality': None,
+                              'data': db.json_dumps(dict(n, source='deezer'))})
+        found.append(n)
+    if found:
+        L.info('Deezer shows %d new release(s) for %s while MusicBrainz is down: %s', len(found), a['name'],
+               ', '.join(x['title'] for x in found))
+    return found
+
+
+def _refresh_artist(aid, initial_monitor=None):
     a = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
     if not a:
         return

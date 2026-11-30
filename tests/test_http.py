@@ -74,6 +74,20 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call('POST', '/api/v1/system/backup', raw=b'',
                                    headers={'Content-Type': 'text/plain', 'X-Api-Key': key})[0], 200)
 
+    def test_lookup_when_musicbrainz_is_down(self):
+        from audarr import metadata
+        from audarr.util import HttpError
+        dz = [{'name': 'Royal Blood', 'deezer_id': 1, 'fans': 5, 'albums': 4, 'picture': 'https://e-cdns-images.dzcdn.net/x.jpg'}]
+        with mock.patch.object(metadata, 'search_artist', side_effect=HttpError('MusicBrainz is not answering', None)), \
+                mock.patch.object(metadata, 'deezer_artists', return_value=dz):
+            st, body, _ = self.call('GET', '/api/v1/artist/lookup?term=royal')
+            self.assertEqual(st, 503)                            # Home Assistant / apps: a clear error, never ID-less results
+            st, body, _ = self.call('GET', '/api/v1/artist/lookup?term=royal&fallback=1')
+            r = json.loads(body)
+            self.assertEqual((st, r[0]['source'], r[0]['mbid']), (200, 'deezer', None))
+            st, body, _ = self.call('GET', '/api/v1/artist/suggest?term=royal')
+            self.assertEqual(json.loads(body)[0]['name'], 'Royal Blood')
+
     # ---------------------------------------------------------------- sign-in
     def _set_password(self, pw='correct horse'):
         h = config.get('host')

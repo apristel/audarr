@@ -114,18 +114,46 @@ function massEdit(ids) {
 
 /* ================================================================ add new */
 page(/^\/add(?:\?term=(.*))?$/, async (m, el) => {
-  el.innerHTML = '<div class="page"><h1>Add New Artist</h1><div class="row" style="max-width:760px"><input type="search" id="addq" placeholder="Artist name, or mbid:… (MusicBrainz id)" style="font-size:16px;padding:11px 14px"><button class="btn primary" data-act="add-search">' + icon('search', 16) + ' Search</button></div>' +
+  el.innerHTML = '<div class="page"><h1>Add New Artist</h1><div style="max-width:760px;position:relative"><div class="row"><input type="search" id="addq" autocomplete="off" placeholder="Artist name, or mbid:… (MusicBrainz id)" style="font-size:16px;padding:11px 14px"><button class="btn primary" data-act="add-search">' + icon('search', 16) + ' Search</button></div>' +
+    '<div id="addsug" class="addsug" hidden></div></div>' +
     '<div class="help dim" style="margin-top:6px">Searches MusicBrainz. Tip: albums are filtered by the metadata profile you choose (e.g. studio albums only).</div><div id="addres" style="margin-top:20px"></div></div>';
-  const q = $('#addq', el);
-  q.addEventListener('keydown', e => { if (e.key === 'Enter') ACT['add-search'](); });
+  const q = $('#addq', el), sug = $('#addsug', el);
+  let st, seq = 0;
+  // instant suggestions (Deezer, by name) while typing; picking one runs the real MusicBrainz search
+  q.addEventListener('input', () => {
+    clearTimeout(st);
+    const t = q.value.trim();
+    if (t.length < 2 || /^mbid:/i.test(t)) { sug.hidden = true; return; }
+    st = setTimeout(async () => {
+      const my = ++seq;
+      let r = []; try { r = await GET('/artist/suggest?term=' + encodeURIComponent(t)); } catch (e) { /* no suggestions, search still works */ }
+      if (my !== seq || q.value.trim() !== t || !r.length) { if (my === seq) sug.hidden = true; return; }
+      sug.innerHTML = r.map((a, i) => '<div class="addsug-i" data-i="' + i + '"><span class="ph">' + esc(a.name.slice(0, 1)) + (a.picture && a.deezer_id ? '<img src="' + B + '/api/v1/mediacover/deezer/' + (+a.deezer_id) + '" alt="" onerror="this.remove()">' : '') + '</span>' +
+        '<b>' + esc(a.name) + '</b><span class="dim small">' + (a.in_library ? 'in your library' : (a.albums ? a.albums + ' albums on Deezer' : '')) + '</span></div>').join('');
+      sug.hidden = false;
+      $$('.addsug-i', sug).forEach(d => d.onmousedown = e => { e.preventDefault(); q.value = r[+d.dataset.i].name; sug.hidden = true; ACT['add-search'](); });
+    }, 220);
+  });
+  q.addEventListener('blur', () => setTimeout(() => { sug.hidden = true; }, 150));
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') sug.hidden = true; if (e.key === 'Enter') { sug.hidden = true; seq++; ACT['add-search'](); } });
   if (m[1]) { q.value = decodeURIComponent(m[1]); ACT['add-search'](); } else q.focus();
 });
 ACT['add-search'] = async () => {
   const t = $('#addq').value.trim(); if (!t) return;
   const box = $('#addres');
   box.innerHTML = '<div class="loading">Searching MusicBrainz</div>';
+  const sg = $('#addsug'); if (sg) sg.hidden = true;
   let res;
-  try { res = await GET('/artist/lookup?term=' + encodeURIComponent(t)); } catch (e) { box.innerHTML = '<div class="notice err">' + esc(e.message) + '</div>'; return; }
+  try { res = await GET('/artist/lookup?fallback=1&term=' + encodeURIComponent(t)); } catch (e) { box.innerHTML = '<div class="notice err">' + esc(e.message) + '</div>'; return; }
+  if (res.length && res[0].source === 'deezer') {
+    // MusicBrainz is down: show what Deezer knows, but adding needs MusicBrainz (that's where albums come from)
+    box.innerHTML = '<div class="notice warn">' + icon('warn') + '<div><b>MusicBrainz isn\'t answering right now</b>, so these matches come from Deezer. Adding an artist needs MusicBrainz; Audarr retries by itself, so try again in a minute or two.</div></div>' +
+      '<div class="col">' + res.map(a => '<div class="section row" style="margin:0;padding:12px 16px;gap:16px">' +
+        (a.picture && a.deezer_id ? '<img src="' + B + '/api/v1/mediacover/deezer/' + (+a.deezer_id) + '" style="width:72px;height:72px;border-radius:8px;object-fit:cover;background:var(--panel2)" onerror="this.style.visibility=\'hidden\'">' : '<div style="width:72px;height:72px;border-radius:8px;background:var(--panel2)"></div>') +
+        '<div style="flex:1;min-width:0"><b style="font-size:16px">' + esc(a.name) + '</b><div class="muted small">' + (a.albums ? a.albums + ' albums on Deezer · ' : '') + 'from Deezer</div></div>' +
+        (a.in_library ? '<a class="btn" href="#/artist/' + a.in_library + '">' + icon('check', 16) + ' In library</a>' : '<button class="btn" data-act="add-search">' + icon('refresh', 16) + ' Try again</button>') + '</div>').join('') + '</div>';
+    return;
+  }
   if (!res.length) { box.innerHTML = '<div class="empty">No artists found for “' + esc(t) + '”.</div>'; return; }
   window._addres = res;
   box.innerHTML = '<div class="col">' + res.map((a, i) => '<div class="section row" style="margin:0;padding:12px 16px;gap:16px">' +

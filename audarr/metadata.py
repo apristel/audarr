@@ -29,6 +29,29 @@ def _limiter(kind, rate):
         return _limiters[k]
 
 
+# MusicBrainz trouble must never stall Audarr: answers are kept (fresh for 10 min, usable for a day when MusicBrainz is
+# down), searches give up quickly, and after repeated failures the server is left alone for a while ("circuit open")
+# so a nightly refresh of hundreds of artists doesn't spend hours waiting on timeouts.
+FRESH, STALE = 600, 86400
+TRIP_AFTER, OPEN_FOR = 3, 120
+_breaker = {}            # base url -> {'fails', 'until', 'error', 'since'}
+
+
+def _br(base):
+    return _breaker.setdefault(base, {'fails': 0, 'until': 0.0, 'error': '', 'since': 0.0})
+
+
+def mb_status():
+    """For the health check and the UI: is MusicBrainz answering right now?"""
+    m = config.get('metadata')
+    out = {'ok': True, 'error': '', 'retry_in': 0, 'since': 0}
+    for base in {m['musicbrainz_url'].rstrip('/'), m['musicbrainz_search_url'].rstrip('/')}:
+        b = _breaker.get(base)
+        if b and (b['until'] > time.time() or b['fails'] >= TRIP_AFTER):
+            out.update(ok=False, error=b['error'], retry_in=max(0, int(b['until'] - time.time())), since=b['since'])
+    return out
+
+
 def _mb(path, params, search=False):
     m = config.get('metadata')
     base = (m['musicbrainz_search_url'] if search else m['musicbrainz_url']).rstrip('/')
@@ -37,24 +60,45 @@ def _mb(path, params, search=False):
     url = '%s/%s?%s' % (base, path.lstrip('/'), urllib.parse.urlencode(params))
     with _cache_lock:
         hit = _cache.get(url)
-        if hit and time.time() - hit[0] < 600:
-            return hit[1]
+    if hit and time.time() - hit[0] < FRESH:
+        return hit[1]
+    stale = hit[1] if hit and time.time() - hit[0] < STALE else None
+    br = _br(base)
+    if br['until'] > time.time():                                  # circuit open: don't wait on a server that's down
+        if stale is not None:
+            return stale
+        raise HttpError('MusicBrainz is not answering (%s); trying again in %ds' % (br['error'] or 'no response', br['until'] - time.time()), None)
     last = None
-    for attempt in range(4):
+    tries, timeout = (3, 8) if search else (4, 30)                 # a person is waiting on a search: quick tries
+    for attempt in range(tries):
         _limiter(base, rate).wait()
         try:
-            r = http(url, timeout=30)
+            r = http(url, timeout=timeout)
             with _cache_lock:
-                if len(_cache) > 2000:
-                    _cache.clear()
+                if len(_cache) > 4000:                             # drop the oldest half, keep the rest
+                    for k in sorted(_cache, key=lambda k: _cache[k][0])[:2000]:
+                        _cache.pop(k, None)
                 _cache[url] = (time.time(), r)
+            if br['fails'] >= TRIP_AFTER:
+                L.info('MusicBrainz is answering again')
+            br.update(fails=0, until=0.0, error='', since=0.0)
             return r
         except HttpError as e:
             last = e
-            if e.status in (503, 429, 502, 504) or e.status is None:
-                time.sleep(1.5 * (attempt + 1))
+            if e.status in (503, 429, 502, 504, 500) or e.status is None:
+                if attempt + 1 < tries:
+                    time.sleep((0.8 if search else 1.5) * (attempt + 1))   # "busy" (503) answers come back fast
                 continue
-            raise
+            raise                                                  # 404 etc.: MusicBrainz answered, nothing to retry
+    br['fails'] += 1
+    br['error'] = str(last)[:160]
+    if not br['since']:
+        br['since'] = time.time()
+    if br['fails'] >= TRIP_AFTER:
+        br['until'] = time.time() + OPEN_FOR
+        L.warning('MusicBrainz is not answering (%s): pausing lookups for %ds, using saved answers', br['error'], OPEN_FOR)
+    if stale is not None:
+        return stale
     raise last
 
 
@@ -233,6 +277,80 @@ def tracklist(release_mbid):
 # ------------------------------------------------------------------ images + overview
 def cover_url(rg_mbid, size=500):
     return 'https://coverartarchive.org/release-group/%s/front-%d' % (rg_mbid, size)
+
+
+# ------------------------------------------------------------------ Deezer: fast suggestions + fallback while MusicBrainz is down
+# Deezer is only a helper: it is fast and keyless, but its catalogue is streaming-only, full of duplicate editions, and its
+# artists are matched by NAME (no shared IDs). So it never decides what goes into the library: MusicBrainz does.
+_DZ = 'https://api.deezer.com/'
+_dz_cache = {}
+
+
+def deezer_enabled():
+    return config.get('metadata').get('use_deezer_fallback', True)
+
+
+def _dz(path, ttl=3600):
+    url = _DZ + path
+    with _cache_lock:
+        hit = _dz_cache.get(url)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    _limiter('deezer', 8).wait()                                   # Deezer allows 50 requests / 5 s; stay well under
+    r = http(url, timeout=6)
+    if not isinstance(r, dict) or r.get('error'):
+        raise HttpError('Deezer: %s' % ((r or {}).get('error', {}).get('message') if isinstance(r, dict) else 'bad answer'), None)
+    with _cache_lock:
+        if len(_dz_cache) > 1000:
+            _dz_cache.clear()
+        _dz_cache[url] = (time.time(), r)
+    return r
+
+
+def deezer_artists(term, limit=8):
+    """Quick artist matches by name (no MusicBrainz ids). Never raises: [] when Deezer is off or not answering."""
+    term = (term or '').strip()
+    if len(term) < 2 or not deezer_enabled():
+        return []
+    try:
+        r = _dz('search/artist?q=%s&limit=%d' % (urllib.parse.quote(term[:100]), max(1, min(int(limit), 15))))
+    except Exception as e:
+        L.debug('deezer search failed: %s', e)
+        return []
+    out = []
+    for a in r.get('data') or []:
+        pic = a.get('picture_medium') or ''
+        out.append({'name': a.get('name') or '', 'deezer_id': a.get('id'), 'fans': a.get('nb_fan') or 0, 'albums': a.get('nb_album') or 0,
+                    'picture': pic if pic.startswith('https://') and 'artist//' not in pic else ''})
+    return [a for a in out if a['name']]
+
+
+def deezer_new_albums(name, known_titles, newest_date):
+    """Albums Deezer has for this artist that are newer than anything we know and not already in our list. Only
+    trusted when the Deezer artist is clearly the same one: exact name AND at least two of our album titles appear in
+    its catalogue (names alone are ambiguous: "Ye" found someone else). Never raises."""
+    if not deezer_enabled() or not name or len(known_titles) < 2:
+        return []
+    try:
+        cands = [a for a in _dz('search/artist?q=%s&limit=10' % urllib.parse.quote(name)).get('data') or [] if norm(a.get('name')) == norm(name)]
+        known = {norm(t) for t in known_titles if norm(t)}
+        for a in sorted(cands, key=lambda x: -(x.get('nb_fan') or 0))[:3]:
+            albums = _dz('artist/%d/albums?limit=300' % int(a['id']), ttl=6 * 3600).get('data') or []
+            titles = {norm(re.sub(r'\s*[\(\[].*?[\)\]]', '', x.get('title') or '')) for x in albums}
+            if len(known & titles) < 2:
+                continue                                           # not provably the same artist
+            new, seen = [], set()
+            for x in albums:
+                t = re.sub(r'\s*[\(\[].*?[\)\]]', '', x.get('title') or '').strip()
+                d = (x.get('release_date') or '')[:10]
+                if x.get('record_type') not in ('album', 'ep') or not t or not d or d <= (newest_date or '9999') or norm(t) in known or norm(t) in seen:
+                    continue
+                seen.add(norm(t))
+                new.append({'title': t, 'release_date': d, 'type': x.get('record_type')})
+            return sorted(new, key=lambda x: x['release_date'])
+    except Exception as e:
+        L.debug('deezer new-album check failed for %s: %s', name, e)
+    return []
 
 
 def deezer_artist_image(name):

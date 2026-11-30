@@ -308,6 +308,7 @@ page(/^\/settings\/metadata$/, async (m, el) => {
       { k: 'search_rate_limit', label: 'Search requests per second', type: 'number' },
       { k: 'refresh_interval_h', label: 'Refresh artists every (hours)', type: 'number' },
       { k: 'use_deezer_images', label: 'Artist photos from Deezer', type: 'checkbox', help: 'MusicBrainz has no artist images; Deezer\'s are free and need no key.' },
+      { k: 'use_deezer_fallback', label: 'Deezer as a helper', type: 'checkbox', help: 'Instant suggestions while you type in Add New Artist, and while MusicBrainz is down: Deezer matches in artist search and a watch for new albums. MusicBrainz still decides what goes into your library.' },
       { k: 'use_wikipedia_overview', label: 'Artist biography from Wikipedia', type: 'checkbox' }
     ]), flat({ metadata: md })) + '<div class="formact"><button class="btn" data-act="md-test">' + icon('check', 16) + ' Test</button></div></div></details>');
   ACT['set-save'] = () => saveSection('metadata', el);

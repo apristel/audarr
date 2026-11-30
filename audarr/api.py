@@ -459,6 +459,23 @@ def health(h, q, b):
                         "ORDER BY id DESC LIMIT 1", (time.time() - 600,))
     if recent_fail:
         out.append({'type': 'error', 'source': 'Download clients', 'message': recent_fail['message']})
+    mb = metadata.mb_status()
+    if not mb['ok']:
+        out.append({'type': 'warning', 'source': 'Metadata',
+                    'message': 'MusicBrainz is not answering (%s). Audarr keeps working from saved data, artist search shows Deezer '
+                               'matches, and it tries again by itself%s.' % (mb['error'] or 'no response', ' in %ds' % mb['retry_in'] if mb['retry_in'] else '')})
+    seen = db.q("""SELECT h.data, ar.name FROM history h JOIN artists ar ON ar.id=h.artist_id WHERE h.event='releaseSeen' AND h.date>?
+                 ORDER BY h.date DESC""", (time.time() - 14 * 86400,))
+    waiting = []
+    for r in seen:
+        d = db.jload(r['data'], {}) or {}
+        if d.get('title') and not db.q1('SELECT 1 FROM albums al JOIN artists ar ON ar.id=al.artist_id WHERE ar.name=? AND LOWER(al.title)=LOWER(?)',
+                                        (r['name'], d['title'])):
+            waiting.append('"%s" by %s' % (d['title'], r['name']))
+    if waiting:
+        out.append({'type': 'notice', 'source': 'New releases',
+                    'message': 'Deezer shows %d new release%s not added yet (%s). Audarr adds them from MusicBrainz on the next refresh.'
+                               % (len(waiting), '' if len(waiting) == 1 else 's', ', '.join(waiting[:3]) + (' …' if len(waiting) > 3 else ''))})
     from . import updates
     up = updates.health_notice()
     if up:
@@ -624,11 +641,31 @@ def artists(h, q, b):
 
 @route('GET', '/artist/lookup')
 def artist_lookup(h, q, b):
-    res = metadata.search_artist(q.get('term', ''))
+    try:
+        res = metadata.search_artist(q.get('term', ''))
+    except HttpError as e:
+        # Audarr's own Add page asks for ?fallback=1: show Deezer matches (clearly marked, no MusicBrainz id, so they
+        # can't be added until MusicBrainz answers). Other callers (Home Assistant, apps) keep getting the error.
+        if q.get('fallback') not in ('1', 'true') or not metadata.deezer_enabled():
+            raise ApiError(503, str(e))
+        return [{'name': a['name'], 'mbid': None, 'source': 'deezer', 'disambiguation': '', 'type': '', 'country': '', 'score': 0,
+                 'begin': '', 'picture': a['picture'], 'deezer_id': a['deezer_id'], 'albums': a['albums'], 'fans': a['fans'], 'in_library': _in_library_by_name(a['name']),
+                 'mb_error': str(e)[:200]} for a in metadata.deezer_artists(q.get('term', ''), 10)]
     have = {r['mbid']: r['id'] for r in db.q('SELECT id, mbid FROM artists')}
     for r in res:
         r['in_library'] = have.get(r['mbid'])
     return res
+
+
+def _in_library_by_name(name):
+    r = db.q1('SELECT id FROM artists WHERE LOWER(name)=LOWER(?)', (name,))
+    return r['id'] if r else None
+
+
+@route('GET', '/artist/suggest')
+def artist_suggest(h, q, b):
+    """Instant suggestions while typing (Deezer, by name). Picking one runs the real MusicBrainz search."""
+    return [dict(a, in_library=_in_library_by_name(a['name'])) for a in metadata.deezer_artists(q.get('term', ''), 8)]
 
 
 @route('GET', '/artist/{aid}')
@@ -1415,6 +1452,16 @@ def cover_album(h, q, b, alid):
         if os.path.exists(miss):
             os.remove(miss)
         p = _cover_cache('album', al['mbid'], [metadata.deezer_album_cover(al['artist_name'], al['title'])])
+    return _img(p)
+
+
+@route('GET', '/mediacover/deezer/{did}')
+def cover_deezer(h, q, b, did):
+    """Artist photo for a Deezer suggestion, fetched and cached by Audarr (the browser never talks to Deezer)."""
+    did = _int(did)
+    if did <= 0:
+        raise ApiError(404, 'no image')
+    p = _cover_cache('deezer', did, ['https://api.deezer.com/artist/%d/image?size=medium' % did])
     return _img(p)
 
 

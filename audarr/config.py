@@ -7,7 +7,7 @@ import os
 import secrets
 import threading
 
-VERSION = '0.9.7'
+VERSION = '0.9.8'
 WINDOWS = os.name == 'nt'
 WINDOWS_SERVICE = WINDOWS and os.environ.get('AUDARR_SERVICE') == '1'    # set by AudarrService.xml
 CONFIG_DIR = os.environ.get('AUDARR_CONFIG') or (
@@ -63,6 +63,7 @@ DEFAULTS = {
         'musicbrainz_rate_limit': 1.0,          # requests/second for the PUBLIC server; 0 = unlimited (local mirror)
         'search_rate_limit': 1.0,
         'use_deezer_images': True, 'use_wikipedia_overview': True, 'fanart_api_key': '',
+        'use_deezer_fallback': True,            # quick suggestions + search/new-release watch while MusicBrainz is down
         'refresh_interval_h': 24,
     },
     'ui': {'theme': 'dark', 'first_day_of_week': 0, 'show_relative_dates': True, 'date_format': 'MMM D YYYY'},

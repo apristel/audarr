@@ -1,6 +1,29 @@
 # Changelog
 
-## [0.9.7] — 2026-11-30
+## [0.9.8] — 2026-11-30
+MusicBrainz being busy or down no longer stalls Audarr, and Deezer helps out (without ever deciding what goes into
+your library).
+
+### Fixed
+- **No more long hangs when MusicBrainz is busy.** A search waited up to two minutes on a busy or unreachable
+  MusicBrainz, and a nightly refresh could spend hours retrying.
+  - Searches now make three quick tries.
+  - After repeated failures, lookups pause for two minutes instead of waiting on a server that's down.
+  - Answers Audarr already has (up to a day old) are used meanwhile.
+  - A warning under System › Status says what's going on, and it clears itself when MusicBrainz answers again.
+
+### New
+- **Instant suggestions** while you type in Add New Artist, with photos, from Deezer. Picking one runs the real
+  MusicBrainz search.
+- **When MusicBrainz is down:**
+  - Artist search shows Deezer's matches, clearly marked. Adding still waits for MusicBrainz.
+  - The refresh asks Deezer about new albums from your artists and lists them in a notice. They're added properly
+    from MusicBrainz once it's back. A Deezer artist only counts when at least two of your albums by that artist are
+    in its catalogue, because names alone are ambiguous.
+- Settings › Metadata › **Deezer as a helper** turns all of this off. Other apps using `/artist/lookup` (Home
+  Assistant, request apps) are unchanged: they get a clear error, never results without a MusicBrainz id.
+
+ — 2026-11-30
 Audarr tells you when there's a new version, and installs it for you on Windows.
 
 ### New
