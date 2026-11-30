@@ -13,11 +13,17 @@ function fixture() {
       {releases:[{title:'Test release',approved:true,size:100,quality:'flac',score:100,rejections:[],download_url:'https://example.test/nzb'}],errors:[]},
     POST:async(url,body)=>{requests.push({url,body});if(ctx.fail)throw new Error('Client unavailable');return {ok:true};}
   });
-  function element() {return {value:'',checked:false,disabled:false,innerHTML:'',textContent:''};}
+  function element() {return {value:'',checked:false,disabled:false,innerHTML:'',textContent:'',focus(){}};}
   ctx.$=(selector,m)=>m.nodes[selector] || (m.nodes[selector]=element());
   ctx.$$=(selector,m)=>{
     if(selector==='[data-song]') return m.songInputs=Array.from(ctx.$('#songrows',m).innerHTML.matchAll(/data-song="(\d+)"[^>]*?(checked)?[^>]*>/g),match=>({dataset:{song:match[1]},checked:/checked/.test(match[0])}));
     if(selector==='[data-song-album]')return m.albumButtons=Array.from(m.html.matchAll(/data-song-album="(\d+)"/g),match=>({dataset:{songAlbum:match[1]},disabled:false}));
+    const yt={'[data-yt-pick]':['#yt-tracks','ytPick','data-yt-pick'],'[data-yt-artist]':['#yt-tracks','ytArtist','data-yt-artist'],
+      '[data-yt-add]':['#yt-artist-results','ytAdd','data-yt-add'],'[data-yt-match]':['#yt-song-results','ytMatch','data-yt-match']};
+    if(yt[selector]) {
+      const [node,key,attr]=yt[selector];
+      return m[key]=Array.from(ctx.$(node,m).innerHTML.matchAll(new RegExp(attr+'="(\\d+)"','g')),match=>({dataset:{[key]:match[1]},checked:false}));
+    }
     return [];
   };
   ctx.modal=(title,html,options={})=>{
@@ -129,4 +135,82 @@ test('automatic album search closes only after acceptance and permits retry on f
   f.ctx.command=async()=>{throw new Error('Unavailable');};
   await assert.rejects(f.ctx.ACT['al-search'](b),/Unavailable/);
   assert.equal(b.disabled,false);assert.equal(f.count(),1);
+});
+
+const playlist=()=>({id:3,title:'Favorites',updated:1,tracks:[
+  {title:'One',artists:['Artist'],album:'',matches:[]},
+  {title:'A music video without artist details',artists:[],album:'',matches:[]}
+]});
+function playlistView(f) {
+  const el={nodes:{},isConnected:true};f.ctx.youtubeTracks(el,playlist());return el;
+}
+
+test('all playlist songs are selectable before matching, including missing artist details',()=>{
+  const f=fixture(),el=playlistView(f);let finding;
+  f.ctx.youtubeFindArtist=(...args)=>{finding=args;};
+  assert.doesNotMatch(f.ctx.$('#yt-tracks',el).innerHTML,/disabled/);
+  f.ctx.$('#yt-filter',el).value='music video';f.ctx.$('#yt-pick',el).onclick();
+  assert.match(f.ctx.$('#yt-selected',el).textContent,/1 selected.*1 need matching/);
+  f.ctx.$('#yt-review',el).onclick();assert.equal(finding[0].title,'A music video without artist details');
+  assert.equal(f.requests.length,0);
+});
+
+test('adding an artist rematches selected playlist songs and continues without navigation',async()=>{
+  const f=fixture(),el=playlistView(f);let finding,reviewed;
+  f.ctx.youtubeFindArtist=(...args)=>{finding=args;};
+  f.ctx.reviewSongs=rows=>{reviewed=rows;assert.equal(f.count(),0);};
+  f.ctx.$('#yt-filter',el).value='One';f.ctx.$('#yt-pick',el).onclick();f.ctx.$('#yt-review',el).onclick();
+  const row={id:1,title:'One',album:'First',album_id:10};
+  f.ctx.GET=async url=>url.startsWith('/command/') ? {status:'completed'} : url.startsWith('/artist/') ? [row] :
+    Object.assign(playlist(),{tracks:[Object.assign(playlist().tracks[0],{matches:[row]}),playlist().tracks[1]]});
+  finding[1]({id:7,name:'Artist',refresh_command_id:12});await settle();await settle();
+  assert.equal(reviewed[0].id,1);assert.equal(f.ctx.$('#yt-filter',el).value,'One');
+  assert.match(f.ctx.$('#yt-selected',el).textContent,/1 selected.*Ready/);
+  assert.equal(f.requests.length,0);
+});
+
+test('manual song matching handles YouTube titles that differ from tracklists',async()=>{
+  const f=fixture(),el=playlistView(f);let finding,reviewed;
+  f.ctx.youtubeFindArtist=(...args)=>{finding=args;};f.ctx.reviewSongs=rows=>{reviewed=rows;};
+  f.ctx.$('#yt-filter',el).value='music video';f.ctx.$('#yt-pick',el).onclick();f.ctx.$('#yt-review',el).onclick();
+  f.ctx.GET=async url=>url.startsWith('/artist/') ? [{id:2,title:'Actual song title',album:'Album',album_id:10}] : playlist();
+  finding[1]({id:7,name:'Artist'});await settle();await settle();
+  assert.equal(f.count(),1);assert.match(f.top().title,/Match song/);
+  f.top().ytMatch[0].onclick();
+  assert.equal(f.count(),0);assert.equal(reviewed[0].id,2);assert.equal(f.requests.length,0);
+});
+
+test('cancelling during playlist rematching cannot open the next dialog',async()=>{
+  const f=fixture(),el=playlistView(f);let finding,resolve;
+  f.ctx.youtubeFindArtist=(...args)=>{finding=args;};
+  f.ctx.$('#yt-pick',el).onclick();f.ctx.$('#yt-review',el).onclick();
+  f.ctx.GET=async url=>url.startsWith('/artist/') ? [] : new Promise(r=>{resolve=r;});
+  finding[1]({id:7,name:'Artist'});await settle();
+  f.ctx.closeModal(f.top());resolve(playlist());await settle();await settle();
+  assert.equal(f.count(),0);assert.match(f.ctx.$('#yt-selected',el).textContent,/2 selected/);
+});
+
+test('artist search has thumbnails, permits corrected names and adds without monitoring',async()=>{
+  const f=fixture();let adding;
+  f.ctx.GET=async()=>[{name:'Artist',mbid:'abc',type:'Group',country:'US'}];
+  f.ctx.addArtistModal=(artist,options)=>{adding={artist,options};};
+  f.ctx.youtubeFindArtist({title:'Song',artists:[]},()=>{},()=>true);
+  const m=f.top();f.ctx.$('#yt-artist-query',m).value='Corrected artist';
+  await f.ctx.$('#yt-artist-search',m).onclick();
+  assert.match(f.ctx.$('#yt-artist-results',m).innerHTML,/mediacover\/lookup\?name=Artist/);
+  m.ytAdd[0].onclick();assert.equal(f.count(),0);
+  assert.equal(adding.options.browseOnly,true);assert.equal(typeof adding.options.done,'function');
+});
+
+test('leaving release review retains unsent playlist choices and clears only queued albums',()=>{
+  const f=fixture(),el=playlistView(f);let options;
+  f.ctx.youtubeFindArtist=()=>{};
+  // Supply existing library matches for both playlist rows.
+  const data=playlist();data.tracks.forEach((t,i)=>{t.matches=[{id:i+1,title:t.title,album:'Album',album_id:10+i}];});
+  f.ctx.youtubeTracks(el,data);
+  f.ctx.reviewSongs=(_songs,opts)=>{options=opts;};
+  f.ctx.$('#yt-pick',el).onclick();f.ctx.$('#yt-review',el).onclick();options.onDone();
+  assert.match(f.ctx.$('#yt-selected',el).textContent,/2 selected/);
+  options.queued.add(10);options.onDone();
+  assert.match(f.ctx.$('#yt-selected',el).textContent,/1 selected/);
 });

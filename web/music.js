@@ -291,41 +291,87 @@ async function youtubeConnect() {
 }
 
 function youtubeTracks(el, collection) {
-  const selected = new Map();
+  const selected = new Set();
   const choices = new Map();
-  collection.tracks.forEach((t, i) => { if (t.matches.length === 1) choices.set(i, t.matches[0]); });
+  const view = {};
+  el._youtubeView = view;
+  const active = () => el.isConnected && el._youtubeView === view;
+  const matchKnown = () => collection.tracks.forEach((t, i) => { if (!choices.has(i) && t.matches.length === 1) choices.set(i, t.matches[0]); });
+  matchKnown();
   el.innerHTML = '<div class="row music-heading"><h2>' + esc(collection.title) + '</h2><span class="muted small">Updated ' + esc(new Date(collection.updated * 1000).toLocaleString()) + '</span><button class="btn sm" id="yt-remove">Remove playlist</button></div>' +
-    '<div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-filter" placeholder="Filter songs or artists" aria-label="Filter songs or artists"><button class="btn" id="yt-pick">Select visible matches</button><button class="btn" id="yt-clear">Clear</button><button class="btn primary" id="yt-review" disabled>Review selected songs</button></div><p id="yt-selected" role="status"></p><div id="yt-tracks"></div>';
+    '<p class="muted">Select any songs you want. Audarr will help match missing artists and albums before you choose releases. Nothing downloads until you choose a release.</p>' +
+    '<div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-filter" placeholder="Filter songs or artists" aria-label="Filter songs or artists"><button class="btn" id="yt-pick">Select visible songs</button><button class="btn" id="yt-clear">Clear</button><button class="btn primary" id="yt-review" disabled>Review selected songs</button></div><p id="yt-selected" role="status"></p><div id="yt-tracks"></div>';
   const visible = () => {
     const q = $('#yt-filter', el).value.trim().toLowerCase();
     return collection.tracks.map((t, i) => [t, i]).filter(([t]) => (t.title + ' ' + t.artists.join(' ')).toLowerCase().includes(q));
   };
   const update = () => {
-    $('#yt-selected', el).textContent = selected.size + ' selected. Songs without a library match need an artist added or an edition chosen first.';
+    const pending = [...selected].filter(i => !choices.has(i)).length;
+    $('#yt-selected', el).textContent = selected.size + ' selected' + (pending ? ' · ' + pending + ' need matching. Continue to match them without leaving this playlist.' : selected.size ? ' · Ready to choose releases.' : ' · Select songs to get started.');
     $('#yt-review', el).disabled = !selected.size;
+    $('#yt-review', el).textContent = pending ? 'Match selected songs' : 'Review selected songs';
   };
   const render = () => {
     $('#yt-tracks', el).innerHTML = '<div class="tablewrap"><table class="t"><thead><tr><th></th><th>Song</th><th>Artist</th><th>Album / library match</th><th></th></tr></thead><tbody>' + visible().map(([t, i]) => {
       const match = choices.get(i);
-      return '<tr><td><input type="checkbox" data-yt-pick="' + i + '" aria-label="Select ' + esc(t.title) + '" ' + (selected.has(i) ? 'checked ' : '') + (!match ? 'disabled' : '') + '></td><td><b>' + esc(t.title) + '</b>' + (match && match.track_file_id ? ' <span class="pill ok">In library</span>' : '') + '</td><td>' + esc(t.artists.join(', ')) + '</td><td>' +
-        (t.matches.length > 1 ? '<select data-yt-edition="' + i + '" aria-label="Choose album for ' + esc(t.title) + '"><option value="">Choose album edition</option>' + t.matches.map(r => '<option value="' + r.id + '" ' + (match && match.id === r.id ? 'selected' : '') + '>' + esc(r.album) + '</option>').join('') + '</select>' : esc(match ? match.album : t.album || 'No library match')) + '</td><td>' +
-        (!t.matches.length && t.artists.length ? '<button class="btn sm" data-yt-artist="' + i + '">Find artist</button>' : '') + '</td></tr>';
+      return '<tr><td><input type="checkbox" data-yt-pick="' + i + '" aria-label="Select ' + esc(t.title) + '" ' + (selected.has(i) ? 'checked' : '') + '></td><td><b>' + esc(t.title) + '</b>' + (match && match.track_file_id ? ' <span class="pill ok">In library</span>' : '') + '</td><td>' + esc(t.artists.join(', ') || (match && match.artist) || 'Artist not supplied by YouTube') + '</td><td>' +
+        (t.matches.length > 1 ? '<select data-yt-edition="' + i + '" aria-label="Choose album for ' + esc(t.title) + '"><option value="">Choose album edition</option>' + t.matches.map(r => '<option value="' + r.id + '" ' + (match && match.id === r.id ? 'selected' : '') + '>' + esc(r.album) + '</option>').join('') + '</select>' : esc(match ? match.album : t.album || 'No library match')) +
+        (match && match.title !== t.title ? '<div class="muted small">Matched to: ' + esc(match.title) + '</div>' : '') + '</td><td>' +
+        '<button class="btn sm" data-yt-artist="' + i + '">' + (match ? 'Change match' : 'Match song') + '</button></td></tr>';
     }).join('') + '</tbody></table></div>';
     $$('[data-yt-pick]', el).forEach(b => b.onchange = () => {
-      const i = +b.dataset.ytPick; b.checked ? selected.set(i, choices.get(i)) : selected.delete(i); update();
+      const i = +b.dataset.ytPick; b.checked ? selected.add(i) : selected.delete(i); update();
     });
     $$('[data-yt-edition]', el).forEach(b => b.onchange = () => {
       const i = +b.dataset.ytEdition;
       const match = collection.tracks[i].matches.find(r => r.id === +b.value);
-      match ? choices.set(i, match) : choices.delete(i); selected.delete(i); render();
+      match ? choices.set(i, match) : choices.delete(i); render();
     });
-    $$('[data-yt-artist]', el).forEach(b => b.onclick = () => youtubeFindArtist(collection.tracks[+b.dataset.ytArtist].artists[0]));
+    $$('[data-yt-artist]', el).forEach(b => b.onclick = () => { const i = +b.dataset.ytArtist; selected.add(i); render(); resolve(i, null, choices.has(i)); });
     update();
   };
   $('#yt-filter', el).oninput = render;
-  $('#yt-pick', el).onclick = () => { visible().forEach(([_t, i]) => { if (choices.has(i)) selected.set(i, choices.get(i)); }); render(); };
+  $('#yt-pick', el).onclick = () => { visible().forEach(([_t, i]) => selected.add(i)); render(); };
   $('#yt-clear', el).onclick = () => { selected.clear(); render(); };
-  $('#yt-review', el).onclick = () => reviewSongs([...new Map([...selected.values()].map(r => [r.id, r])).values()]);
+  const proceed = () => {
+    if (!active()) return;
+    const pending = [...selected].find(i => !choices.has(i));
+    if (pending !== undefined) { resolve(pending, proceed); return; }
+    const songs = [...new Map([...selected].map(i => choices.get(i)).map(r => [r.id, r])).values()];
+    const queued = new Set();
+    reviewSongs(songs, {queued,onDone:() => {
+      if (active()) {
+        for (const i of selected) if (queued.has(choices.get(i).album_id)) selected.delete(i);
+        render();
+      }
+    }});
+  };
+  const resolve = (i, next, change) => {
+    const track = collection.tracks[i];
+    const matched = song => {
+      if (!active()) return;
+      choices.set(i, song); render();
+      if (next) next();
+    };
+    if (track.matches.length > 1 && !change) {
+      youtubeChooseMatch(track.matches, track.title, matched); return;
+    }
+    youtubeFindArtist(track, artist => {
+      if (!active()) return;
+      youtubeLoadArtist(artist, async (songs, loading) => {
+        if (!active()) return;
+        const refreshed = await GET('/music/collections/' + collection.id);
+        if (!active() || !loading.isConnected) return;
+        collection = refreshed;
+        closeModal(loading);
+        matchKnown(); render();
+        const match = choices.get(i);
+        if (!change && match && songs.some(s => s.id === match.id)) matched(match);
+        else youtubeChooseMatch(songs, track.title, matched);
+      });
+    }, active);
+  };
+  $('#yt-review', el).onclick = proceed;
   $('#yt-remove', el).onclick = async () => {
     if (await confirmBox('Remove playlist?', 'Remove this imported snapshot from Audarr? Your YouTube Music playlist and music files stay as they are.', 'Remove')) {
       await DEL('/music/collections/' + collection.id); route();
@@ -334,18 +380,84 @@ function youtubeTracks(el, collection) {
   render();
 }
 
-async function youtubeFindArtist(name) {
-  const m = modal('Find artist · ' + esc(name), '<div class="loading">Searching MusicBrainz</div>', { cls: 'wide' });
-  const body = $('.modal > .body', m);
-  try {
-    const rows = await GET('/artist/lookup?term=' + encodeURIComponent(name));
-    const target = body || m.querySelector('.loading').parentElement;
-    target.innerHTML = '<p class="muted">Choose the right artist. Adding from here leaves every album unmonitored and starts no downloads. Once its tracklists have loaded, reopen the playlist to match songs.</p>' +
-      rows.map((a, i) => '<div class="section row"><div class="grow"><b>' + esc(a.name) + '</b><p class="muted small">' + esc([a.disambiguation, a.type, a.country].filter(Boolean).join(' · ')) + '</p></div><button class="btn" data-yt-add="' + i + '">' + (a.in_library ? 'Open artist' : 'Add for browsing') + '</button></div>').join('') + (!rows.length ? '<div class="empty">No artists found.</div>' : '');
-    $$('[data-yt-add]', m).forEach(b => b.onclick = () => {
-      const artist = rows[+b.dataset.ytAdd]; closeModal(m);
-      if (artist.in_library) location.hash = '#/artist/' + artist.in_library;
-      else addArtistModal(artist, { browseOnly: true });
+function youtubeFindArtist(track, onArtist, active) {
+  const m = modal('Match artist · ' + esc(track.title),
+    '<p class="muted">Choose the artist for this song. New artists are added with all albums unmonitored. You will return to your playlist; this starts no downloads.</p>' +
+    '<div class="row"><input type="search" id="yt-artist-query" aria-label="Artist name" placeholder="Enter artist name"><button class="btn" id="yt-artist-search">Search artists</button></div><div id="yt-artist-results" style="margin-top:16px"></div>',
+    {cls:'wide',footer:'<button class="btn" data-close>Back to playlist</button>'});
+  const query = $('#yt-artist-query', m), button = $('#yt-artist-search', m), box = $('#yt-artist-results', m);
+  query.value = track.artists[0] || '';
+  let request = 0;
+  const search = async () => {
+    const term = query.value.trim(); if (!term) { query.focus(); return; }
+    const current = ++request;
+    button.disabled = true; box.innerHTML = '<div class="loading">Searching artists…</div>';
+    try {
+      const rows = await GET('/artist/lookup?term=' + encodeURIComponent(term));
+      if (!m.isConnected || !active() || current !== request) return;
+      box.innerHTML = rows.map((a, i) => '<div class="section row music-artist-result">' +
+        '<span class="music-artist-avatar" aria-hidden="true"><span>' + esc(a.name.slice(0, 1)) + '</span><img src="' + B + '/api/v1/mediacover/lookup?name=' + encodeURIComponent(a.name) + '" alt="" loading="lazy" onerror="this.remove()"></span>' +
+        '<div class="grow"><b>' + esc(a.name) + '</b><p class="muted small">' + esc([a.disambiguation, a.type, a.country, a.begin ? 'since ' + a.begin.slice(0,4) : ''].filter(Boolean).join(' · ')) + '</p>' +
+        '<a class="small" href="https://musicbrainz.org/artist/' + esc(a.mbid) + '" target="_blank" rel="noopener">MusicBrainz</a>' + (a.in_library ? ' <span class="pill ok">In library</span>' : '') + '</div>' +
+        '<button class="btn" data-yt-add="' + i + '">' + (a.in_library ? 'Use this artist' : 'Add and match song') + '</button></div>').join('') || '<p class="muted">No artists found. Try a different name above.</p>';
+      $$('[data-yt-add]', m).forEach(b => b.onclick = () => {
+        if (!active()) { closeModal(m); return; }
+        const artist = rows[+b.dataset.ytAdd];
+        closeModal(m);
+        if (artist.in_library) onArtist({id:artist.in_library,name:artist.name});
+        else addArtistModal(artist, {browseOnly:true,done:onArtist});
+      });
+    } catch (err) { if (m.isConnected && current === request) box.innerHTML = '<div class="notice err">' + esc(err.message) + '</div>'; }
+    finally { if (m.isConnected && current === request) button.disabled = false; }
+  };
+  button.onclick = search;
+  query.onkeydown = e => { if (e.key === 'Enter') search(); };
+  if (query.value) search();
+}
+
+function youtubeLoadArtist(artist, onLoaded) {
+  let timer;
+  const m = modal('Matching songs · ' + esc(artist.name), '<p>Your playlist selection is saved. Loading albums and tracklists; no downloads are started.</p><div id="yt-match-progress" class="loading">Loading artist…</div>',
+    {cls:'wide',footer:'<button class="btn" data-close>Back to playlist</button>',onClose:() => clearTimeout(timer)});
+  const load = async () => {
+    if (!m.isConnected) return;
+    try {
+      if (artist.refresh_command_id) {
+        const job = await GET('/command/' + artist.refresh_command_id);
+        if (!m.isConnected) return;
+        if (job.status === 'failed') throw new Error('Artist metadata could not load. Refresh the artist, then try matching again.');
+        if (job.status !== 'completed') { timer = setTimeout(load, 1500); return; }
+      }
+      const songs = (await GET('/artist/' + artist.id + '/songs')).map(s => Object.assign({}, s, {artist:artist.name}));
+      if (!m.isConnected) return;
+      // Keep cancellation effective while the playlist is rematched too.
+      await onLoaded(songs, m);
+      if (m.isConnected) closeModal(m);
+    } catch (err) {
+      if (!m.isConnected) return;
+      const box = $('#yt-match-progress', m); box.className = 'notice err'; box.textContent = err.message;
+    }
+  };
+  load();
+}
+
+function youtubeChooseMatch(songs, title, onMatch) {
+  const m = modal('Match song · ' + esc(title), '<p class="muted">Choose the song and album edition you meant. YouTube titles can differ from album tracklists. This only matches the song; you choose a download release next.</p>' +
+    '<input type="search" id="yt-song-query" aria-label="Filter artist songs" placeholder="Filter songs or albums"><div id="yt-song-results" style="margin-top:12px"></div>',
+    {cls:'wide',footer:'<button class="btn" data-close>Back to playlist</button>'});
+  const query = $('#yt-song-query', m);
+  const normalized = title.toLowerCase().trim();
+  query.value = songs.some(s => s.title.toLowerCase().includes(normalized)) ? title : '';
+  const render = () => {
+    const term = query.value.trim().toLowerCase();
+    const rows = songs.filter(s => (s.title + ' ' + s.album).toLowerCase().includes(term));
+    $('#yt-song-results', m).innerHTML = rows.slice(0,100).map(s => '<div class="section row"><div class="grow"><b>' + esc(s.title) + '</b><p class="muted small">' + esc(s.album) + (s.release_date ? ' · ' + esc(s.release_date.slice(0,4)) : '') + '</p></div><button class="btn" data-yt-match="' + s.id + '">Use this song</button></div>').join('') +
+      (rows.length > 100 ? '<p class="muted">Showing the first 100 matches. Filter above to narrow the list.</p>' : '') +
+      (!rows.length ? '<p class="muted">No songs found. Try another filter. If this song is missing, check the artist’s metadata profile includes singles and EPs, then refresh the artist.</p>' : '');
+    $$('[data-yt-match]', m).forEach(b => b.onclick = () => {
+      const song = songs.find(s => s.id === +b.dataset.ytMatch);
+      closeModal(m); onMatch(song);
     });
-  } catch (err) { closeModal(m); toast(err.message, 'err'); }
+  };
+  query.oninput = render; render();
 }

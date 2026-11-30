@@ -203,6 +203,10 @@ table.t .thumb { width: 38px; height: 38px; border-radius: 4px; object-fit: cove
 .album-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; }
 .album-action-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .album-action-row + .album-action-row { border-top: 1px solid var(--line); padding-top: 10px; }
+.music-artist-result { gap: 14px; flex-wrap: wrap; }
+.music-artist-result .grow { min-width: 160px; flex: 1; }
+.music-artist-avatar { position: relative; width: 64px; height: 64px; flex: none; display: grid; place-items: center; border-radius: 8px; overflow: hidden; background: var(--panel2); color: var(--muted); font-size: 24px; }
+.music-artist-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; cursor: pointer; color: var(--muted); font-weight: 550; }
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
