@@ -34,6 +34,15 @@ jobs:
             echo 'Release tag does not match application version' >&2
             exit 1
           fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            python - <<'PY'
+          from pathlib import Path
+          from audarr.config import VERSION
+          section = Path('CHANGELOG.md').read_text().split('## [' + VERSION + ']', 1)[1].split('\n## [', 1)[0]
+          if 'Unreleased' in section.split('\n', 1)[0] or 'Public release is gated' in section:
+              raise SystemExit('Release readiness is still pending; no public images or release will be published')
+          PY
+          fi
       - name: Install test and build tools
         run: |
           sudo apt-get update -qq
@@ -96,4 +105,10 @@ jobs:
           notes = notes.replace('(docs/song-selection-youtube-preview.md)', '(https://github.com/apristel/audarr/blob/' + os.environ['GITHUB_REF_NAME'] + '/docs/song-selection-youtube-preview.md)')
           Path('/tmp/audarr-release-notes.md').write_text(notes)
           PY
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Audarr $VERSION — song selection and read-only YouTube Music" --notes-file /tmp/audarr-release-notes.md "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+            gh release upload "$GITHUB_REF_NAME" --clobber "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/SHA256SUMS.txt
+            gh release edit "$GITHUB_REF_NAME" --draft=false --latest --title "Audarr $VERSION" --notes-file /tmp/audarr-release-notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Audarr $VERSION" --notes-file /tmp/audarr-release-notes.md "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/SHA256SUMS.txt
+          fi
