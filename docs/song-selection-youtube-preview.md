@@ -1,6 +1,7 @@
 # Song selection and YouTube Music
 
-Available in Audarr 0.9.8, built on the stable 0.9.7 behavior. The withdrawn build’s metadata changes are excluded.
+Song selection and library imports are available in Audarr 0.9.8, built on the stable 0.9.7 behavior.
+Shared Google sign-in is prepared for 0.9.9 and remains gated on the public-availability checks below.
 
 ## Choose one or more songs
 

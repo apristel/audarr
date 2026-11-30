@@ -85,13 +85,14 @@ export async function handle(request, env, fetcher = fetch) {
       if (!(await env.START_LIMITER.limit({key:await fingerprint(ip)})).success) return json({error:'slow_down'},429);
       const result = await google(GOOGLE_CODE,{client_id:env.GOOGLE_CLIENT_ID,scope:SCOPE},fetcher);
       if (result.error) return json({error:'temporarily_unavailable'},503);
-      const target = new URL(result.verification_url || result.verification_uri);
+      const verificationUrl = result.verification_url || result.verification_uri;
+      const target = new URL(verificationUrl);
       if (target.protocol !== 'https:' || !['google.com','www.google.com','accounts.google.com'].includes(target.hostname)
           || typeof result.device_code !== 'string' || !result.device_code || typeof result.user_code !== 'string'
           || !result.user_code || !(Number(result.expires_in) > 0)) throw new Error('invalid code');
       const seconds = Math.min(1800,Number(result.expires_in));
       return json({device_code:await seal(env,'device',result.device_code,seconds),user_code:result.user_code,
-        verification_url:target.href,expires_in:seconds,interval:Math.max(5,Number(result.interval) || 5)});
+        verification_url:verificationUrl,expires_in:seconds,interval:Math.max(5,Number(result.interval) || 5)});
     }
     const refresh = url.pathname === '/v1/token/refresh';
     const envelope = refresh ? data.refresh_token : data.device_code;
@@ -104,7 +105,7 @@ export async function handle(request, env, fetcher = fetch) {
       {grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:value});
     const result = await google(GOOGLE_TOKEN,params,fetcher);
     if (result.error) return json(result,result.error === 'temporarily_unavailable' ? 503 : 400);
-    if ((!refresh || result.scope) && !readOnly(result.scope)) return json({error:'invalid_grant'},400);
+    if ((!refresh || Object.hasOwn(result,'scope')) && !readOnly(result.scope)) return json({error:'invalid_grant'},400);
     if (typeof result.access_token !== 'string' || !result.access_token || !Number.isFinite(result.expires_in)
         || result.expires_in <= 0 || result.token_type?.toLowerCase() !== 'bearer') throw new Error('invalid token');
     const refreshToken = result.refresh_token || (refresh ? value : null);
