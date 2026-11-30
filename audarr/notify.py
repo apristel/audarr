@@ -10,12 +10,13 @@ KINDS = ['webhook', 'plex']
 
 
 def _payload(event, album_id=None, **kw):
-    al = db.q1('SELECT al.title, al.mbid, ar.name artist, ar.mbid artist_mbid, ar.path FROM albums al '
-               'JOIN artists ar ON ar.id=al.artist_id WHERE al.id=?', (album_id,)) if album_id else None
+    al = db.q1('SELECT al.id, al.title, al.mbid, al.release_date, ar.id artist_id, ar.name artist, ar.mbid artist_mbid, ar.path '
+               'FROM albums al JOIN artists ar ON ar.id=al.artist_id WHERE al.id=?', (album_id,)) if album_id else None
     p = {'eventType': event, 'instance': 'Audarr'}
     if al:
-        p.update({'artist': {'name': al['artist'], 'mbid': al['artist_mbid'], 'path': al['path']},
-                  'album': {'title': al['title'], 'mbid': al['mbid']}})
+        p.update({'artist': {'id': al['artist_id'], 'name': al['artist'], 'mbid': al['artist_mbid'], 'path': al['path']},
+                  'album': {'id': al['id'], 'title': al['title'], 'mbid': al['mbid'],
+                            'year': (al['release_date'] or '')[:4]}})
     p.update(kw)
     return p
 
@@ -40,7 +41,7 @@ def _send_one(n, event, payload):
 
 
 def send(event, **kw):
-    col = {'grab': 'on_grab', 'import': 'on_import', 'failure': 'on_failure'}.get(event)
+    col = {'grab': 'on_grab', 'import': 'on_import', 'rip': 'on_import', 'failure': 'on_failure'}.get(event)
     rows = db.q('SELECT * FROM notifications WHERE enabled=1 AND %s=1' % col) if col else []
     if not rows:
         return

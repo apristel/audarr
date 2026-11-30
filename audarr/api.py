@@ -388,6 +388,41 @@ def system_status(h, q, b):
             'windows_mode': ('service' if config.WINDOWS_SERVICE else 'signin') if config.WINDOWS else None}
 
 
+@route('GET', '/summary')
+def summary(h, q, b):
+    """Everything a dashboard (Home Assistant, a widget) needs in ONE call: status, health, library numbers, the live
+    queue, recent imports, upcoming releases and ripping stations."""
+    from . import ripping
+    stats_ = stats(h, q, b)
+    _, cutoff = library.wanted_cutoff(limit=1)
+    _, mism = library.wanted_mismatch(limit=0)
+    today = datetime.date.today().isoformat()
+    up = db.q(library.ALBUM_SQL + ' WHERE al.release_date>? AND al.monitored=1 ORDER BY al.release_date LIMIT 10', (today,))
+    recent = db.q("""SELECT h.date, h.event, h.source_title, h.quality, h.album_id, h.artist_id, al.title album, ar.name artist,
+                     substr(al.release_date,1,4) year FROM history h LEFT JOIN albums al ON al.id=h.album_id
+                     LEFT JOIN artists ar ON ar.id=h.artist_id WHERE h.event IN ('imported','ripped')
+                     ORDER BY h.id DESC LIMIT 12""")
+    q_ = [{k: d.get(k) for k in ('id', 'album_id', 'artist_id', 'artist_name', 'album_title', 'title', 'status', 'progress',
+                                 'eta', 'size', 'left', 'quality_title', 'status_message', 'indexer')} for d in search.queue()]
+    rip = ripping.state()
+    stations = [{'id': a['id'], 'name': a['name'], 'online': a['online'], 'outdated': a['outdated'],
+                 'job': ({k: a['jobs'][0].get(k) for k in ('id', 'state', 'message', 'album_id', 'artist_id')}
+                         if a['jobs'] else None),
+                 'progress': (lambda t: round(100.0 * sum(1 for x in t.values() if x.get('state') in ('uploaded', 'encoded'))
+                                              / len(t)) if t else None)(a['jobs'][0]['tracks'] if a['jobs'] else {})}
+                for a in rip['agents']]
+    hl = health(h, q, b)
+    return {'version': config.VERSION, 'instance': config.get('host')['instance_name'],
+            'health': hl, 'healthy': not any(x['type'] in ('error', 'warning') for x in hl),
+            'library': dict(stats_, cutoff_unmet=cutoff, wrong_files=mism),
+            'queue': q_, 'downloading': sum(1 for d in q_ if d['status'] in ('queued', 'downloading')),
+            'recent': recent, 'upcoming': [{k: a.get(k) for k in ('id', 'artist_id', 'title', 'artist_name', 'release_date',
+                                                                   'album_type')} for a in up],
+            'ripping': {'stations': stations, 'active': any(s['job'] and s['job']['state'] in
+                                                            ('queued', 'ripping', 'rereading', 'finalizing') for s in stations)},
+            'time': time.time()}
+
+
 @route('GET', '/health')
 def health(h, q, b):
     out = []

@@ -517,6 +517,9 @@ def finalize(job_id):
                                                                              imported=res['imported'])),
                                    'message': verdict, 'updated': db.now(), 'eject': 1})
     shutil.rmtree(d, ignore_errors=True)
+    from . import notify
+    notify.send('rip', album_id=al['id'], title=rel_title, verdict=verdict, tracks=len(trk),
+                accurate=summary['accurate'], drive=j['drive_model'])
     return {'imported': res['imported'], 'verdict': verdict}
 
 

@@ -14,8 +14,9 @@
   <img src="https://img.shields.io/badge/dependencies-none-19b37a?style=flat-square" alt="No dependencies">
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
-  <img src="https://img.shields.io/badge/tests-97%20passing-19b37a?style=flat-square" alt="97 tests passing">
-  <img src="https://img.shields.io/badge/version-0.9.4-9a7be6?style=flat-square" alt="v0.9.4">
+  <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
+  <img src="https://img.shields.io/badge/tests-99%20passing-19b37a?style=flat-square" alt="99 tests passing">
+  <img src="https://img.shields.io/badge/version-0.9.5-9a7be6?style=flat-square" alt="v0.9.5">
 </p>
 
 <p align="center">
@@ -99,6 +100,9 @@ folders and download leftovers, never a root folder · executables in releases r
 restore (also from a file — move a Docker install to Windows or back) · Webhook & Plex
 notifications · forms/basic login + API key · dark & light themes · REST API (`/api/v1`) · durable SQLite job queue
 (work survives restarts) · pure Python standard library, no dependencies
+
+**Home Assistant** — a companion [integration and card](#home-assistant): sensors, buttons, a release calendar, a wanted
+to-do list, live grab/import/rip events, actions, and a card where you browse every artist › album › track
 
 ## Quick start
 
@@ -188,6 +192,65 @@ on the computer with the drive and run it (Windows 10/11; it uses the .NET Frame
 
 The ripper is new and unsigned, so Windows SmartScreen may ask once (*More info → Run anyway*).
 
+## Home Assistant
+
+<p align="center"><img src="docs/screenshots/ha/card.jpg" alt="The Audarr card in Home Assistant" width="70%"></p>
+
+**[ha-audarr](https://github.com/apristel/ha-audarr)** puts Audarr in Home Assistant: the library on your dashboard,
+live events for automations, and actions to manage it.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/ha/browse-artists.jpg" alt="Browse artists"><br><b>Browse the library</b> — every artist, with a search box and how many of their albums you have.</td>
+<td width="50%"><img src="docs/screenshots/ha/browse-artist.jpg" alt="Artist with albums"><br><b>Drill into an artist</b> — albums by type, newest first, badged complete ✓, partial (14/18), missing or downloading.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/ha/album.jpg" alt="Album tracks"><br><b>Tap any album</b> — its track list with length, file quality and a ✓ for every track you have.</td>
+<td width="50%"><img src="docs/screenshots/ha/album-missing.jpg" alt="Missing album"><br><b>Missing albums</b> show what's not there yet, with <i>Search now</i> one tap away.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/ha/card-wanted.jpg" alt="Wanted albums"><br><b>Wanted albums with covers</b> — a 🔍 on each cover searches for it right away.</td>
+<td width="50%"><img src="docs/screenshots/ha/phones.jpg" alt="On a phone"><br><b>Made for phones too</b> — the pop-up becomes a bottom sheet.</td>
+</tr>
+</table>
+
+What you get:
+
+- **Card** (`custom:audarr-card`, loaded automatically, with a visual editor): library numbers, live downloads with
+  covers, CD rip progress, recently added, upcoming releases, wanted albums, an all-artists grid, and the library
+  browser shown above.
+- **Sensors:** artists, albums, tracks, library size, missing albums, upgrades wanted, wrong files, downloading (with
+  progress), blocked downloads, health issues, last added (with cover), next release, CD ripping (with progress).
+  **Binary sensors:** problem, ripping, ripping station online.
+- **Buttons:** RSS sync, search all missing, refresh all artists, rescan library, back up now.
+- **Calendar** of album releases, a **to-do list** of wanted albums (tick one to search for it), and an **update**
+  entity for new Audarr releases.
+- **Events** for automations, pushed the moment they happen: `audarr_grab`, `audarr_import`, `audarr_failure`,
+  `audarr_rip`. The integration sets up Audarr's webhook for you.
+- **Actions:** search for or add an artist, search for an album, monitor albums, remove or force-import a download,
+  run any Audarr command.
+
+Covers go through Home Assistant's own login, so your Audarr API key never reaches the browser.
+
+### Install it
+
+Needs **Audarr 0.9.5 or newer** and Home Assistant 2025.1 or newer.
+
+1. Add the repository to Home Assistant:
+   - **Home Assistant 2026.11 and newer:** **Settings › Marketplace › ⋮ › Add from link**, paste
+     `https://github.com/apristel/ha-audarr` and choose **Integration**. (The Marketplace asks you to connect a GitHub
+     account for custom links.)
+   - **Older versions, with HACS:** **HACS › ⋮ › Custom repositories**, add `https://github.com/apristel/ha-audarr`,
+     type **Integration**.
+2. Open **Audarr** in the list, **Download**, then restart Home Assistant.
+3. **Settings › Devices & services › Add integration › Audarr.** Enter Audarr's address (for example
+   `http://192.168.1.10:8690`) and its API key (Audarr › **Settings › General**).
+4. Edit a dashboard › **Add card** › **Audarr**.
+
+Manual install: copy `custom_components/audarr` from the [ha-audarr repository](https://github.com/apristel/ha-audarr)
+into your Home Assistant `config/custom_components/` folder and restart. More card options and automation examples are in
+the [ha-audarr README](https://github.com/apristel/ha-audarr#readme).
+
 ## Behind a reverse proxy
 
 Audarr reads the visitor's real address from `CF-Connecting-IP`, `X-Forwarded-For` or `X-Real-IP`. Until a password is
@@ -202,12 +265,13 @@ Main resources: `artist`, `artist/lookup`, `album`, `release` (interactive searc
 `blocklist`, `wanted/missing`, `wanted/cutoff`, `wanted/mismatch`, `reconcile/{album}`, `calendar`, `command`
 (RefreshArtist, AlbumSearch, ArtistSearch, MissingAlbumSearch, RssSync, RescanLibrary, OrganizeArtist, OrganizeAll,
 Backup…), `rip`, `rootfolder`, `qualityprofile`, `metadataprofile`, `indexer`, `downloadclient`, `remotepathmapping`,
-`notification`, `config/{section}`, `system/status`, `health`, `log`.
+`notification`, `config/{section}`, `system/status`, `health`, `log`, and `summary` (everything a dashboard needs in
+one call: status, health, library numbers, queue, recent imports, upcoming releases, ripping stations).
 
 ## Development
 
 ```bash
-python3 -m unittest discover tests     # 97 tests: matching rules, security, and 42 end-to-end scenarios against
+python3 -m unittest discover tests     # 99 tests: matching rules, security, and 42 end-to-end scenarios against
                                        # a fake MusicBrainz / Newznab / NZBGet with real FLAC & MP3 files (needs ffmpeg, flac)
 python3 -m audarr --config ./config    # run locally
 ```

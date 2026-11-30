@@ -90,7 +90,7 @@
 <nav><div class="wrap">
   <a class="brand" href="#"><img src="logo.svg" alt="">Audarr</a>
   <div class="links">
-    <a class="opt" href="#why">Why</a><a class="opt" href="#features">Features</a><a href="#install">Install</a>
+    <a class="opt" href="#why">Why</a><a class="opt" href="#features">Features</a><a class="opt" href="#home-assistant">Home Assistant</a><a href="#install">Install</a>
     <a href="https://github.com/apristel/audarr">GitHub</a>
   </div>
 </div></nav>
@@ -149,6 +149,18 @@
     <h2>On your phone, too</h2>
     <p class="sub">A real mobile layout for every page, installable as an app from your browser.</p>
     <img src="screenshots/phones-0.9.1.png" alt="Rip CD, mass editor and restore on a phone" loading="lazy">
+  </div>
+
+  <div class="feature" id="home-assistant" style="margin-top:80px">
+    <div class="txt"><span class="tag">Home Assistant</span><h3>Your library on your Home Assistant dashboard</h3>
+      <p>The <a href="https://github.com/apristel/ha-audarr">Audarr integration</a> adds sensors, buttons, a release calendar, a wanted-albums to-do list and live events for automations (announce new albums, flash the lights when a rip finishes). Its card lets you browse every artist, their albums and each album's tracks, and shows what you have and what's missing.</p>
+      <p><b>Install:</b> add <code>https://github.com/apristel/ha-audarr</code> in <b>Settings › Marketplace › Add from link</b> (or HACS › Custom repositories), type <b>Integration</b>. Download, restart, then <b>Add integration › Audarr</b> with your Audarr address and API key. Needs Audarr 0.9.5+.</p></div>
+    <div class="img"><img src="screenshots/ha/browse-artist.jpg" alt="Browsing an artist's albums in the Home Assistant card" loading="lazy"></div>
+  </div>
+  <div class="feature flip">
+    <div class="txt"><span class="tag">Home Assistant</span><h3>Tap any album for its tracks</h3>
+      <p>Every track with its length and file quality, a ✓ for what you have, and <i>Search now</i> for what you don't. On a phone it slides up as a bottom sheet.</p></div>
+    <div class="img"><img src="screenshots/ha/album.jpg" alt="An album's track list in the Home Assistant card" loading="lazy"></div>
   </div>
 
   <h2 style="margin-top:80px">Everything you expect from an *arr</h2>

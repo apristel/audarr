@@ -1,8 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.5] — 2026-11-30
+Audarr in Home Assistant, and an Install app button.
 
 ### New
+- **Home Assistant integration and card** ([ha-audarr](https://github.com/apristel/ha-audarr)). It adds sensors,
+  buttons, a release calendar, a wanted-albums to-do list, live events for automations, and actions. The card shows
+  your library and lets you browse every artist › their albums › each album's tracks, with what you have and what's
+  missing. See [Home Assistant](README.md#home-assistant) for screenshots and install steps.
+- **`GET /api/v1/summary`:** everything a dashboard needs in one call (version, health, library numbers, the live queue,
+  recent imports and rips, upcoming releases, ripping stations).
+- **Webhooks carry album and artist ids** and the release date, and there is a new **rip** event when a CD rip is
+  imported.
 - **Install app button** in the top bar. In Chrome, Edge and on Android it opens the browser's own install dialog. On
   iPhone/iPad it shows the Share › *Add to Home Screen* steps, and Safari on Mac and Firefox get their own steps. On
   a plain-http LAN address, where browsers never install apps, it explains why and offers a one-tap jump to your

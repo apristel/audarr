@@ -979,10 +979,19 @@ class Scenarios(unittest.TestCase):
     def test_99_every_page_answers(self):
         for p in ('/artist', '/album?artist_id=%d' % self.artist_id, '/queue', '/history', '/blocklist', '/wanted/missing',
                   '/wanted/cutoff', '/wanted/mismatch', '/calendar', '/command', '/system/status', '/health', '/stats',
-                  '/organize', '/rip', '/log', '/system/backup', '/rootfolder/stats', '/unmapped'):
+                  '/organize', '/rip', '/log', '/system/backup', '/rootfolder/stats', '/unmapped', '/summary'):
             self.api('GET', p, expect=200)
         failed = db.q("SELECT name, message FROM commands WHERE status='failed'")
         self.assertEqual(failed, [], failed)
+
+    def test_98_summary_for_dashboards(self):
+        s = self.api('GET', '/summary', expect=200)          # what the Home Assistant integration polls
+        self.assertEqual(s['version'], config.VERSION)
+        for k in ('health', 'healthy', 'library', 'queue', 'downloading', 'recent', 'upcoming', 'ripping'):
+            self.assertIn(k, s)
+        self.assertGreaterEqual(s['library']['artists'], 1)
+        self.assertIn('cutoff_unmet', s['library']); self.assertIn('wrong_files', s['library'])
+        self.assertTrue(any(r['event'] == 'imported' and r['album_id'] for r in s['recent']), s['recent'])
 
 
 if __name__ == '__main__':
