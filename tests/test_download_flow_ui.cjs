@@ -97,3 +97,12 @@ test('closing during an album request cannot reopen a cancelled flow',async()=>{
   resolve({id:10});await opening;
   assert.equal(f.count(),0);assert.deepEqual(f.finished,['done']);
 });
+
+test('a completed grab cannot reopen remaining dialogs after the user closes the flow',async()=>{
+  const f=fixture();f.ctx.chooseSongs(songs,'Artist',{onDone:f.done});await selectAndReview(f,[1,3]);
+  await f.top().albumButtons[0].onclick();await settle();
+  let resolve;f.ctx.POST=()=>new Promise(r=>{resolve=r;});
+  const m=f.top(),b={dataset:{i:'0'},closest:()=>m};
+  const sending=f.ctx.ACT['rel-grab'](b);f.ctx.closeModal(m);resolve({ok:true});await sending;
+  assert.equal(f.count(),0);assert.deepEqual(f.finished,['done']);
+});

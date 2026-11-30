@@ -79,7 +79,8 @@ async function reviewSongs(songs, options) {
   };
   // One album needs no extra screen repeating the same song list.
   if (groups.size === 1) return openReleases([...groups.keys()][0], options.replace, options.onBack);
-  const open = () => modal('Review selected songs', '<p class="muted">Choose a release for each album. ' + queued.size + ' of ' + groups.size + ' album requests sent. Packed releases may download the whole album; only selected songs are imported.</p>' +
+  const sent = [...groups.keys()].filter(id => queued.has(id)).length;
+  const open = () => modal('Review selected songs', '<p class="muted">Choose a release for each album. ' + sent + ' of ' + groups.size + ' album requests sent. Packed releases may download the whole album; only selected songs are imported.</p>' +
     [...groups].map(([albumId, rows]) => '<div class="section"><h3>' + esc(rows[0].album) + '</h3><p>' + rows.map(r => esc(r.title)).join(' · ') + '</p>' +
       (queued.has(albumId) ? '<span class="pill ok">Sent to download client</span>' : '<button class="btn primary" data-song-album="' + albumId + '">Find releases for ' + rows.length + ' song(s)</button>') + '</div>').join(''),
     {cls:'wide',onClose:options.onDone,footer:(options.onBack ? '<button class="btn" id="review-songs-back">Back to songs</button>' : '') + '<button class="btn" data-close>Done</button>'});
