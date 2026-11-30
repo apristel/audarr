@@ -389,6 +389,8 @@ page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
     '<img class="pic" src="' + B + '/api/v1/mediacover/artist/' + a.id + '" onerror="this.style.visibility=\'hidden\'">' +
     '<div style="min-width:0;flex:1"><h1>' + monBtn(a.monitored, 'ar-mon') + esc(a.name) + '</h1>' +
     (a.disambiguation ? '<div style="color:#b9c2cf">' + esc(a.disambiguation) + '</div>' : '') +
+    (((a.extra_names || []).length + (a.aliases || []).length) ? '<div class="small" style="color:#b9c2cf;margin-top:2px" title="Audarr also searches for and recognises releases under these names">Also known as ' +
+      esc((a.extra_names || []).concat(a.aliases || []).slice(0, 6).join(' · ')) + '</div>' : '') +
     '<div class="meta">' +
     '<span class="chip" title="Artist folder">' + icon('folder', 14) + '<b class="mono" style="font-size:12px">' + esc(a.path) + '</b>' + (a.path_exists ? '' : ' <span class="pill warn">not created yet</span>') + '</span>' +
     '<span class="chip">' + icon('disc', 14) + '<b>' + size(st.size) + '</b></span>' +
@@ -461,7 +463,10 @@ ACT['ar-edit'] = () => {
     { k: 'quality_profile_id', label: 'Quality profile', type: 'select', options: S.profiles.map(p => [p.id, p.name]) },
     { k: 'metadata_profile_id', label: 'Metadata profile', type: 'select', options: S.mprofiles.map(p => [p.id, p.name]), help: 'Changing it re-fetches the discography.' },
     { k: 'path', label: 'Path', type: 'path', help: 'Where this artist\'s albums live.' },
-    { k: 'move_files', label: 'Move files to the new path', type: 'checkbox' }
+    { k: 'move_files', label: 'Move files to the new path', type: 'checkbox' },
+    { k: 'extra_names', label: 'Other names', type: 'list', ph: 'e.g. Kanye West, Yeezy',
+      help: 'Searched for and recognised in release names, besides <b>' + esc(a.name) + '</b>. For artists who renamed themselves or release under another name.' +
+        ((a.aliases || []).length ? ' Already known from MusicBrainz: <i>' + esc(a.aliases.join(', ')) + '</i>.' : '') }
   ], a), { footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
   m.querySelector('[data-ok]').onclick = async () => { await PUT('/artist/' + a.id, readForm(m)); closeModal(m); toast('Saved'); refreshPage(); };
 };

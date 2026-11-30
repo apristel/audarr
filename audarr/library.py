@@ -47,9 +47,9 @@ def add_artist(mbid, root_folder_id, quality_profile_id, metadata_profile_id, mo
            'artist_type': a.get('type'), 'country': a.get('country'), 'root_folder_id': rf['id'],
            'quality_profile_id': quality_profile_id, 'metadata_profile_id': metadata_profile_id,
            'monitored': 0 if monitor == 'none' else 1, 'monitor_new': monitor_new, 'tags': db.json_dumps(tags_ or []),
-           'added': db.now(), 'status': 'refreshing'}
+           'added': db.now(), 'status': 'refreshing', 'aliases': db.json_dumps(a.get('aliases') or [])}
     media = config.get('media')
-    existing = find_existing_artist_folder(rf['path'], a['name'])
+    existing = find_existing_artist_folder(rf['path'], a['name'], a.get('aliases'))
     row['path'] = existing or os.path.join(rf['path'], naming.artist_folder(media, row))
     aid = db.insert('artists', row)
     if refresh:
@@ -59,16 +59,41 @@ def add_artist(mbid, root_folder_id, quality_profile_id, metadata_profile_id, mo
     return get_artist(aid)
 
 
-def find_existing_artist_folder(root, name):
-    """Reuse an existing folder for the artist (case/accents/punctuation-insensitive) instead of making a twin."""
-    want = norm(name)
+def find_existing_artist_folder(root, name, aliases=()):
+    """Reuse an existing folder for the artist (case/accents/punctuation-insensitive) instead of making a twin, also one
+    under a former name ("Kanye West" for Ye) so a renamed artist's library stays in one place."""
     try:
-        for f in os.listdir(root):
-            if os.path.isdir(os.path.join(root, f)) and norm(f) == want:
-                return os.path.join(root, f)
+        dirs = [f for f in os.listdir(root) if os.path.isdir(os.path.join(root, f))]
     except OSError:
-        pass
+        return None
+    for want in [name] + list(aliases or []):
+        w = norm(want)
+        for f in dirs:
+            if w and norm(f) == w:
+                return os.path.join(root, f)
     return None
+
+
+VA_NAMES = ('various artists', 'various', 'va')
+
+
+def artist_names(a, credit=None):
+    """Every name the artist goes by: current name, MusicBrainz aliases, names added by hand, and (for one album) the
+    name it was credited to when it came out. Used to search and to recognise releases ("Kanye West - Graduation" is Ye)."""
+    names = [a.get('name') or '']
+    for k in ('extra_names', 'aliases'):
+        try:
+            names += [n for n in (db.jload(a.get(k), []) if isinstance(a.get(k), str) else (a.get(k) or [])) if isinstance(n, str)]
+        except Exception:
+            pass
+    if credit and norm(credit) not in VA_NAMES:
+        names.append(credit)
+    out, seen = [], set()
+    for n in names:
+        k = norm(n)
+        if k and k not in seen:
+            seen.add(k); out.append(n.strip())
+    return out
 
 
 def refresh_artist(aid, initial_monitor=None):
@@ -81,7 +106,7 @@ def refresh_artist(aid, initial_monitor=None):
         disc = metadata.discography(a['mbid'], prof)
         upd = {'name': info['name'], 'sort_name': info.get('sort_name'), 'disambiguation': info.get('disambiguation'),
                'artist_type': info.get('type'), 'country': info.get('country'), 'last_refreshed': db.now(),
-               'status': 'ok'}
+               'status': 'ok', 'aliases': db.json_dumps(info.get('aliases') or [])}
         if not a.get('overview'):
             try:
                 upd['overview'] = metadata.wikipedia_overview(info.get('urls'))
@@ -729,9 +754,10 @@ def reconcile_album(alid):
     out = {'album_id': alid, 'album': al['title'], 'artist': ar['name'], 'files': len(files), 'quality': have_q,
            'tag_album': tag_album, 'tag_artist': tag_artist, 'folder': album_folder_on_disk(alid),
            'sample': titles[:8], 'monitored': al['monitored']}
-    # 1) another artist entirely?
-    if tag_artist and norm(ar['name']) not in norm(tag_artist) and norm(tag_artist) not in norm(ar['name']) \
-            and similarity(tag_artist, ar['name']) < 0.5:
+    # 1) another artist entirely? (any of the artist's names counts: files tagged "Kanye West" are Ye's)
+    names = artist_names(ar, al.get('artist_credit'))
+    if tag_artist and not any(norm(n) in norm(tag_artist) or norm(tag_artist) in norm(n) or similarity(tag_artist, n) >= 0.5
+                              for n in names if norm(n)):
         out.update(kind='other_artist', action='delete', confidence=0.8,
                    summary='These files are by "%s", not %s.' % (tag_artist, ar['name']),
                    plan='Move them to the recycle bin and search for the real "%s".' % al['title'])

@@ -6,6 +6,7 @@ The discography resolver is the part Lidarr gets wrong. Rules:
   * only groups that have at least one release with an allowed status (Official by default -> no bootlegs)
   * filtered by the metadata profile's primary + secondary types ("Studio" = no secondary type)
   * the tracklist comes from the most representative release (official, digital/CD, earliest, common track count)"""
+import re
 import threading
 import time
 import urllib.parse
@@ -82,7 +83,32 @@ def artist(mbid):
     a = _mb('artist/%s' % mbid, {'inc': 'url-rels+aliases'})
     out = _artist_summary(a, 100)
     out['urls'] = [r.get('url', {}).get('resource') for r in a.get('relations', []) if r.get('url')]
+    out['aliases'] = pick_aliases(a)
     return out
+
+
+def pick_aliases(a):
+    """Other names an artist releases under: former stage names first ("Kanye West" for Ye), then current stage-name
+    variants and legal names. Search hints (typos), other scripts and one-letter names are left out."""
+    name = norm(a.get('name'))
+    rows = []
+    for x in a.get('aliases') or []:
+        t = x.get('type')
+        if t not in ('Artist name', 'Legal name'):
+            continue
+        n = (x.get('name') or '').strip()
+        if len(norm(n)) < 3 or not any('a' <= c <= 'z' for c in norm(n)):
+            continue
+        rows.append(((0 if t == 'Artist name' else 2) + (0 if x.get('ended') else 1), n))
+    m = re.search(r'\b(?:formerly|previously|born|aka|a\.k\.a\.)\s+(?:known as\s+)?([^,;()]+)', a.get('disambiguation') or '', re.I)
+    if m:
+        rows.append((-1, m.group(1).strip()))            # "formerly Kanye West"
+    out, seen = [], {name}
+    for _r, n in sorted(rows, key=lambda r: r[0]):
+        k = norm(n)
+        if k and k not in seen:
+            seen.add(k); out.append(n)
+    return out[:8]
 
 
 # ------------------------------------------------------------------ discography

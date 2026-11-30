@@ -16,7 +16,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (clients, config, db, importer, indexers, jobs, library, metadata, naming, notify, quality, search)
-from .util import HttpError, http, inside, last_part, log
+from .util import HttpError, http, inside, last_part, log, norm
 
 L = log('api')
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web')
@@ -616,6 +616,8 @@ def artist_get(h, q, b, aid):
     a['metadata_profile'] = (library.metadata_profile(a['metadata_profile_id']) or {}).get('name')
     a['unmapped'] = db.q('SELECT * FROM unmapped_folders WHERE artist_id=?', (a['id'],))
     a['path_exists'] = os.path.isdir(a['path'])
+    a['aliases'] = db.jload(a.get('aliases'), []) or []            # other names from MusicBrainz ("Kanye West" for Ye)
+    a['extra_names'] = db.jload(a.get('extra_names'), []) or []    # names added by hand
     return a
 
 
@@ -675,6 +677,14 @@ def _artist_update(aid, b):
         upd['monitor_new'] = b['monitor_new']
     if 'tags' in b:
         upd['tags'] = db.json_dumps(b['tags'] or [])
+    if 'extra_names' in b:                      # other names to search and recognise releases by (comma list in the UI)
+        names = b['extra_names'] if isinstance(b['extra_names'], list) else str(b['extra_names'] or '').split(',')
+        clean = []
+        for n in names:
+            n = re.sub(r'\s+', ' ', str(n)).strip()[:80]
+            if len(norm(n)) >= 2 and norm(n) not in [norm(x) for x in clean] and norm(n) != norm(a['name']):
+                clean.append(n)
+        upd['extra_names'] = db.json_dumps(clean[:10])
     new_path = b.get('path')
     if 'root_folder_id' in upd and not new_path:
         rf = library.root_folder(upd['root_folder_id'])

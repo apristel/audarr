@@ -1,6 +1,27 @@
 # Changelog
 
-## [0.9.5] — 2026-11-30
+## [0.9.6] — 2026-11-30
+Artists who changed their name. Found with Ye (formerly Kanye West): every upload still says "Kanye West", so his
+missing albums could never be found.
+
+### Fixed
+- **Renamed artists are found under every name.** Audarr now knows an artist's other names: former names from
+  MusicBrainz ("Kanye West" for Ye), the name each album was credited to when it came out, and names you add yourself.
+  - Searches use the name the album came out under first (*The College Dropout* is searched as "Kanye West"), then the
+    current name. A second name is only tried when the first finds nothing usable, so most artists still cost one
+    search.
+  - Releases credited to any of those names count as the artist's ("Kanye West-ye-2018" is Ye's album *ye*).
+  - The **Wrong files** check no longer calls files tagged with a former name "another artist's files".
+  - Adding a renamed artist reuses their existing folder under the old name instead of making a second one.
+- **No more mixtape, "DJ … presents", tribute or karaoke versions** grabbed for an album, unless the album itself is
+  one. MusicBrainz mixtapes are still fine.
+- **No more sequels:** "Donda 2" is not *Donda*. Albums that really are numbered (*Led Zeppelin II*, *Peter
+  Gabriel 2*, Beyoncé's *4*) still match.
+
+### New
+- **Other names** on the artist's Edit dialog, and **Also known as** on the artist page.
+
+ — 2026-11-30
 Audarr in Home Assistant, and an Install app button.
 
 ### New

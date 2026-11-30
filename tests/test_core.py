@@ -18,6 +18,81 @@ def ev(title, album, artist, size=300e6, profile=PROFILE_ANY, others=(), cats=()
                              {'title': album, 'album_type': kind}, profile, others, have, (), S, 10)
 
 
+class RenamedArtists(unittest.TestCase):
+    """Ye (formerly Kanye West): uploads keep the name an album came out under. Any of the artist's names counts."""
+    YE = {'name': 'Ye', 'names': ['Ye', 'Kanye West', 'Kanye', 'Yeezy']}
+
+    def ye(self, title, album, credit='Kanye West', kind='Album'):
+        return decision.evaluate({'title': title, 'size': 300e6, 'categories': []}, self.YE,
+                                 {'title': album, 'album_type': kind, 'artist_credit': credit}, PROFILE_ANY, ('Graduation', 'Donda', 'ye'), None, (), S, 10)
+
+    def test_old_name_accepted(self):
+        for title, album in [('Kanye West-The College Dropout-2004-FLAC', 'The College Dropout'),
+                             ('Kanye.West-Graduation-(Deluxe)-2007-FLAC', 'Graduation'),
+                             ('Kanye West - Donda (2021) [FLAC]', 'Donda')]:
+            d = self.ye(title, album)
+            self.assertTrue(d.approved, (title, d.rejections))
+
+    def test_album_called_ye_after_old_name(self):
+        d = self.ye('Kanye West-ye-2018-FLAC', 'ye')            # "ye" is the title here, not the artist
+        self.assertTrue(d.approved, d.rejections)
+        d = self.ye('Ye-ye-2018-WEB-FLAC', 'ye')                 # current name + the album
+        self.assertTrue(d.approved, d.rejections)
+
+    def test_good_editions_still_pass(self):
+        for title, album in [('Kanye West-The College Dropout (Remastered)-(Read NFO)-2005-VAG INT', 'The College Dropout'),
+                             ('Kanye West-Donda-Deluxe Edition-24BIT-WEB-FLAC-2021-TiMES', 'Donda'),
+                             ('Kanye West-Donda-16BIT-WEBFLAC-2021-MenInFlac', 'Donda')]:
+            d = self.ye(title, album)
+            self.assertTrue(d.approved, (title, d.rejections))
+
+    def test_numbered_titles_kept(self):
+        for title, album in [('Peter Gabriel-Peter Gabriel 2-1978-FLAC', 'Peter Gabriel 2'), ('Led Zeppelin-Led Zeppelin II-1969-FLAC', 'Led Zeppelin II'),
+                             ('Beyonce-4-2011-FLAC', '4')]:
+            artist = title.split('-')[0]
+            d = decision.evaluate({'title': title, 'size': 300e6, 'categories': []}, {'name': artist},
+                                  {'title': album, 'album_type': 'Album'}, PROFILE_ANY, (), None, (), S, 10)
+            self.assertTrue(d.approved, (title, d.rejections))
+
+    def test_real_mixtapes_allowed(self):
+        d = decision.evaluate({'title': 'Lil Wayne-Dedication 2 (Mixtape)-2006-FLAC', 'size': 300e6, 'categories': []}, {'name': 'Lil Wayne'},
+                              {'title': 'Dedication 2', 'album_type': 'Album', 'secondary_types': '["Mixtape/Street"]'}, PROFILE_ANY, (), None, (), S, 10)
+        self.assertTrue(d.approved, d.rejections)
+
+    def test_new_name_still_works(self):
+        d = self.ye('Ye-Bully-2025-24BIT-WEB-FLAC', 'BULLY', credit='Ye')
+        self.assertTrue(d.approved, d.rejections)
+
+    def test_still_strict(self):
+        for title, album in [('Kanye West-Graduation-2007-FLAC', 'The College Dropout'),       # another of his albums
+                             ('Yesca-YEC2A EP-2026-FLAC', 'ye'), ('Light Years-Resuscitate-2026-FLAC', 'ye'),
+                             ('Drake-The College Dropout Tribute-2020-FLAC', 'The College Dropout'),
+                             ('Kanye West-DJ LRM Presents College Dropout (the Mixtape)-2003-0MNi', 'The College Dropout'),
+                             ('Kanye West-Donda 2-Deluxe Edition-24BIT-WEB-FLAC-2025-TiMES', 'Donda')]:
+            d = self.ye(title, album)
+            self.assertFalse(d.approved, title)
+
+    def test_credit_name_alone_is_enough(self):
+        # no MusicBrainz aliases at all: the album's own credit carries the old name
+        d = decision.evaluate({'title': 'Prince-Purple Rain-1984-FLAC', 'size': 300e6, 'categories': []}, {'name': 'Prince and the Revolution'},
+                              {'title': 'Purple Rain', 'album_type': 'Album', 'artist_credit': 'Prince'}, PROFILE_ANY, (), None, (), S, 10)
+        self.assertTrue(d.approved, d.rejections)
+
+    def test_common_word_alias_ignored(self):
+        d = decision.evaluate({'title': 'Some Artist-Love Symbol-1992-FLAC', 'size': 300e6, 'categories': []},
+                              {'name': 'Prince', 'names': ['Prince', 'The Artist']}, {'title': 'Love Symbol', 'album_type': 'Album'},
+                              PROFILE_ANY, (), None, (), S, 10)
+        self.assertFalse(d.approved)
+
+    def test_pick_aliases(self):
+        from audarr import metadata
+        mb = {'name': 'Ye', 'disambiguation': 'formerly Kanye West', 'aliases': [
+            {'name': 'Kayne West', 'type': 'Search hint'}, {'name': 'Kanye West', 'type': 'Artist name', 'ended': True},
+            {'name': 'Kanye Omari West', 'type': 'Legal name', 'ended': True}, {'name': 'Yeezy', 'type': 'Artist name'},
+            {'name': 'カニエ・ウェスト', 'type': 'Artist name'}, {'name': 'Ye', 'type': 'Artist name'}, {'name': 'Donda', 'type': None}]}
+        self.assertEqual(metadata.pick_aliases(mb), ['Kanye West', 'Yeezy', 'Kanye Omari West'])
+
+
 class Matching(unittest.TestCase):
     """Every case here is a real misgrab (or a real good release that a too-strict rule once rejected)."""
     BAD = [

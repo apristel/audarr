@@ -20,6 +20,7 @@ def _context(album_id):
     if not al:
         raise ValueError('album not found')
     ar = db.q1('SELECT * FROM artists WHERE id=?', (al['artist_id'],))
+    ar['names'] = library.artist_names(ar, al.get('artist_credit'))
     prof = library.quality_profile(ar['quality_profile_id'])
     others = [r['title'] for r in db.q('SELECT title FROM albums WHERE artist_id=? AND id<>?', (ar['id'], al['id']))]
     have = db.q1('''SELECT quality, COUNT(*) n FROM track_files WHERE album_id=? GROUP BY quality ORDER BY n DESC LIMIT 1''',
@@ -39,19 +40,44 @@ def evaluate_releases(album_id, releases):
     return decision.rank(out)
 
 
+def search_names(ar, al, limit=3):
+    """Names to search an album under, best first: its credit (when that's the artist under another name), the
+    current name, then the artist's other names."""
+    credit = al.get('artist_credit') or ''
+    names = ar.get('names') or library.artist_names(ar, credit)
+    first = [credit] if credit and library.norm(credit) not in library.VA_NAMES and library.norm(credit) != library.norm(ar['name']) \
+        and any(library.norm(n) in library.norm(credit) for n in names[1:] if library.norm(n)) else []
+    out, seen = [], set()
+    for n in first + [ar['name']] + names:
+        k = library.norm(n)
+        if k and k not in seen:
+            seen.add(k); out.append(n)
+    return out[:limit]
+
+
 def search_album(album_id, interactive=False):
     al, ar, _p, _o, _h = _context(album_id)
     if not interactive and active_download(album_id):
         return {'grabbed': False, 'results': 0, 'reason': 'already downloading'}   # two searches for one album overlapped
-    results, errors = [], []
-    for ix in indexers.enabled('search'):
-        try:
-            results.extend(indexers.search(ix, ar['name'], al['title']))
-        except HttpError as e:
-            errors.append('%s: %s' % (ix['name'], e))
-            L.warning('search on %s failed: %s', ix['name'], e)
+    results, errors, seen = [], [], set()
+    # Search under the name the album came out under first ("Kanye West" for The College Dropout, now that he is Ye),
+    # then the current name, then a former name. The next name is only tried when nothing usable turned up, so most
+    # artists still cost one search per indexer.
+    names = search_names(ar, al)
+    ranked = []
+    for i, name in enumerate(names):
+        for ix in indexers.enabled('search'):
+            try:
+                for r in indexers.search(ix, name, al['title']):
+                    if r.get('guid') not in seen:
+                        seen.add(r.get('guid')); results.append(r)
+            except HttpError as e:
+                errors.append('%s: %s' % (ix['name'], e))
+                L.warning('search on %s failed: %s', ix['name'], e)
+        ranked = evaluate_releases(album_id, results)
+        if any(d.approved for d in ranked) or (interactive and i >= 1):
+            break
     db.x('UPDATE albums SET last_search=? WHERE id=?', (db.now(), album_id))
-    ranked = evaluate_releases(album_id, results)
     if interactive:
         return {'releases': [d.to_dict() for d in ranked], 'errors': errors}
     best = next((d for d in ranked if d.approved), None)
@@ -166,8 +192,8 @@ def rss_sync():
         for rel in feed:
             rt = set(tokens(rel['title']))
             for aid, als in by_artist.items():
-                at = [w for w in tokens(artists[aid]['name']) if w != 'the']
-                if not at or not all(w in rt for w in at):
+                if not any(at and all(w in rt for w in at) for at in
+                           ([w for w in tokens(n) if w != 'the'] for n in library.artist_names(artists[aid]))):
                     continue
                 for al in als:
                     if active_download(al['id']):

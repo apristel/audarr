@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SCHEMA = [
     # ---- v1
@@ -127,6 +127,11 @@ SCHEMA = [
     # ---- v10: albums kept even when the metadata profile doesn't include them (picked by hand, e.g. in Lidarr)
     """
     ALTER TABLE albums ADD COLUMN pinned INTEGER DEFAULT 0;
+    """,
+    # ---- v11: an artist's other names (MusicBrainz aliases: "Kanye West" for Ye) + names added by hand
+    """
+    ALTER TABLE artists ADD COLUMN aliases TEXT DEFAULT '[]';
+    ALTER TABLE artists ADD COLUMN extra_names TEXT DEFAULT '[]';
     """,
 ]
 

@@ -46,6 +46,10 @@ class Decision:
         return r
 
 
+# an alias made only of these ("The Artist", "DJ", "The Band") would match half the indexer: never used to recognise one
+COMMON_NAME_WORDS = {'artist', 'band', 'the', 'music', 'dj', 'mc', 'various', 'group', 'orchestra', 'and', 'feat', 'ft'}
+
+
 def _contains_seq(hay, needle):
     n = len(needle)
     for i in range(len(hay) - n + 1):
@@ -98,16 +102,27 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
         elif s.get('max_size_mb') and size_mb > s['max_size_mb']:
             d.reject('Too large (%.0f MB)' % size_mb)
 
-    # --- artist must be named, as whole words, before any "feat." and before the album words
-    atoks = [w for w in tokens(artist.get('name')) if w != 'the'] or tokens(artist.get('name'))
+    # --- artist must be named, as whole words, before any "feat." and before the album words.
+    # Any of the artist's names counts (current name, former names, the name on this album's credit): "Kanye West-
+    # Graduation" is Ye's. The name found EARLIEST wins, so the 2018 album "ye" is the title in "Kanye West-ye-2018".
     m = FEAT.search(ft)
     head = tokens(ft[:m.start()]) if m else tl
-    ap = _contains_seq(head, atoks) if atoks else 0
+    cands = []
+    for n in (artist.get('names') or [artist.get('name')]) + ([album.get('artist_credit')] if album.get('artist_credit') else []):
+        t = [w for w in tokens(n) if w != 'the'] or tokens(n)
+        if t and t not in cands and fold(n) not in ('various artists', 'various', 'va') and not set(t) <= COMMON_NAME_WORDS:
+            cands.append(t)
+    found = sorted(((_contains_seq(head, t), -len(t), i, t) for i, t in enumerate(cands)), key=lambda x: (x[0] < 0, x[0], x[1], x[2]))
+    atoks = found[0][3] if found and found[0][0] >= 0 else (cands[0] if cands else [])
+    ap = found[0][0] if found and found[0][0] >= 0 else (-1 if cands else 0)
     if ap < 0:
         # tolerate "Artist & The Band" credits: all artist words present in head in order-ish
-        if not atoks or not all(w in set(head) for w in atoks):
+        loose = next((t for t in cands if all(w in set(head) for w in t)), None)
+        if not loose:
             d.reject('Artist name not found (or only as "feat.")')
             ap = None
+        else:
+            atoks = loose
     # what follows the credited artist(s) is where the album title should be ("Ryan Bingham And The Dead Horses-Junky Star")
     rest = tl
     if ap is not None and ap >= 0:
@@ -170,6 +185,23 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
     aq = next((i for i, w in enumerate(tl) if w in alt), None)
     if ap is not None and ap >= 0 and aq is not None and ap > aq and core:
         d.reject('Artist name appears after the album title (different artist?)')
+
+    # --- a mixtape / "DJ X presents" version, or the sequel ("Donda 2" for "Donda")?
+    for w, why in (('mixtape', 'A mixtape version, not the album'), ('presents', 'A "… presents" version, not the album'),
+                   ('tribute', 'A tribute album'), ('karaoke', 'A karaoke version')):
+        if w in tset and w not in set(words) and not (w == 'mixtape' and 'mixtape' in fold(str(album.get('secondary_types') or ''))):
+            d.reject(why)
+            break
+    if words and ap is not None:
+        k = _contains_seq(rest, words)
+        if k < 0 and core:
+            k2 = _contains_seq(rest, core)
+            k, n = (k2, len(core)) if k2 >= 0 else (-1, 0)
+        else:
+            n = len(words)
+        nxt = rest[k + n] if k >= 0 and k + n < len(rest) else ''
+        if re.match(r'^([2-9]|ii|iii|iv|v|vi)$', nxt) and not re.search(r'(\d|\b(ii|iii|iv|v|vi))$', fold(album.get('title') or '')):
+            d.reject('A sequel ("%s %s"), not this album' % (album.get('title'), nxt.upper() if not nxt.isdigit() else nxt))
 
     # --- another album by the same artist?
     mine = set(words)
