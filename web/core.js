@@ -102,6 +102,7 @@ function progress(have, total, st) {
 
 /* ---------------------------------------------------------------- icons (inline SVG, stroke style) */
 const IC = {
+  discover: '<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5z"/>',
   library: '<path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"/>',
   add: '<path d="M12 5v14M5 12h14"/>', import: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
@@ -256,6 +257,7 @@ function pname(list, id) { const p = (list || []).find(x => x.id === id); return
 /* ---------------------------------------------------------------- navigation */
 const NAV = [
   ['#/', 'library', 'Library', [['#/', 'Artists'], ['#/add', 'Add New'], ['#/import', 'Library Import']]],
+  ['#/discover', 'discover', 'Discover'],
   ['#/calendar', 'calendar', 'Calendar'],
   ['#/rip', 'disc', 'Rip CD'],
   ['#/youtube', 'heart', 'YouTube Music'],

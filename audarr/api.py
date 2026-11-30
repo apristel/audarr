@@ -15,7 +15,7 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (clients, config, db, importer, indexers, jobs, library, metadata, music_sources, naming, notify, quality, search, youtube_oauth)
+from . import (clients, config, db, discover, importer, indexers, jobs, library, metadata, music_sources, naming, notify, quality, search, youtube_oauth)
 from .util import HttpError, http, inside, last_part, log, norm
 
 L = log('api')
@@ -829,6 +829,40 @@ def trackfile_delete(h, q, b):
 
 
 # ================================================================== songs / browse-only external libraries
+@route('GET', '/discover')
+def discover_feed(h, q, b):
+    return discover.feed()
+
+
+@route('POST', '/discover/refresh')
+def discover_refresh(h, q, b):
+    return discover.feed(refresh=True)
+
+
+@route('POST', '/discover/dismiss')
+def discover_dismiss(h, q, b):
+    try:
+        return discover.dismiss(b.get('key'), b.get('name'), b.get('hidden', True))
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
+@route('POST', '/discover/seed')
+def discover_seed(h, q, b):
+    try:
+        return discover.seed(b.get('mbid'), b.get('name'), b.get('remove', False))
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
+@route('GET', '/discover/artist/{mbid}')
+def discover_detail(h, q, b, mbid):
+    try:
+        return discover.detail(mbid)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
 @route('GET', '/artist/{aid}/songs')
 def artist_songs(h, q, b, aid):
     if not db.q1('SELECT id FROM artists WHERE id=?', (_int(aid),)):

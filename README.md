@@ -79,6 +79,10 @@ The rest follows from getting the artist right:
 
 ## Features
 
+**Discover (0.9.9 preview)** — personalized artist suggestions, artists from saved playlists, and more adventurous
+connections, with portraits, album previews, custom inspirations, and reversible dismissals. Works without a YouTube
+connection or another API key. Browsing never starts downloads. See the [Discover guide](docs/discover.md).
+
 **Choose songs and browse YouTube Music** — choose individual songs from an artist or album and review releases before downloading;
 import and browse YouTube Music likes and playlists without starting downloads.
 See the [song selection and YouTube Music guide](docs/song-selection-youtube-preview.md) for behavior, Google setup and limitations.

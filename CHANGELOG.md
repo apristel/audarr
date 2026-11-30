@@ -2,6 +2,7 @@
 
 ## [0.9.9] — Unreleased
 
+- Discover brings similar artists, artists from saved playlists, and more adventurous recommendations into a visual browsing page. It works without YouTube sign-in, supports custom inspirations and reversible dismissals, and never adds or downloads music on its own.
 - Artist pages update automatically as monitored albums queue, download and import. Background updates pause while dialogs are open and retain expanded album groups and biographies.
 - Playlist songs can be selected before their artists are in the library. Guided matching adds artists without monitoring, waits for tracklists, and keeps playlist choices in place. Artist results include thumbnails, and songs with incomplete YouTube details can be matched manually.
 - Album actions now live together at the bottom, with explicit whole-album search labels and an interactive shortcut that switches tabs without opening another dialog.

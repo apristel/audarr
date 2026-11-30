@@ -61,6 +61,7 @@ jobs:
           node --test tests/test_artist_add_ui.cjs
           node --test tests/test_download_flow_ui.cjs
           node --test tests/test_artist_updates_ui.cjs
+          node --test tests/test_discover_ui.cjs
           node --test services/google-signin/worker.test.mjs
       - name: Build Windows installer
         run: bash windows/build.sh
