@@ -1,6 +1,6 @@
 # Song selection and YouTube Music
 
-Available in Audarr 0.9.9, built on the stable 0.9.7 behavior. The withdrawn 0.9.8 metadata changes are excluded.
+Available in Audarr 0.9.8, built on the stable 0.9.7 behavior. The withdrawn build’s metadata changes are excluded.
 
 ## Choose one or more songs
 

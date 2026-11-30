@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.9] — 2026-11-30
+## [0.9.8] — 2026-11-30
 
 ### New
 - **Choose individual songs.** Select one or more songs from an artist or album, review matching Usenet releases,
@@ -16,7 +16,7 @@
   Saved library imports remain available after logout. YouTube Music appears below Rip CD in the sidebar.
 
 ### Upgrade notes
-- Based on stable 0.9.7; excludes the withdrawn 0.9.8 metadata changes. Database schema advances to version 12;
+- Based on stable 0.9.7; excludes the withdrawn build’s metadata changes. Database schema advances to version 12;
   back up your configuration before upgrading and restore that backup before downgrading.
 - Older broad Google grants and browser-cookie authentication are not used. Revoke an older Audarr grant in your
   Google account and reconnect with read-only access. Google's consent screen still grants account-wide YouTube
