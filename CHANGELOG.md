@@ -2,6 +2,7 @@
 
 ## [0.9.9] — Unreleased
 
+- Album actions now live together at the bottom, with explicit whole-album search labels and an interactive shortcut that switches tabs without opening another dialog.
 - Download dialogs now advance one step at a time, retain choices when going Back, and close after a successful request.
 
 - Adding an artist defaults to all albums, with choices to pick albums or individual songs from an album.

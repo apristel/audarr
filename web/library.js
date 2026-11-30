@@ -583,7 +583,11 @@ ACT['al-mon'] = async b => {
 };
 ACT['al-search'] = async b => {
   b.disabled = true;
-  await command('AlbumSearch', { album_id: +b.dataset.id }, 'Album search');
+  try {
+    await command('AlbumSearch', { album_id: +b.dataset.id }, 'Whole-album search');
+    const m = b.closest('.overlay');
+    if (m && m.isConnected) closeModal(m);
+  } finally { b.disabled = false; }
 };
 ACT['ar-edit'] = () => {
   const a = window._artist;
@@ -642,23 +646,25 @@ async function albumModal(id, tab, trackIds, options) {
   options = options || {};
   const al = await GET('/album/' + id);
   if (options.replace && !options.replace.isConnected) return;
-  const open = () => modal(esc(al.title) + ' <span class="muted" style="font-weight:400">· ' + esc(al.artist_name) + '</span>', '<div id="altabs"></div>', { cls: 'xwide', noFocus: true, onClose:options.onDone,
+  const open = () => modal(esc(al.title) + ' <span class="muted" style="font-weight:400">· ' + esc(al.artist_name) + '</span>', '<div id="altabs"></div>', { cls: 'xwide album-details', noFocus: true, onClose:options.onDone,
     footer:(options.onBack ? '<button class="btn" id="album-flow-back">Back</button>' : '') + '<button class="btn" data-close>' + (options.onBack ? 'Cancel' : 'Close') + '</button>',
-    footerLeft: '<button class="btn" data-act="al-search" data-id="' + al.id + '">' + icon('search', 16) + ' Automatic search</button><button class="btn" data-act="mi-open" data-id="' + al.id + '">' + icon('import', 16) + ' Manual import</button>' + (al.extra_files.length + al.tracks.filter(t => t.track_file_id).length ? '<button class="btn" data-act="al-delfiles" data-id="' + al.id + '">' + icon('trash', 16) + ' Delete files</button>' : '') });
+    footerLeft: trackIds ? '' : '<div class="album-actions"><div class="album-action-row" role="group" aria-label="Download music">' +
+      '<button class="btn primary" data-act="al-songs">' + icon('download', 16) + ' Choose songs to download</button>' +
+      '<button class="btn" data-act="al-search" data-id="' + al.id + '" title="Automatically choose a suitable release for the whole album">' + icon('search', 16) + ' Automatic search · whole album</button>' +
+      '<button class="btn" id="album-interactive" title="Choose a whole-album release yourself; nothing downloads until you choose">' + icon('user', 16) + ' Interactive search · whole album</button></div>' +
+      '<div class="album-action-row" role="group" aria-label="Manage local files"><button class="btn" data-act="mi-open" data-id="' + al.id + '">' + icon('import', 16) + ' Manual import</button>' + (al.extra_files.length + al.tracks.filter(t => t.track_file_id).length ? '<button class="btn" data-act="al-delfiles" data-id="' + al.id + '">' + icon('trash', 16) + ' Delete files</button>' : '') + '</div></div>' });
   const m = options.replace ? advanceModal(options.replace, open) : open();
   m._album = al;
   m._trackIds = trackIds || null;
   m._onGrabbed = options.onGrabbed;
   if (options.onBack) $('#album-flow-back', m).onclick = () => advanceModal(m, options.onBack);
-  if (m._trackIds) {
-    m.querySelectorAll('[data-act="al-search"], [data-act="mi-open"]').forEach(b => b.remove());
-  }
-  const tabs = [['tracks', 'Tracks & files'], ['search', 'Interactive search'], ['history', 'History'], ['release', 'Edition']];
+  const tabs = [['tracks', 'Tracks & files'], ['search', m._trackIds ? 'Releases for selected songs' : 'Interactive search · whole album'], ['history', 'History'], ['release', 'Edition']];
   const show = t => {
     $('#altabs', m).innerHTML = '<div class="tabs">' + tabs.map(x => '<button data-tab="' + x[0] + '" class="' + (x[0] === t ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div><div id="altab"></div>';
     $$('.tabs button', m).forEach(bt => bt.onclick = () => show(bt.dataset.tab));
     ({ tracks: albumTracks, search: albumSearch, history: albumHistory, release: albumRelease })[t](m, al);
   };
+  if (!m._trackIds) $('#album-interactive', m).onclick = () => show('search');
   show(tab || 'tracks');
   return m;
 }
@@ -670,7 +676,7 @@ function albumTracks(m, al) {
     '<div>MusicBrainz</div><div><a href="https://musicbrainz.org/release-group/' + al.mbid + '" target="_blank" rel="noopener">release group</a>' + (al.release_mbid ? ' · <a href="https://musicbrainz.org/release/' + al.release_mbid + '" target="_blank" rel="noopener">tracklist release</a>' : '') + '</div></div>' +
     '<div class="pathbox"><span class="k">Folder on disk</span>' + (al.folder ? esc(al.folder) : '<span class="dim">no files yet</span>') + '</div>' +
     '<div class="pathbox" style="margin-top:6px"><span class="k">New imports go to</span>' + esc(al.expected_folder) + '</div></div></div>' +
-    (m._trackIds ? '' : '<button class="btn primary" data-act="al-songs">Choose songs to download</button>') + '<table class="tracks" style="margin-top:16px"><tbody>' + al.tracks.map(t => (media.length > 1 && t.number === 1 ? '<tr><td colspan="5" style="padding-top:14px"><b>Disc ' + t.medium + '</b></td></tr>' : '') +
+    '<table class="tracks" style="margin-top:16px"><tbody>' + al.tracks.map(t => (media.length > 1 && t.number === 1 ? '<tr><td colspan="5" style="padding-top:14px"><b>Disc ' + t.medium + '</b></td></tr>' : '') +
       '<tr class="' + (t.track_file_id ? '' : 'miss') + '"><td class="n">' + (media.length > 1 ? t.medium + '-' : '') + t.number + '</td><td style="width:36%"><b>' + esc(t.title) + '</b> <span class="dim small">' + dur(t.duration) + '</span></td>' +
       '<td class="path">' + (t.file_path ? esc(t.file_path) : '<span class="dim">missing</span>') + '</td><td class="nowrap small">' + (t.file_size ? size(t.file_size) : '') + '</td><td class="nowrap">' + qpill(t.file_quality, t.file_quality_title) + (t.bits ? ' <span class="dim small">' + t.bits + '-bit</span>' : t.bitrate ? ' <span class="dim small">' + t.bitrate + 'k</span>' : '') + '</td></tr>').join('') +
     '</tbody></table>' + (!al.tracks.length ? '<div class="empty small">No tracklist yet (MusicBrainz has no release for this album).</div>' : '') +
@@ -678,12 +684,13 @@ function albumTracks(m, al) {
 }
 async function albumSearch(m, al) {
   const box = $('#altab', m);
-  box.innerHTML = '<div class="loading">Searching indexers</div>';
+  const scope = m._trackIds ? '<div class="notice">Import only ' + m._trackIds.length + ' selected song(s). The release may download a whole album. Monitoring stays unchanged.</div>' : '<p class="muted">Whole album: choose a release to download all songs. Nothing downloads until you choose a release.</p>';
+  box.innerHTML = scope + '<div class="loading">Searching indexers</div>';
   let r;
   try { r = await GET('/release?albumId=' + al.id); } catch (e) { box.innerHTML = '<div class="notice err">' + esc(e.message) + '</div>'; return; }
   const rels = r.releases;
   m._rels = rels;
-  box.innerHTML = (m._trackIds ? '<div class="notice">Import only ' + m._trackIds.length + ' selected song(s). The release may download a whole album. Monitoring stays unchanged.</div>' : '') + (r.errors.length ? '<div class="notice warn">' + icon('warn') + '<div>' + r.errors.map(esc).join('<br>') + '</div></div>' : '') +
+  box.innerHTML = scope + (r.errors.length ? '<div class="notice warn">' + icon('warn') + '<div>' + r.errors.map(esc).join('<br>') + '</div></div>' : '') +
     (!rels.length ? '<div class="empty">' + icon('search') + '<h2>No results</h2><p>The indexers have nothing for “' + esc(al.artist_name + ' ' + al.title) + '”.</p></div>' :
       '<div class="muted small" style="margin-bottom:8px">' + rels.length + ' results · ' + rels.filter(x => x.approved).length + ' acceptable. Rejected releases can still be grabbed manually.</div><div class="tablewrap"><table class="t"><thead><tr><th>Source</th><th>Title</th><th>Size</th><th class="hide-sm">Age</th><th>Quality</th><th>Score</th><th></th><th></th></tr></thead><tbody>' +
       rels.map((x, i) => '<tr style="' + (x.approved ? '' : 'opacity:.72') + '"><td class="small nowrap">' + esc(x.indexer) + '</td><td style="word-break:break-word">' + (x.info_url ? '<a href="' + esc(x.info_url) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : esc(x.title)) + '</td>' +

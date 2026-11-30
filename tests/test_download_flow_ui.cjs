@@ -9,7 +9,7 @@ function fixture() {
   const ctx=vm.createContext({ACT:{},page(){},store:()=>({}),window:{},B:'',esc:String,icon:()=>'',
     size:()=>'',qpill:()=>'',toast(){},refreshPage:()=>finished.push('refresh'),modalStack:[],
     setTimeout,clearTimeout,document:{addEventListener(){}},
-    GET:async url=>url.startsWith('/album/') ? {id:+url.split('/').pop(),title:'Album',artist_name:'Artist',tracks:[],extra_files:[]} :
+    GET:async url=>url.startsWith('/album/') ? {id:+url.split('/').pop(),title:'Album',artist_name:'Artist',tracks:[],extra_files:[],history:[]} :
       {releases:[{title:'Test release',approved:true,size:100,quality:'flac',score:100,rejections:[],download_url:'https://example.test/nzb'}],errors:[]},
     POST:async(url,body)=>{requests.push({url,body});if(ctx.fail)throw new Error('Client unavailable');return {ok:true};}
   });
@@ -21,7 +21,7 @@ function fixture() {
     return [];
   };
   ctx.modal=(title,html,options={})=>{
-    const m={title,html,nodes:{},isConnected:true,_onClose:options.onClose,querySelectorAll:()=>[],
+    const m={title,html,options,nodes:{},isConnected:true,_onClose:options.onClose,querySelectorAll:()=>[],
       remove(){this.isConnected=false;}};
     ctx.modalStack.push(m);return m;
   };
@@ -105,4 +105,28 @@ test('a completed grab cannot reopen remaining dialogs after the user closes the
   const m=f.top(),b={dataset:{i:'0'},closest:()=>m};
   const sending=f.ctx.ACT['rel-grab'](b);f.ctx.closeModal(m);resolve({ok:true});await sending;
   assert.equal(f.count(),0);assert.deepEqual(f.finished,['done']);
+});
+
+test('album interactive shortcut switches the existing dialog to whole-album releases',async()=>{
+  const f=fixture();const m=await f.ctx.albumModal(10,'history');
+  assert.match(m.options.footerLeft,/Choose songs to download/);
+  assert.match(m.options.footerLeft,/Automatic search · whole album/);
+  assert.match(m.options.footerLeft,/Interactive search · whole album/);
+  f.ctx.$('#album-interactive',m).onclick();await settle();
+  assert.equal(f.count(),1);assert.equal(f.top(),m);
+  assert.match(f.ctx.$('#altab',m).innerHTML,/Whole album: choose a release to download all songs/);
+  assert.equal(m._trackIds,null);
+});
+
+test('automatic album search closes only after acceptance and permits retry on failure',async()=>{
+  const f=fixture(),m=f.ctx.modal('Album','');
+  const b={dataset:{id:'10'},closest:()=>m};let resolve;
+  f.ctx.command=()=>new Promise(r=>{resolve=r;});
+  const pending=f.ctx.ACT['al-search'](b);
+  assert.equal(b.disabled,true);assert.equal(f.count(),1);
+  resolve({id:1});await pending;assert.equal(f.count(),0);
+  const retry=f.ctx.modal('Album','');b.closest=()=>retry;
+  f.ctx.command=async()=>{throw new Error('Unavailable');};
+  await assert.rejects(f.ctx.ACT['al-search'](b),/Unavailable/);
+  assert.equal(b.disabled,false);assert.equal(f.count(),1);
 });
