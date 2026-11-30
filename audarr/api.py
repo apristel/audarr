@@ -15,7 +15,7 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (clients, config, db, discover, importer, indexers, jobs, library, metadata, music_sources, naming, notify, quality, search, youtube_oauth)
+from . import (buddies, clients, config, db, discover, importer, indexers, jobs, library, metadata, music_sources, naming, notify, quality, search, youtube_oauth)
 from .util import HttpError, http, inside, last_part, log, norm
 
 L = log('api')
@@ -600,6 +600,8 @@ def stats(h, q, b):
                  (SELECT COUNT(*) FROM track_files) files, (SELECT COALESCE(SUM(size),0) FROM track_files) size,
                  (SELECT COUNT(*) FROM downloads WHERE status IN ('queued','downloading','completed','importing')) queue,
                  (SELECT COUNT(*) FROM downloads WHERE status='blocked') blocked''')
+    buddy_counts = db.q1("SELECT COUNT(*) n FROM buddy_transfers WHERE status IN ('queued','downloading','waiting','importing','blocked')")
+    r['queue'] += buddy_counts['n']
     _, r['missing'] = library.wanted_missing(limit=1)
     return r
 
@@ -972,6 +974,8 @@ def queue(h, q, b):
 
 @route('DELETE', '/queue/{did}')
 def queue_remove(h, q, b, did):
+    if did.startswith('buddy-'):
+        return buddies.cancel_transfer(did[6:])
     search.remove_from_queue(_int(did), blocklist=q.get('blocklist') in ('1', 'true'),
                              remove_from_client=q.get('removeFromClient', '1') in ('1', 'true'))
     return {'ok': True}
@@ -979,7 +983,82 @@ def queue_remove(h, q, b, did):
 
 @route('POST', '/queue/{did}/import')
 def queue_import(h, q, b, did):
+    if did.startswith('buddy-'):
+        return buddies.retry_transfer(did[6:])
     return search.retry_import(_int(did), force=bool(b.get('force')))
+
+
+# ================================================================== private buddy library (owner session/API only)
+@route('GET', '/buddies')
+def buddy_state(h, q, b):
+    return buddies.state()
+
+
+@route('POST', '/buddies/invite')
+def buddy_invite(h, q, b):
+    return buddies.invite(b)
+
+
+@route('POST', '/buddies/join')
+def buddy_join(h, q, b):
+    return buddies.join(b)
+
+
+@route('POST', '/buddies/{bid}/approve')
+def buddy_approve(h, q, b, bid):
+    return buddies.approve(bid)
+
+
+@route('PUT', '/buddies/{bid}')
+def buddy_policy(h, q, b, bid):
+    return buddies.update_policy(bid, b)
+
+
+@route('DELETE', '/buddies/{bid}')
+def buddy_revoke(h, q, b, bid):
+    return buddies.revoke(bid)
+
+
+@route('GET', '/buddies/{bid}/catalog')
+def buddy_catalog(h, q, b, bid):
+    return buddies.request(bid, 'catalog', {'search': q.get('search', ''), 'page': _int(q.get('page'), 1)})
+
+
+@route('GET', '/buddies/{bid}/artist/{aid}')
+def buddy_artist(h, q, b, bid, aid):
+    return buddies.request(bid, 'artist', {'id': int(aid)})
+
+
+@route('GET', '/buddies/{bid}/album/{aid}')
+def buddy_album(h, q, b, bid, aid):
+    return buddies.annotate_album(buddies.request(bid, 'album', {'id': int(aid)}))
+
+
+@route('GET', '/buddies/{bid}/cover/{kind}/{ident}')
+def buddy_cover(h, q, b, bid, kind, ident):
+    result = buddies.request(bid, 'cover', {'kind': kind, 'id': int(ident)})
+    if not result.get('data'):
+        raise ApiError(404, 'No shared cover')
+    import base64
+    raw = base64.b64decode(result['data'], validate=True)
+    if len(raw) > 900000 or not raw.startswith(b'\xff\xd8'):
+        raise ApiError(404, 'No shared cover')
+    return raw, 'image/jpeg', {'Cache-Control': 'no-store'}
+
+
+@route('POST', '/buddies/{bid}/transfer')
+def buddy_transfer(h, q, b, bid):
+    return buddies.queue_transfer(bid, b)
+
+
+@route('POST', '/buddies/transfers/{tid}/retry')
+def buddy_transfer_retry(h, q, b, tid):
+    return buddies.retry_transfer(tid)
+
+
+@route('DELETE', '/buddies/transfers/{tid}')
+def buddy_transfer_cancel(h, q, b, tid):
+    return buddies.cancel_transfer(tid)
 
 
 @route('GET', '/history')
@@ -1158,6 +1237,15 @@ def config_all(h, q, b):
 def config_put(h, q, b, section):
     if section not in config.DEFAULTS:
         raise ApiError(404, 'unknown section')
+    if section == 'buddies':
+        if 'relay_url' in b:
+            b['relay_url'] = buddies.validate_relay(b['relay_url'])
+        if b.get('enabled'):
+            try:
+                buddies.wire()
+                import websocket
+            except ImportError:
+                raise ApiError(400, 'Install the Audarr requirements or update your container to use Buddies')
     if section == 'host':
         if b.get('password'):
             if len(b['password']) < 6:

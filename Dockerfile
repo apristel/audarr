@@ -6,8 +6,8 @@ LABEL org.opencontainers.image.title="Audarr" org.opencontainers.image.descripti
 # flac: encodes CD rips
 RUN apk add --no-cache 7zip flac tzdata su-exec
 WORKDIR /app
-COPY requirements-youtube.txt ./
-RUN pip install --no-cache-dir -r requirements-youtube.txt
+COPY requirements.txt requirements-youtube.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
 COPY audarr ./audarr
 COPY web ./web
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

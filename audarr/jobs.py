@@ -31,7 +31,7 @@ TASKS = {
     'UpdateCheck': (1440, 'Check GitHub for a newer Audarr (Settings > General can turn this off)'),
 }
 UNIQUE = {'OrganizeAll', 'OrganizeArtist', 'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
-          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck'}
+          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck', 'BuddyTransfer'}
 
 
 def handler(name):

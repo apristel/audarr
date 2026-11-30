@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 SCHEMA = [
     # ---- v1
@@ -140,6 +140,22 @@ SCHEMA = [
         id INTEGER PRIMARY KEY, source TEXT NOT NULL, source_id TEXT NOT NULL,
         title TEXT NOT NULL, tracks TEXT NOT NULL, updated REAL NOT NULL,
         UNIQUE(source, source_id));
+    """,
+    # ---- v13: optional private buddy connections and durable manual transfers
+    """
+    CREATE TABLE IF NOT EXISTS buddies (
+        id INTEGER PRIMARY KEY, room TEXT UNIQUE NOT NULL, role INTEGER NOT NULL,
+        relay_url TEXT NOT NULL, relay_token TEXT NOT NULL, guest_token TEXT,
+        invite_secret TEXT NOT NULL, private_key TEXT NOT NULL, peer_public TEXT,
+        name TEXT NOT NULL, status TEXT NOT NULL, share_all INTEGER NOT NULL DEFAULT 0,
+        artist_ids TEXT NOT NULL DEFAULT '[]', expires REAL, created REAL, last_seen REAL);
+    CREATE TABLE IF NOT EXISTS buddy_transfers (
+        id INTEGER PRIMARY KEY, buddy_id INTEGER NOT NULL REFERENCES buddies(id),
+        remote_album INTEGER NOT NULL, selection TEXT NOT NULL, settings TEXT NOT NULL,
+        manifest TEXT, status TEXT NOT NULL, message TEXT, done INTEGER DEFAULT 0,
+        total INTEGER DEFAULT 0, artist_id INTEGER, album_id INTEGER, title TEXT,
+        created REAL, updated REAL);
+    CREATE INDEX IF NOT EXISTS ix_buddy_transfer_status ON buddy_transfers(status);
     """,
 ]
 

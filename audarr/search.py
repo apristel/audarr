@@ -351,7 +351,8 @@ def queue():
             r['client_state'] = s.get('state')
     for r in rows:
         r['quality_title'] = quality.title(r['quality'])
-    return rows
+    from . import buddies
+    return rows + buddies.activity()
 
 
 def remove_from_queue(did, blocklist=False, remove_from_client=True):

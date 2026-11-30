@@ -67,6 +67,7 @@ DEFAULTS = {
     },
     'ui': {'theme': 'dark', 'first_day_of_week': 0, 'show_relative_dates': True, 'date_format': 'MMM D YYYY'},
     'backup': {'interval_days': 7, 'retention_days': 28},
+    'buddies': {'enabled': False, 'relay_url': 'https://audarr-buddies.asecomputerrepair.com'},
     'rip': {
         'max_rereads': 3,            # extra reads of a track that doesn't match AccurateRip
         'verify_unknown': True,      # disc not in AccurateRip: read every track twice and compare (test & copy)

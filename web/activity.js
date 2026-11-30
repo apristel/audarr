@@ -58,18 +58,24 @@ page(/^\/activity\/queue$/, async (m, el) => {
           (r.output_path && r.status === 'blocked' ? '<div class="mono small dim">' + esc(r.output_path) + '</div>' : '') + '</td>' +
           '<td>' + qpill(r.quality, r.quality_title) + '</td><td style="width:140px"><div class="bar ' + (r.status === 'blocked' ? 'warn' : 'blue') + '"><i style="width:' + pct + '%"></i></div><div class="small muted">' + Math.round(pct) + '%' + (r.eta ? ' · ' + esc(r.eta) : '') + '</div></td>' +
           '<td class="nowrap hide-sm">' + size(r.size) + '</td><td class="act">' +
-          (r.status === 'blocked' ? '<button class="btn sm" data-act="q-import" data-id="' + r.id + '" title="Retry the import checks">Retry</button> <button class="btn sm primary" data-act="q-force" data-id="' + r.id + '" title="Import every file regardless of the checks">Import anyway</button> ' : '') +
+          (r.status === 'blocked' ? '<button class="btn sm" data-act="q-import" data-id="' + r.id + '" title="' + (r.buddy_transfer ? 'Resume buddy transfer' : 'Retry the import checks') + '">' + (r.buddy_transfer ? 'Resume' : 'Retry') + '</button> ' + (r.buddy_transfer ? '' : '<button class="btn sm primary" data-act="q-force" data-id="' + r.id + '" title="Import every file regardless of the checks">Import anyway</button> ') : '') +
           '<button class="iconbtn" title="Remove" data-act="q-remove" data-id="' + r.id + '">' + icon('x') + '</button></td></tr>';
       }).join('') + '</tbody></table></div>') + '</div>';
 });
 ACT['q-refresh'] = () => refreshPage();
 ACT['q-check'] = () => command('CheckDownloads', {}, 'Check downloads');
-ACT['q-import'] = async b => { const r = await POST('/queue/' + b.dataset.id + '/import', { force: false }); toast(r.ok ? 'Imported' : 'Still blocked: ' + r.reason, r.ok ? '' : 'warn'); refreshPage(); };
+ACT['q-import'] = async b => { const r = await POST('/queue/' + b.dataset.id + '/import', { force: false }); toast(b.dataset.id.startsWith('buddy-') ? 'Buddy transfer queued to resume' : r.ok ? 'Imported' : 'Still blocked: ' + r.reason, r.ok ? '' : 'warn'); refreshPage(); };
 ACT['q-force'] = async b => {
   if (!(await confirmBox('Import anyway?', 'Import every audio file from this download into the album, skipping the "is this the right album" checks?', 'Import'))) return;
   const r = await POST('/queue/' + b.dataset.id + '/import', { force: true }); toast(r.ok ? 'Imported' : 'Import failed: ' + r.reason, r.ok ? '' : 'err'); refreshPage();
 };
 ACT['q-remove'] = async b => {
+  if (b.dataset.id.startsWith('buddy-')) {
+    if (await confirmBox('Cancel buddy transfer?', 'Stop copying these songs? Music already imported stays in your library.', 'Cancel transfer')) {
+      await DEL('/queue/' + b.dataset.id); toast('Buddy transfer cancelled'); refreshPage();
+    }
+    return;
+  }
   const r = await confirmBox('Remove from queue', 'Remove this download?', 'Remove', true,
     '<div class="col" style="margin-top:14px"><label class="chk"><input type="checkbox" name="client" checked> Remove from the download client (deletes its files)</label><label class="chk"><input type="checkbox" name="block"> Blocklist this release (never grab it again)</label></div>');
   if (!r) return;

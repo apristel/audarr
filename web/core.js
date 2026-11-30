@@ -257,6 +257,7 @@ async function loadShared(force) {
   if (force || !S.profiles) {
     const r = await Promise.all([GET('/qualityprofile'), GET('/metadataprofile'), GET('/rootfolder'), GET('/config'), GET('/qualitydefinition')]);
     S.profiles = r[0]; S.mprofiles = r[1]; S.roots = r[2]; S.config = r[3]; S.qdefs = r[4];
+    renderNav();
   }
 }
 function pname(list, id) { const p = (list || []).find(x => x.id === id); return p ? p.name : '—'; }
@@ -265,6 +266,7 @@ function pname(list, id) { const p = (list || []).find(x => x.id === id); return
 const NAV = [
   ['#/', 'library', 'Library', [['#/', 'Artists'], ['#/add', 'Add New'], ['#/import', 'Library Import']]],
   ['#/discover', 'discover', 'Discover'],
+  ['#/buddies', 'user', 'Buddies'],
   ['#/calendar', 'calendar', 'Calendar'],
   ['#/rip', 'disc', 'Rip CD'],
   ['#/youtube', 'heart', 'YouTube Music'],
@@ -278,7 +280,7 @@ let badges = { queue: 0, health: 0, healthLevel: '' };
 function renderNav() {
   const h = location.hash || '#/';
   const isLib = h === '#/' || h.startsWith('#/artist') || h === '#/add' || h.startsWith('#/import');
-  $('#side').innerHTML = NAV.map(n => {
+  $('#side').innerHTML = NAV.filter(n => n[0] !== '#/buddies' || (S.config && S.config.buddies && S.config.buddies.enabled)).map(n => {
     const on = n[0] === '#/' ? isLib : h.split('/')[1] === n[0].split('/')[1];
     const b = n[4] === 'queue' && badges.queue ? '<span class="badge">' + badges.queue + '</span>' :
       n[4] === 'health' && badges.health ? '<span class="badge ' + badges.healthLevel + '">' + badges.health + '</span>' : '';

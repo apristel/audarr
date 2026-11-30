@@ -79,6 +79,11 @@ The rest follows from getting the artist right:
 
 ## Features
 
+**Audarr Buddies (0.9.9 preview)** — invite someone you trust, share your entire library or selected artists,
+and browse and manually copy artists, albums or individual songs. Outbound encrypted relay connections need no
+public Audarr address or router changes. Off by default, with the tab hidden until enabled in Settings → General.
+See the [Buddies guide](docs/buddies.md).
+
 **Discover (0.9.9 preview)** — personalized artist suggestions, artists from saved playlists, and more adventurous
 connections, with portraits, album previews, custom inspirations, and reversible dismissals. Works without a YouTube
 connection or another API key. Browsing never starts downloads. See the [Discover guide](docs/discover.md).
@@ -87,7 +92,7 @@ connection or another API key. Browsing never starts downloads. See the [Discove
 import and browse YouTube Music likes and playlists without starting downloads.
 See the [song selection and YouTube Music guide](docs/song-selection-youtube-preview.md) for behavior, Google setup and limitations.
 Google sign-in requires a server owner's OAuth client and imports music-category likes and owned playlists with read-only access.
-Docker and Windows include the sign-in dependency; source installs can use `pip install -r requirements-youtube.txt`.
+Docker and Windows include the dependencies; source installs can use `pip install -r requirements.txt`.
 
 **Library** — poster & table views, sorting, filters · mass editor with *Select all* and *monitor all / missing / none*
 albums · *Monitor all albums* per artist · Add New (MusicBrainz search) · Library Import (adopt existing folders, or
