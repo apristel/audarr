@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      preview_image:
+        description: Publish a preview Docker image without changing the stable release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -91,6 +96,16 @@ jobs:
           docker push "ghcr.io/apristel/audarr:$VERSION"
           docker tag "ghcr.io/apristel/audarr:$VERSION" ghcr.io/apristel/audarr:latest
           docker push ghcr.io/apristel/audarr:latest
+      - name: Publish preview Docker image
+        if: github.event_name == 'workflow_dispatch' && inputs.preview_image && !startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "ghcr.io/apristel/audarr:$VERSION" "ghcr.io/apristel/audarr:$VERSION-preview-${GITHUB_SHA:0:7}"
+          docker push "ghcr.io/apristel/audarr:$VERSION-preview-${GITHUB_SHA:0:7}"
+          docker tag "ghcr.io/apristel/audarr:$VERSION" "ghcr.io/apristel/audarr:$VERSION-preview"
+          docker push "ghcr.io/apristel/audarr:$VERSION-preview"
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
