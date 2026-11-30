@@ -177,7 +177,10 @@ def update_policy(bid, body):
 def revoke(bid):
     buddy = get(bid)
     db.update('buddies', buddy['id'], {'status': 'revoked'})
+    transfers = db.q("SELECT id FROM buddy_transfers WHERE buddy_id=? AND status IN ('queued','downloading','waiting','blocked')", (buddy['id'],))
     db.x("UPDATE buddy_transfers SET status='cancelled',message='Buddy connection removed',updated=? WHERE buddy_id=? AND status IN ('queued','downloading','waiting','blocked')", (db.now(), buddy['id']))
+    for transfer in transfers:
+        jobs.enqueue('BuddyTransfer', {'transfer_id': transfer['id']}, trigger='buddy-cleanup')
     connection = _connections.get(buddy['id'])
     if connection:
         connection.stop.set(); connection.close()
@@ -377,8 +380,12 @@ class Connection:
         nonce = hashlib.sha256(packet).digest()
         if nonce in self.seen:
             return
-        if len(self.seen) > 4096:
+        if len(self.seen) >= 8192:
             self.seen = {k: t for k, t in self.seen.items() if time.monotonic()-t < 360}
+            if len(self.seen) >= 8192:
+                # All protocol requests are read-only or idempotent, and responses
+                # also require a live random request ID. Bound memory at high speeds.
+                self.seen.pop(next(iter(self.seen)))
         self.seen[nonce] = time.monotonic()
         kind = body.get('kind')
         if pairing:
@@ -484,7 +491,8 @@ def _supervise():
                 if config.get('buddies')['enabled']:
                     for transfer in db.q("SELECT id,buddy_id FROM buddy_transfers WHERE status='waiting' AND updated<?", (db.now()-30,)):
                         buddy = _connections.get(transfer['buddy_id'])
-                        if buddy and buddy.online:
+                        peer = db.q1('SELECT last_seen FROM buddies WHERE id=?', (transfer['buddy_id'],))
+                        if buddy and buddy.online and peer and peer['last_seen'] and db.now()-peer['last_seen'] < 70:
                             jobs.enqueue('BuddyTransfer', {'transfer_id': transfer['id']}, trigger='buddy-resume')
         except Exception:
             pass
@@ -512,8 +520,9 @@ def _record(row, title='title'):
     for key in ('mbid', 'release_mbid', 'release_date', 'country', 'disambiguation', 'album_type', 'quality'):
         if row.get(key) is not None and (not isinstance(row[key], str) or len(row[key]) > 500):
             raise ValueError('Invalid buddy metadata text')
-    if row.get('mbid') and not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', row['mbid']):
-        raise ValueError('Invalid buddy MusicBrainz identity')
+    for key in ('mbid', 'release_mbid'):
+        if row.get(key) and not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', row[key]):
+            raise ValueError('Invalid buddy MusicBrainz identity')
     return row
 
 
@@ -671,6 +680,9 @@ def _check_transfer(tid):
 
 def _staging(tid):
     root = os.path.realpath(config.path('buddy-staging'))
+    configuration = os.path.realpath(config.CONFIG_DIR)
+    if root == configuration or not inside(root, configuration):
+        raise ValueError('Buddy staging must stay inside the Audarr configuration folder')
     target = os.path.realpath(os.path.join(root, str(int(tid))))
     if target == root or not inside(target, root): raise ValueError('Invalid staging folder')
     return target

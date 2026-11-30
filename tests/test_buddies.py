@@ -59,6 +59,14 @@ class BuddyTests(unittest.TestCase):
         for method in ('ping','catalog','album','chunk','cover','manifest','filesystem'):
             with self.assertRaises(ValueError): buddies.serve_request(self.buddy,method,{})
 
+    def test_buddy_jobs_have_their_own_lane_so_long_copies_cannot_block_download_imports(self):
+        copy_id=jobs.enqueue('BuddyTransfer',{'transfer_id':1})
+        check_id=jobs.enqueue('CheckDownloads')
+        self.assertEqual(jobs._claim(False)['id'],check_id)
+        self.assertIsNone(jobs._claim(False))
+        self.assertEqual(jobs._claim(True)['id'],copy_id)
+        self.assertIsNone(jobs._claim(True))
+
     def test_sharing_nothing_selected_artists_and_entire_library_are_enforced_server_side(self):
         db.update('buddies',self.bid,{'share_all':0})
         self.assertEqual(buddies.serve_request(self.buddy,'catalog',{})['total'],0)
@@ -203,6 +211,15 @@ class BuddyTests(unittest.TestCase):
         with mock.patch.object(buddies,'relay_call',side_effect=ValueError('offline')):buddies.revoke(self.bid)
         with self.assertRaises(ValueError):buddies.serve_request(self.buddy,'catalog',{})
         with self.assertRaises(ValueError):buddies.queue_transfer(self.bid,{})
+
+    def test_revocation_schedules_cleanup_of_an_offline_partial_copy(self):
+        manifest,remote=self._receiver([self.tracks[0]])
+        with mock.patch.object(buddies,'request',side_effect=remote):tid=buddies.queue_transfer(self.bid,{**self.settings,'album_id':self.album,'track_ids':[self.tracks[0]]})['id']
+        stage=Path(buddies._staging(tid));stage.mkdir(parents=True);(stage/'part.flac').write_bytes(b'partial')
+        db.update('buddy_transfers',tid,{'status':'waiting'})
+        with mock.patch.object(buddies,'relay_call',side_effect=ValueError('offline')):buddies.revoke(self.bid)
+        jobs.run_queued()
+        self.assertFalse(stage.exists())
 
 
 if __name__=='__main__':unittest.main()

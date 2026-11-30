@@ -14,7 +14,7 @@ deployment configuration. Hosting-level network metadata remains subject to the 
 ## Deploy
 
 1. Review `worker.mjs` and the tests. Choose a Cloudflare account and an HTTPS hostname you own.
-2. Update `wrangler.jsonc` with the hostname. Keep `new_sqlite_classes`; legacy KV-backed objects
+2. Update `wrangler.jsonc` with the hostname. Keep the SQLite `exports` declaration; legacy KV-backed objects
    are not required. SQLite-backed Durable Objects are supported on Workers Free within its limits.
 3. Authenticate Wrangler with account/user/zone read and Workers scripts/routes publishing access.
 4. Run `node --test worker.test.mjs`, then `wrangler deploy`.

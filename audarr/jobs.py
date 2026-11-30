@@ -52,9 +52,10 @@ def enqueue(name, body=None, trigger='manual'):
     return cid
 
 
-def _claim():
+def _claim(buddy=None):
     with db.tx() as c:
-        r = c.execute("SELECT * FROM commands WHERE status='queued' ORDER BY "
+        lane = '' if buddy is None else " AND name%s'BuddyTransfer'" % ('=' if buddy else '!=')
+        r = c.execute("SELECT * FROM commands WHERE status='queued'" + lane + " ORDER BY "
                       "CASE name WHEN 'CheckDownloads' THEN 0 WHEN 'AlbumSearch' THEN 1 WHEN 'RefreshArtist' THEN 2 ELSE 3 END, id "
                       "LIMIT 1").fetchone()
         if not r:
@@ -63,11 +64,11 @@ def _claim():
         return dict(r)
 
 
-def _worker():
+def _worker(buddy=False):
     while True:
         cmd = None
         try:
-            cmd = _claim()
+            cmd = _claim(buddy)
         except sqlite3.Error as e:
             L.warning('queue error: %s', e)
         if not cmd:
@@ -174,6 +175,8 @@ def start():
                  (name, interval(name), now - interval(name) * 60 + delay * 60))
     for _ in range(WORKERS):
         threading.Thread(target=_worker, daemon=True).start()
+    # Large remote copies must not occupy the workers that check/import NZB downloads.
+    threading.Thread(target=_worker, args=(True,), daemon=True, name='buddy-transfers').start()
     threading.Thread(target=_scheduler, daemon=True).start()
 
 

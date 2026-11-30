@@ -6,6 +6,6 @@
   "observability": {"enabled": false},
   "routes": [{"pattern": "audarr-buddies.asecomputerrepair.com", "custom_domain": true}],
   "durable_objects": {"bindings": [{"name": "ROOMS", "class_name": "BuddyRoom"}]},
-  "migrations": [{"tag": "v1", "new_sqlite_classes": ["BuddyRoom"]}],
+  "exports": {"BuddyRoom": {"type": "durable-object", "storage": "sqlite"}},
   "ratelimits": [{"name": "CONNECT_LIMITER", "namespace_id": "2826033599903", "simple": {"limit": 30, "period": 60}}]
 }
