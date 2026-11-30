@@ -212,13 +212,17 @@ live events for automations, and actions to manage it.
 <td width="50%"><img src="docs/screenshots/ha/card-wanted.jpg" alt="Wanted albums"><br><b>Wanted albums with covers</b> — a 🔍 on each cover searches for it right away.</td>
 <td width="50%"><img src="docs/screenshots/ha/phones.jpg" alt="On a phone"><br><b>Made for phones too</b> — the pop-up becomes a bottom sheet.</td>
 </tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/ha/add-artist.jpg" alt="Add an artist from Home Assistant"><br><b>Add artists from Home Assistant</b> — search MusicBrainz, then choose folder, monitoring and profiles, like in Audarr.</td>
+<td width="50%"></td>
+</tr>
 </table>
 
 What you get:
 
 - **Card** (`custom:audarr-card`, loaded automatically, with a visual editor): library numbers, live downloads with
-  covers, CD rip progress, recently added, upcoming releases, wanted albums, an all-artists grid, and the library
-  browser shown above.
+  covers, CD rip progress, recently added, upcoming releases, wanted albums, an all-artists grid, the library
+  browser shown above, and **Add artist** (search MusicBrainz, pick folder, monitoring and profiles, add).
 - **Sensors:** artists, albums, tracks, library size, missing albums, upgrades wanted, wrong files, downloading (with
   progress), blocked downloads, health issues, last added (with cover), next release, CD ripping (with progress).
   **Binary sensors:** problem, ripping, ripping station online.
