@@ -2,6 +2,7 @@
 
 ## [0.9.9] — Unreleased
 
+- Artist pages update automatically as monitored albums queue, download and import. Background updates pause while dialogs are open and retain expanded album groups and biographies.
 - Playlist songs can be selected before their artists are in the library. Guided matching adds artists without monitoring, waits for tracklists, and keeps playlist choices in place. Artist results include thumbnails, and songs with incomplete YouTube details can be matched manually.
 - Album actions now live together at the bottom, with explicit whole-album search labels and an interactive shortcut that switches tabs without opening another dialog.
 - Download dialogs now advance one step at a time, retain choices when going Back, and close after a successful request.

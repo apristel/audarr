@@ -505,8 +505,33 @@ ACT['imp-add'] = b => {
 };
 
 /* ================================================================ artist details */
+let stopArtistUpdates = () => {};
+function watchArtistUpdates(active, update) {
+  let stopped = false, timer;
+  const tick = async () => {
+    if (stopped || !active()) return;
+    try {
+      if (!document.hidden && !modalStack.length) await update();
+    } catch (error) { /* Keep the current view and retry after a temporary connection failure. */ }
+    finally { if (!stopped && active()) timer = setTimeout(tick, 3000); }
+  };
+  timer = setTimeout(tick, 3000);
+  return () => { stopped = true; clearTimeout(timer); };
+}
 page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
+  if (!refresh) { stopArtistUpdates(); el._artistView = {request:0}; }
+  const view = el._artistView;
+  if (!view || (refresh && (document.hidden || modalStack.length))) return;
+  const active = () => el.isConnected && el._artistView === view && location.hash === '#/artist/' + m[1];
+  const request = ++view.request;
   const a = await GET('/artist/' + m[1]);
+  if (!active() || request !== view.request) return;
+  if (!refresh) stopArtistUpdates = watchArtistUpdates(active, () => currentRender());
+  window._artist = a;
+  const snapshot = JSON.stringify(a);
+  if (refresh && snapshot === view.snapshot) return;
+  view.snapshot = snapshot;
+  const overviewExpanded = refresh && $('#ov', el) && $('#ov', el).classList.contains('full');
   const st = a.statistics;
   const open = store('groupsClosed') || {};
   const groups = {};
@@ -543,12 +568,14 @@ page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
         '<div class="tablewrap"><table class="t"><thead><tr><th style="width:30px"></th><th style="width:50px"></th><th>Title</th><th>Released</th><th>Tracks</th><th class="hide-sm">Quality</th><th class="hide-sm">Size</th><th>Status</th><th></th></tr></thead><tbody>' +
         als.map(al => albumRow(al)).join('') + '</tbody></table></div></div>';
     }).join('') + '</div>';
-  window._artist = a;
-  if (a.status === 'refreshing' && !refresh) setTimeout(() => { if (location.hash === '#/artist/' + a.id) refreshPage(); }, 4000);
+  if (overviewExpanded && $('#ov', el)) {
+    $('#ov', el).classList.add('full');
+    const toggle = $('[data-act="ar-ov"]', el); if (toggle) toggle.textContent = 'less';
+  }
 });
 function albumRow(al) {
   const dl = al.download_status;
-  const st = dl ? (dl === 'blocked' ? 'blocked' : 'downloading') : al.status;
+  const st = dl || al.status;
   return '<tr data-al="' + al.id + '"><td>' + monBtn(al.monitored, 'al-mon', 'data-id="' + al.id + '"') + '</td><td>' + albumImg(al) + '</td>' +
     '<td><a href="#" data-act="al-open" data-id="' + al.id + '"><b>' + esc(al.title) + '</b></a>' + (al.disambiguation ? ' <span class="dim small">(' + esc(al.disambiguation) + ')</span>' : '') + '</td>' +
     '<td class="nowrap">' + fdate(al.release_date) + '</td><td style="width:110px">' + progress(al.tracks_have, al.track_count) + '</td>' +
