@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>A self-hosted music collection manager for Usenet — Lidarr, but working.</b><br>
-  One entry per artist → each real album once → every track verified · CD ripping from any PC<br>
+  Find the right artist in one search → each real album once → every track verified · CD ripping from any PC<br>
   <sub>by <a href="https://github.com/apristel">apristel</a> · <a href="https://apristel.github.io/audarr/">website</a> · <a href="https://github.com/apristel/audarr/releases/latest">download</a></sub>
 </p>
 
@@ -27,12 +27,25 @@
 
 ## Why Audarr?
 
-Add an artist to most music managers and you get hundreds of "albums" — every compilation, regional edition, live
-bootleg and single — and grabs that turn out to be a TV episode, a remix single or another band's record. Audarr is
-built around getting those two things right.
+Audarr started with one frustration: **adding an artist in Lidarr**. Search for a name and the same artist came back
+several times over, with nothing to tell the entries apart. Getting the one you actually wanted was guesswork, and the
+wrong pick brought the wrong discography with it.
+
+So in Audarr, adding an artist is the easy part:
+
+- **One result per real artist**, straight from MusicBrainz.
+- **You can see who each one is**: a photo, MusicBrainz's own description (*"Brighton UK two piece rock band"*,
+  *"90's metal band"*), whether it's a person or a group, the country and the year they started. Artists you already
+  have say **In library**.
+- **Suggestions appear as you type.**
+- **Renamed artists are found under every name.** Ye is still found as Kanye West, and his old uploads still count.
+- **Adding reuses the artist's existing folder** instead of making a second one.
+
+The rest follows from getting the artist right:
 
 | The usual problem | What Audarr does |
 |---|---|
+| Adding an artist: the same name listed several times, no way to tell which one is right | **One result per real artist** with a photo, description, type, country and start year, plus *In library* when you have them already. Suggestions as you type; former names found too. |
 | An artist = hundreds of entries (editions, reissues, bootlegs, singles) | **One entry per artist**, and under it **each real album once** (a MusicBrainz release group, every edition folded in), filtered by a **metadata profile** — studio albums only, or + EPs, live, soundtracks… — and by release status, so bootleg-only "albums" never show up. |
 | It grabs the wrong thing | A **decision engine** with ~25 rules, each with a plain-English reason shown in interactive search: TV episodes named like albums, singles, lone tracks, "feat." appearances, VA compilations, another album by the same band, other artists with a similar title, best-ofs, password/exe malware, per-file indexer junk… Every rule exists because of a real misgrab, and every one has a test. |
 | A single track gets imported as "the album" | Downloads are imported only when the files **match the album's tracklist**. Otherwise they wait in the queue with the reason and an *Import anyway* button. |
