@@ -45,6 +45,7 @@ page(/^\/system\/updates$/, async (m, el) => {
   const when = u.published ? new Date(u.published).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
   const head = u.available
     ? '<div class="notice info">' + icon('download') + '<div><b>Audarr ' + esc(u.latest) + ' is available</b>' + (when ? ' (released ' + esc(when) + ')' : '') + '. You have ' + esc(u.current) + '.</div></div>'
+    : u.cached_release_older ? '<div class="notice info">' + icon('info') + '<div><b>Running Audarr ' + esc(u.current) + '</b>. Saved release information is older than this installation. Choose Check now to refresh it.</div></div>'
     : u.latest ? '<div class="notice ok">' + icon('ok') + '<div><b>You have the latest Audarr</b> (' + esc(u.current) + ').</div></div>'
     : '<div class="notice warn">' + icon('warn') + '<div>Not checked yet' + (u.error ? ': ' + esc(u.error) : '') + '.</div></div>';
   let how = '';
@@ -62,13 +63,18 @@ page(/^\/system\/updates$/, async (m, el) => {
   } else if (u.available) {
     how = '<div class="section"><p>Download it from <a href="' + esc(u.url) + '" target="_blank" rel="noopener">GitHub</a>.</p></div>';
   }
-  el.innerHTML = '<div class="toolbar">' + tbtn('up-check', 'refresh', 'Check now') + '<span class="grow"></span><a class="btn sm" href="https://github.com/apristel/audarr/releases" target="_blank" rel="noopener">All releases</a></div>' +
-    '<div class="page"><h1>Updates</h1>' + head +
+  el.innerHTML = '<div class="page"><div class="row" style="justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px"><h1 style="margin:0">Updates</h1><div class="row"><button class="btn primary" data-act="up-check">' + icon('refresh',16) + ' Check now</button><a class="btn" href="https://github.com/apristel/audarr/releases" target="_blank" rel="noopener">All releases</a></div></div>' + head +
     '<p class="small muted">' + (u.checked ? 'Last checked ' + ago(u.checked) + '. ' : '') + (u.enabled ? 'Audarr checks once a day (Settings › General).' : 'Daily checks are off (Settings › General); "Check now" still works.') + '</p>' +
-    how + (u.notes ? '<div class="section relnotes"><h3>' + (u.available ? 'What\'s new in ' + esc(u.latest) : 'This release: ' + esc(u.latest || u.current)) + '</h3>' + mdLite(u.notes) +
+    how + (u.notes ? '<div class="section relnotes"><h3>' + (u.available ? 'What\'s new in ' + esc(u.latest) : u.cached_release_older ? 'Last retrieved release: ' + esc(u.latest) : 'This release: ' + esc(u.latest || u.current)) + '</h3>' + mdLite(u.notes) +
       '<p class="small"><a href="' + esc(u.url) + '" target="_blank" rel="noopener">Read it on GitHub</a></p></div>' : '') + '</div>';
 });
-ACT['up-check'] = async b => { b.disabled = true; try { const r = await POST('/system/update/check'); toast(r.error ? 'Could not reach GitHub' : r.available ? 'Audarr ' + r.latest + ' is available' : 'You have the latest Audarr', r.error ? 'err' : ''); } finally { refreshPage(); } };
+ACT['up-check'] = async b => {
+  const previous = b.innerHTML;
+  b.disabled = true; b.textContent = 'Checking…';
+  try { const r = await POST('/system/update/check'); toast(r.error ? 'Could not reach GitHub' : r.available ? 'Audarr ' + r.latest + ' is available' : r.cached_release_older ? 'GitHub returned release information older than your installation' : 'You have the latest Audarr', r.error ? 'err' : ''); }
+  catch (error) { toast(error.message, 'err'); }
+  finally { b.disabled = false; b.innerHTML = previous; refreshPage(); }
+};
 ACT['up-copy'] = async b => { try { await navigator.clipboard.writeText(b.dataset.t); toast('Copied'); } catch (e) { toast('Select the text and copy it', 'warn'); } };
 ACT['up-install'] = async b => {
   const u = await GET('/system/update');

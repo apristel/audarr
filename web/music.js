@@ -163,12 +163,14 @@ async function youtubeConnect() {
   try { state = await GET('/music/youtube'); } catch (e) { toast(e.message, 'err'); return; }
   let flow = null, stopWatching = () => {};
   const m = modal('Connect YouTube Music', '<div id="yt-google-body"><p>Sign in on Google to import your music likes and playlists you own. Audarr never sees your Google password.</p><p class="muted">Google provides account-wide YouTube read access. Audarr cannot use this permission to change playlists or post comments. Google includes liked music videos, but may omit saved playlists from other creators and some song details. You can import library files for those. Reading the library does not start music downloads.</p>' +
-    (state.oauth_reconnect_required ? '<div class="notice warn">Your previous connection has broader permissions. Remove Audarr from your Google account connections, then sign in again for read-only access.</div>' : '') +
+    (state.oauth_reconnect_required ? '<div class="notice warn">Reconnect your Google account to use this sign-in option. If you previously granted management permissions, remove Audarr from your Google account connections first.</div>' : '') +
     (!state.sync_available ? '<div class="notice warn">Google sign-in needs ytmusicapi installed on the Audarr server. You can still import exported library files.</div>' : '') +
     '<div id="yt-google-ready" ' + (!state.oauth_configured ? 'hidden' : '') + '><button class="btn primary" id="yt-google-start" ' + (!state.sync_available ? 'disabled' : '') + '>Sign in with Google</button></div>' +
-    '<details id="yt-google-setup" ' + (!state.oauth_configured ? 'open' : '') + ' style="margin-top:18px"><summary>Server owner: ' + (state.oauth_configured ? 'change Google sign-in setup' : 'set up Google sign-in once') + '</summary><p>Google requires an app identity for sign-in. In your Google Cloud project, enable <b>YouTube Data API v3</b>, configure the consent screen, and create an OAuth client of type <b>TVs and Limited Input devices</b>. If the app is in Testing, add your Google account as a test user.</p><p><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Open Google Cloud setup</a></p>' +
+    '<p class="muted small">' + (state.oauth_provider === 'shared' ? 'Audarr handles the Google app setup for you. No Google Cloud account is needed. Sign-in and token renewal pass through Audarr’s sign-in service; library requests go directly from this server to Google. <a href="https://apristel.github.io/audarr/privacy.html" target="_blank" rel="noopener">Privacy</a>.' : 'This server uses a custom Google app.') + '</p>' +
+    '<details id="yt-google-setup" style="margin-top:18px"><summary>Advanced: use your own Google app</summary><p>Optional: most installations can use Audarr’s shared sign-in. To use a separate app, enable <b>YouTube Data API v3</b> in your Google Cloud project and create an OAuth client of type <b>TVs and Limited Input devices</b>. If the app is in Testing, add your account as a test user.</p><p><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Open Google Cloud setup</a></p>' +
     formHtml([{k:'client_id', label:'Google client ID', ph:'…apps.googleusercontent.com'}, {k:'client_secret',label:'Google client secret',type:'password'}]) +
-    '<p class="muted small">Saved privately on this Audarr server. Other users then use the sign-in button; no cookies or developer tools needed.</p><button class="btn" id="yt-google-save" ' + (!state.sync_available ? 'disabled' : '') + '>Save Google setup</button></details></div><p id="yt-google-status" role="status"></p>',
+    '<p class="muted small">Saved privately on this Audarr server. Changing apps disconnects the current account.</p><button class="btn" id="yt-google-save" ' + (!state.sync_available || state.oauth_environment_managed ? 'disabled' : '') + '>Use custom Google app</button>' +
+    (state.oauth_provider === 'custom' && !state.oauth_environment_managed ? ' <button class="btn" id="yt-google-shared">Use Audarr sign-in instead</button>' : '') + '</details></div><p id="yt-google-status" role="status"></p>',
     { onClose: () => {
       stopWatching();
       if (flow) POST('/music/youtube/oauth/cancel', {flow_id:flow.flow_id}).catch(() => {});
@@ -183,6 +185,14 @@ async function youtubeConnect() {
       $('#yt-google-status', m).textContent = 'Setup saved. Choose Sign in with Google to connect your account.';
     } catch (err) { $('#yt-google-status', m).textContent = err.message; }
     finally { button.disabled = false; }
+  };
+  const shared = $('#yt-google-shared', m);
+  if (shared) shared.onclick = async () => {
+    shared.disabled = true;
+    try {
+      await POST('/music/youtube/oauth/configure', {use_shared:true});
+      closeModal(m); youtubeConnect();
+    } catch (error) { $('#yt-google-status', m).textContent = error.message; shared.disabled = false; }
   };
   $('#yt-google-start', m).onclick = async e => {
     const button = e.currentTarget; button.disabled = true;

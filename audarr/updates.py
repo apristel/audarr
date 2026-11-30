@@ -32,7 +32,8 @@ def _file():
 
 def _load():
     try:
-        return json.load(open(_file()))
+        with open(_file(), encoding='utf-8') as f:
+            return json.load(f)
     except Exception:
         return {}
 
@@ -69,7 +70,11 @@ def enabled():
 def check(force=False):
     """Ask GitHub for the latest release (at most every 6 hours unless forced). Never raises."""
     st = _load()
-    if not force and time.time() - st.get('checked', 0) < 6 * 3600 and st.get('latest'):
+    cached = st.get('latest') or {}
+    # An upgrade can leave a fresh cache for an older release on the config volume.
+    # Retry once per running version, while retaining the normal failure backoff.
+    upgraded = vtuple(cached.get('version')) < vtuple(config.VERSION) and st.get('checked_for') != config.VERSION
+    if not force and not upgraded and time.time() - st.get('checked', 0) < 6 * 3600 and cached:
         return status()
     try:
         r = http(LATEST, headers={'Accept': 'application/vnd.github+json'}, timeout=20)
@@ -80,6 +85,7 @@ def check(force=False):
     except Exception as e:
         st.update(checked=time.time(), error=str(e)[:200])
         L.info('update check failed: %s', e)
+    st['checked_for'] = config.VERSION
     _save(st)
     return status()
 
@@ -97,6 +103,7 @@ def status():
         'source': ['git pull', 'then restart Audarr (python3 -m audarr)'],
     }.get(k, [])
     return {'current': cur, 'latest': lat.get('version') or None, 'available': avail, 'checked': st.get('checked'),
+            'cached_release_older': bool(lat.get('version')) and vtuple(lat['version']) < vtuple(cur),
             'error': st.get('error') or '', 'notes': lat.get('notes') or '', 'name': lat.get('name') or '',
             'url': lat.get('url') or RELEASES_PAGE, 'published': lat.get('published') or '', 'kind': k,
             'can_install': avail and k.startswith('windows') and bool(installer), 'steps': steps,

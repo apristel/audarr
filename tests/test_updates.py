@@ -60,6 +60,24 @@ class Updates(unittest.TestCase):
         self.assertFalse(s['available'])
         self.assertIsNone(updates.health_notice())
 
+    def test_upgrade_refreshes_recent_release_cache_once(self):
+        updates._save({'checked': time.time(), 'latest': {'version': '0.9.7', 'notes': 'Old notes'}})
+        self.assertTrue(updates.status()['cached_release_older'])
+        with mock.patch.object(updates, 'http', return_value=dict(REL, tag_name='v' + config.VERSION)) as http:
+            result = updates.check()
+            http.assert_called_once()
+        self.assertFalse(result['cached_release_older'])
+        self.assertEqual(result['notes'], REL['body'])
+
+    def test_failed_upgrade_refresh_backs_off_and_marks_old_notes(self):
+        updates._save({'checked': time.time(), 'latest': {'version': '0.9.7', 'notes': 'Old notes'}})
+        with mock.patch.object(updates, 'http', side_effect=OSError('offline')) as http:
+            updates.check()
+            result = updates.check()
+            http.assert_called_once()
+        self.assertTrue(result['cached_release_older'])
+        self.assertEqual(result['current'], config.VERSION)
+
     def test_github_down(self):
         with mock.patch.object(updates, 'http', side_effect=OSError('offline')):
             s = updates.check(force=True)

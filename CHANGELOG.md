@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.9] — Unreleased
+
+- Shared Google sign-in defaults for new installations; custom Google app registration moves under Advanced.
+  Public release is gated on deploying the sign-in service and completing Google's public-access requirements.
+- A prominent **Check now** button appears beside the Updates heading, with checking feedback and error handling.
+- Updates refreshes older cached release information after an upgrade and no longer labels old notes as this release.
+- Removed the outdated “New in 0.9.1” label from the website and added the integration privacy policy.
+
 ## [0.9.8] — 2026-11-30
 
 ### New

@@ -39,9 +39,21 @@ def _read_client():
     try:
         with open(client_path(), encoding='utf-8') as f:
             data = json.load(f)
-            return {k: data[k] for k in ('client_id', 'client_secret')} if isinstance(data, dict) else {}
+            if isinstance(data, dict) and data.get('client_id') and data.get('client_secret'):
+                return {k: data[k] for k in ('client_id', 'client_secret')}
     except (OSError, ValueError, KeyError):
-        return {}
+        pass
+    return {'provider': 'shared'}
+
+
+def _provider(credentials):
+    return 'shared' if credentials.get('provider') == 'shared' else 'custom'
+
+
+def _compatible(token, credentials):
+    return (_read_only_token(token) and token.get('provider', 'custom') == _provider(credentials)
+            and (_provider(credentials) == 'shared' or not token.get('client_id')
+                 or token['client_id'] == credentials.get('client_id')))
 
 
 def status():
@@ -51,11 +63,13 @@ def status():
     if os.path.isfile(token_path()):
         try:
             with open(token_path(), encoding='utf-8') as f:
-                connected = _read_only_token(json.load(f))
+                connected = _compatible(json.load(f), credentials)
             reconnect = not connected
         except (OSError, ValueError):
             reconnect = True
-    return {'oauth_configured': bool(credentials.get('client_id') and credentials.get('client_secret')),
+    return {'oauth_configured': _provider(credentials) == 'shared' or bool(credentials.get('client_id') and credentials.get('client_secret')),
+            'oauth_provider': _provider(credentials),
+            'oauth_environment_managed': bool(os.environ.get('AUDARR_YOUTUBE_CLIENT_ID') and os.environ.get('AUDARR_YOUTUBE_CLIENT_SECRET')),
             'oauth_connected': connected, 'oauth_reconnect_required': reconnect}
 
 
@@ -86,6 +100,16 @@ def configure(client_id, client_secret):
     return status()
 
 
+def use_shared():
+    if os.environ.get('AUDARR_YOUTUBE_CLIENT_ID') and os.environ.get('AUDARR_YOUTUBE_CLIENT_SECRET'):
+        raise ValueError('Remove the custom Google credentials from the server environment to use Audarr sign-in.')
+    with _lock:
+        disconnect()
+        if os.path.isfile(client_path()):
+            os.remove(client_path())
+    return status()
+
+
 def _session():
     import requests
     session = requests.Session()
@@ -94,11 +118,14 @@ def _session():
 
 
 def _credentials(credentials=None):
+    settings = credentials if credentials is not None else _read_client()
+    if _provider(settings) == 'shared':
+        from .youtube_shared import SharedCredentials
+        return SharedCredentials(_session())
     try:
         from ytmusicapi import OAuthCredentials
     except ImportError:
         raise ValueError('Google sign-in needs ytmusicapi installed on the Audarr server')
-    settings = credentials if credentials is not None else _read_client()
     if not settings.get('client_id') or not settings.get('client_secret'):
         raise ValueError('set up Google sign-in once on this Audarr server first')
     class ReadOnlyCredentials(OAuthCredentials):
@@ -123,8 +150,15 @@ def start():
         oauth = _credentials(credentials)
         try:
             response = oauth.get_code()
-        except Exception:
-            raise ValueError('Google sign-in could not start. Check the OAuth client type, enabled YouTube Data API, and connection.')
+        except Exception as error:
+            from .youtube_shared import SharedSignInUnavailable
+            if isinstance(error, SharedSignInUnavailable):
+                raise ValueError(str(error)) from None
+            if _provider(credentials) == 'shared':
+                raise ValueError('Audarr’s Google sign-in service could not be reached. Try again shortly; library file imports still work.') from None
+            raise ValueError('Google sign-in could not start. Check the OAuth client type, enabled YouTube Data API, and connection.') from None
+        if isinstance(response, dict) and response.get('error') == 'slow_down':
+            raise ValueError('Too many sign-in attempts. Wait a minute, then try again.')
         try:
             if not isinstance(response, dict):
                 raise ValueError()
@@ -139,6 +173,8 @@ def start():
             expires_in = max(1, min(1800, int(response['expires_in'])))
             interval = max(5, int(response.get('interval') or 5))
         except (KeyError, TypeError, ValueError):
+            if _provider(credentials) == 'shared':
+                raise ValueError('Audarr’s shared Google sign-in is temporarily unavailable. Try again shortly.') from None
             raise ValueError('Google could not issue a sign-in code. Check the OAuth client type and YouTube Data API setup.')
         flow_id = secrets.token_urlsafe(32)
         _completed.pop(os.path.abspath(config.CONFIG_DIR), None)
@@ -172,9 +208,12 @@ def poll(flow_id):
         except Exception as error:
             # No raw Google response or credentials may be exposed in API errors/logs.
             from requests.exceptions import RequestException
-            if isinstance(error, RequestException):
+            from .youtube_shared import SharedSignInUnavailable
+            if isinstance(error, (RequestException, SharedSignInUnavailable)):
                 return {'state': 'pending', 'interval': flow['interval'], 'message': 'Cannot reach Google yet. Retrying…'}
             _pending.pop(key, None)
+            if _provider(flow['credentials']) == 'shared':
+                return {'state': 'failed', 'message': 'Google could not complete sign-in. Start sign-in again.'}
             return {'state': 'failed', 'message': 'Google could not complete sign-in. Check the OAuth client ID, secret, and app setup.'}
         if not isinstance(result, dict):
             _pending.pop(key, None)
@@ -206,6 +245,9 @@ def poll(flow_id):
             if token['expires_in'] <= 0:
                 raise ValueError()
             token['expires_at'] = int(time.time()) + token['expires_in']
+            token['provider'] = _provider(flow['credentials'])
+            if token['provider'] == 'custom':
+                token['client_id'] = flow['credentials']['client_id']
             # Check access before replacing any working sign-in.
             make_client(token, flow['credentials']).get_library_playlists(limit=1)
         except Exception as error:
@@ -248,7 +290,8 @@ def make_client(token=None, credentials=None):
             saved = json.load(f)
     else:
         saved = token
-    if not _read_only_token(saved):
+    settings = credentials if credentials is not None else _read_client()
+    if not _compatible(saved, settings):
         raise ValueError('Reconnect YouTube Music to grant read-only access. Older account-management tokens are not used.')
     save = (lambda fresh: _save_private(token_path(), fresh)) if token is None else None
-    return YouTubeReadOnly(saved, _credentials(credentials), _session(), save=save)
+    return YouTubeReadOnly(saved, _credentials(settings), _session(), save=save)

@@ -469,7 +469,8 @@ def health(h, q, b):
 @route('GET', '/system/update')
 def update_status(h, q, b):
     from . import updates
-    return updates.status()
+    current = updates.status()
+    return updates.check() if updates.enabled() and current['cached_release_older'] else current
 
 
 @route('POST', '/system/update/check')
@@ -844,6 +845,8 @@ def youtube_connect(h, q, b):
 @route('POST', '/music/youtube/oauth/configure')
 def youtube_oauth_configure(h, q, b):
     with music_sources._sync_lock:
+        if b.get('use_shared') is True:
+            return youtube_oauth.use_shared()
         return youtube_oauth.configure(b.get('client_id'), b.get('client_secret'))
 
 

@@ -129,7 +129,7 @@ class MusicFeatures(unittest.TestCase):
 
     def test_refresh_failure_preserves_snapshot(self):
         music_sources.import_collections([{'id': 'LM', 'title': 'Old likes', 'tracks': []}])
-        Path(youtube_oauth.token_path()).write_text(json.dumps({'scope': youtube_oauth.SCOPE}))
+        Path(youtube_oauth.token_path()).write_text(json.dumps({'scope': youtube_oauth.SCOPE, 'provider': 'shared'}))
         fake = mock.Mock()
         fake.get_liked_songs.side_effect = RuntimeError('private cookie')
         with mock.patch('audarr.music_sources.client', return_value=fake):
@@ -139,7 +139,7 @@ class MusicFeatures(unittest.TestCase):
         self.assertEqual(music_sources.collections()[0]['title'], 'Old likes')
 
     def test_refresh_is_browse_only_and_disconnect_keeps_playlists(self):
-        Path(youtube_oauth.token_path()).write_text(json.dumps({'scope': youtube_oauth.SCOPE}))
+        Path(youtube_oauth.token_path()).write_text(json.dumps({'scope': youtube_oauth.SCOPE, 'provider': 'shared'}))
         fake = mock.Mock()
         fake.get_liked_songs.return_value = {'tracks': []}
         fake.get_library_playlists.return_value = []
@@ -154,7 +154,7 @@ class MusicFeatures(unittest.TestCase):
     def test_google_refresh_preserves_richer_imported_metadata_for_same_video(self):
         music_sources.import_collections([{'id': 'LM', 'title': 'Liked songs', 'tracks': [
             {'title': 'Dawn', 'artists': ['Test Artist'], 'album': 'First Album', 'videoId': 'song'}]}])
-        Path(youtube_oauth.token_path()).write_text(json.dumps({'scope': youtube_oauth.SCOPE}))
+        Path(youtube_oauth.token_path()).write_text(json.dumps({'scope': youtube_oauth.SCOPE, 'provider': 'shared'}))
         fake = mock.Mock()
         fake.get_liked_songs.return_value = {'tracks': [
             {'title': 'Dawn (Official Video)', 'artists': [], 'videoId': 'song', 'isAvailable': False}]}

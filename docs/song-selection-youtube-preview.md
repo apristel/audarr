@@ -47,26 +47,33 @@ YouTube Data API. A missing sign-in or expired session does not prevent file imp
 The normal Audarr backup includes database snapshots but deliberately does not include Google sign-in files or the
 Google client secret; configure and reconnect after restoring or moving to another server.
 
-### Set up Google sign-in once per server
+### Connect with Google
 
-The server owner needs a Google Cloud project with **YouTube Data API v3** enabled and a configured OAuth consent
-screen. Create an OAuth client of type **TVs and Limited Input devices**, as required by ytmusicapi's OAuth integration.
-For a project in Testing, add the account used to sign in as an OAuth test user. Enter the client ID and secret in
-**Connect → Server owner: set up Google sign-in once**. They are stored privately in `youtube-oauth-client.json`.
-Alternatively, set `AUDARR_YOUTUBE_CLIENT_ID` and `AUDARR_YOUTUBE_CLIENT_SECRET` in the server environment.
-Do not put either credentials file in a source repository or container image.
+For the shared sign-in release, choose **Connect with Google → Sign in with Google**, copy the displayed code,
+and complete approval on Google's page. Audarr then imports the available library automatically. People installing
+Audarr do not create a Google Cloud project, register an app, or supply a client secret.
 
-After this setup, the normal user flow is **Connect → Sign in with Google → enter the displayed code at Google → approve**.
-No cookie copying, developer tools, local redirect URL, public callback server, or Google password form in Audarr is needed.
-The device flow works when Audarr runs on a headless server and the user is on another computer or phone.
+The project's shared sign-in service handles device authorization and token renewal. Library metadata goes directly
+from Google to the user's Audarr server. Google's refresh credential is encrypted by the service and returned as an
+opaque connection credential stored only on that server; the service does not keep a user-credential database.
+See the [privacy policy](https://apristel.github.io/audarr/privacy.html).
 
-Audarr overrides the library's broad default and requests only Google's
-`https://www.googleapis.com/auth/youtube.readonly` scope. Google describes this as viewing the YouTube account.
-Google does not provide a narrower permission limited to YouTube Music likes and playlists. Audarr only calls the
-library-reading methods for those items, and the token cannot authorize video, playlist, rating, or comment changes. Google
-controls consent, verification, token expiry, and account policies; an app registration is still required. The code
-does not bundle another application's client credentials or bypass Google verification. Production distribution of
-a shared Audarr OAuth client needs the project owner's Google setup and any verification Google requires.
+**Public availability gate:** the shared service must be deployed with its secrets and rate-limit bindings, and the
+Google registration must allow public access. Google's sensitive-scope verification and any applicable user caps
+are controlled by Google. A local mock test is not proof that arbitrary Google accounts can sign in. See the
+[maintainer deployment guide](../services/google-signin/README.md); do not publish this as unrestricted public sign-in
+until the documented fresh-install, non-test-account check succeeds.
+
+### Advanced: use your own Google app
+
+This is optional. Open **Advanced: use your own Google app** in the connection dialog. Enable YouTube Data API v3
+in a separate Google Cloud project and create a **TVs and Limited Input devices** OAuth client. Add test users if
+that app is in Testing. Enter its client ID and secret; they are stored privately on that server. Environment overrides
+`AUDARR_YOUTUBE_CLIENT_ID` and `AUDARR_YOUTUBE_CLIENT_SECRET` are also supported. Existing custom connections keep
+using their matching app. **Use Audarr sign-in instead** clears the custom setup and requires reconnection.
+
+Only `https://www.googleapis.com/auth/youtube.readonly` is requested. Google provides no narrower permission for Music
+likes and playlists. Do not embed a private Google app secret in a source repository, container image, or installer.
 
 Device codes are held in memory and expire; server polling respects Google's interval and `slow_down`. Cancel,
 disconnect, or a restart invalidates pending local sessions. Verified tokens are stored privately in `youtube-oauth.json`
