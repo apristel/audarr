@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handle, seal, unseal, SCOPE} from './worker.mjs';
+import {readFileSync} from 'node:fs';
 
 const env = () => ({GOOGLE_CLIENT_ID:'audarr.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'private-client-secret',
   AUDARR_AUTH_KEY:'12'.repeat(32),START_LIMITER:{limit:async()=>({success:true})},TOKEN_LIMITER:{limit:async()=>({success:true})}});
@@ -112,4 +113,13 @@ test('public homepage links to the hosted privacy policy', async () => {
     assert.match(result.headers.get('content-type'),/text\/html/);
     assert.match(await result.text(),/Audarr/);
   }
+});
+
+test('the consent-linked privacy page keeps the same data-use disclosures as the website', async () => {
+  const response=await handle(new Request('https://audarr-auth.example/privacy.html'),env());
+  const hosted=await response.text();
+  const website=readFileSync(new URL('../../docs/privacy.html',import.meta.url),'utf8');
+  const sharing=html=>html.split('<h2>Use and sharing</h2>')[1].split('<h2>Contact and changes</h2>')[0].replace(/\s+/g,' ').trim();
+  assert.equal(sharing(hosted),sharing(website));
+  assert.match(hosted,/ListenBrainz/);
 });
