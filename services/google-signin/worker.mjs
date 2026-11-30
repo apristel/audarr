@@ -63,8 +63,8 @@ async function fingerprint(value) {
   return encode(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))));
 }
 async function google(url, values, fetcher) {
-  const response = await fetcher(url,{method:'POST',body:new URLSearchParams(values),redirect:'error',signal:AbortSignal.timeout(20000)});
-  if (response.status >= 500 || response.status === 429) throw new Error('upstream unavailable');
+  const response = await fetcher(url,{method:'POST',body:new URLSearchParams(values),redirect:'manual',signal:AbortSignal.timeout(20000)});
+  if ((response.status >= 300 && response.status < 400) || response.status >= 500 || response.status === 429) throw new Error('upstream unavailable');
   const data = await response.json();
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid upstream');
   if (data.error) return {error:allowedErrors.has(data.error) ? data.error : 'temporarily_unavailable'};

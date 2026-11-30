@@ -95,3 +95,21 @@ test('provider errors are sanitized and service fails closed without rate-limit 
   delete settings.START_LIMITER;
   assert.equal((await handle(post('/v1/device/code',{}),settings,()=>assert.fail())).status,503);
 });
+
+
+test('Google redirects are rejected without forwarding credentials', async () => {
+  const result = await handle(post('/v1/device/code',{}),env(),async(url,init)=>{
+    assert.equal(init.redirect,'manual');
+    return new Response(null,{status:302,headers:{Location:'https://other.example/'}});
+  });
+  assert.equal(result.status,503);
+});
+
+test('public homepage links to the hosted privacy policy', async () => {
+  for (const path of ['/','/privacy.html']) {
+    const result = await handle(new Request('https://audarr-auth.example'+path),env());
+    assert.equal(result.status,200);
+    assert.match(result.headers.get('content-type'),/text\/html/);
+    assert.match(await result.text(),/Audarr/);
+  }
+});
