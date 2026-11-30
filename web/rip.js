@@ -1,11 +1,13 @@
 /* Rip CD: remote ripping stations (any PC with a CD drive) -> MusicBrainz Disc ID -> AccurateRip -> FLAC -> library. */
 'use strict';
-let ripTimer = null;
 const RIPST = { identified: ['blue', 'Choose the album'], unknown: ['warn', 'Unknown disc'], queued: ['purple', 'Starting…'], ripping: ['purple', 'Ripping'],
   finalizing: ['purple', 'Verifying & encoding'], rereading: ['warn', 'Re-reading tracks'], done: ['ok', 'In your library'], failed: ['err', 'Failed'], cancelled: ['', 'Cancelled'], removed: ['', 'Disc removed'] };
 
 page(/^\/rip$/, async (m, el, refresh) => {
   const st = await GET('/rip');
+  if (!acceptPageData(el, st)) return;
+  const options = refresh && $('[data-act="rip-opts"]', el);
+  const savedOptions = options && options.closest('.section');
   const open = modalStack.length;
   el.innerHTML = '<div class="toolbar">' + tbtn('rip-add', 'add', 'Add ripping station') + '</div><div class="page"><h1>Rip CD</h1>' +
     (S.platform === 'windows' ? '<p class="muted" style="max-width:900px">This PC\'s own CD drive is ready to use as the <b>This PC</b> station. ' + 'To rip on another computer, use <b>Add ripping station</b>.</p>' : '') + '<p class="muted" style="max-width:900px">Rip CDs on <b>any computer with a CD drive</b> — your laptop, a desktop — straight into this library. Audarr identifies the exact pressing by its <b>MusicBrainz Disc ID</b>, checks every track against <b>AccurateRip</b> (other people\'s rips of the same pressing), encodes FLAC, tags it and files it like any download.</p>' +
@@ -21,8 +23,7 @@ page(/^\/rip$/, async (m, el, refresh) => {
     ], flat({ rip: S.config.rip || {} })) + '<div class="formact"><button class="btn" data-act="rip-opts">Save options</button></div></div>' +
     '</div>';
   window._rip = st;
-  clearTimeout(ripTimer);
-  ripTimer = setTimeout(() => { const typing = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName); if (location.hash === '#/rip' && !modalStack.length && !typing) refreshPage(); else if (location.hash === '#/rip') ripTimer = setTimeout(refreshPage, 3000); }, 2000);
+  if (savedOptions) $('[data-act="rip-opts"]', el).closest('.section').replaceWith(savedOptions);
 });
 function ripArtist(name, id) { return id ? '<a href="#/artist/' + id + '" title="Open the artist in your library">' + esc(name || '') + '</a>' : esc(name || ''); }
 function ripPill(s) { const x = RIPST[s] || ['', s]; return '<span class="pill ' + x[0] + '">' + x[1] + '</span>'; }

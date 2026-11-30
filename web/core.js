@@ -25,6 +25,10 @@ async function api(path, opts) {
     error.status = r.status;
     throw error;
   }
+  if (init.method !== 'GET') {
+    if (/^\/(artist|command)(\/|$)/.test(path)) S.artists = null;
+    scheduleStatus();
+  }
   return data;
 }
 const GET = p => api(p);
@@ -43,9 +47,12 @@ function watchCommand(id, label, onDone) {
   const tick = async () => {
     n++;
     let c;
-    try { c = await GET('/command/' + id); } catch (e) { return; }
-    if (c.status === 'completed') { toast(label + ' finished' + (c.message && c.message !== 'done' ? ' — ' + c.message : '')); (onDone || refreshPage)(c); return; }
-    if (c.status === 'failed') { toast(label + ' failed: ' + c.message, 'err'); return; }
+    try { c = await GET('/command/' + id); } catch (e) {
+      if (e.status === 404 || e.status === 401) return;
+      setTimeout(tick, 4000); return;
+    }
+    if (c.status === 'completed') { S.artists = null; scheduleStatus(); toast(label + ' finished' + (c.message && c.message !== 'done' ? ' — ' + c.message : '')); (onDone || refreshPage)(c); return; }
+    if (c.status === 'failed') { scheduleStatus(); toast(label + ' failed: ' + c.message, 'err'); refreshPage(); return; }
     setTimeout(tick, n < 10 ? 1500 : 4000);
   };
   setTimeout(tick, 1200);
@@ -285,27 +292,62 @@ function renderNav() {
 try { console.info('%c♪ Audarr%c — your music, sorted. Made by apristel · https://github.com/apristel/audarr', 'color:#19b37a;font-weight:700;font-size:14px', 'color:#9aa3b1'); } catch (e) {}
 function page(rx, fn) { PAGES.push([rx, fn]); }
 let currentRender = null, renderSeq = 0;
+// Only pages whose data is safe to replace participate. Forms and matching workflows
+// keep their own state; a background update must never discard an unfinished edit.
+const LIVE_PAGES = /^#(?:\/$|\/calendar$|\/rip$|\/activity\/(queue|history|blocklist)$|\/wanted\/(missing|cutoff)$|\/system\/(status|tasks|backup|logs)$)/;
+function livePageBusy() {
+  const main = $('#main'), focus = document.activeElement;
+  return document.hidden || modalStack.length || (main && focus && main.contains(focus) &&
+    (focus.matches('input,select,textarea,[contenteditable="true"]'))) ||
+    (window.getSelection && String(window.getSelection()).length > 0);
+}
+function acceptPageData(el, data) {
+  if (!el.isConnected) return false;
+  const snapshot = JSON.stringify(data);
+  if (el._liveRefresh && (livePageBusy() || snapshot === el._dataSnapshot)) return false;
+  el._dataSnapshot = snapshot;
+  return true;
+}
+async function refreshLivePage() {
+  if (LIVE_PAGES.test(location.hash || '#/') && !livePageBusy() && currentRender) {
+    try { await currentRender(true); } catch (e) { /* retain the view; retry next tick */ }
+  }
+}
 async function route() {
+  const seq = ++renderSeq;
   document.body.classList.remove('nav-open');
   while (modalStack.length) closeModal();
   const h = (location.hash || '#/').slice(1) || '/';
   renderNav();
-  const main = $('#main');
+  // Give each route its own node: late requests cannot overwrite a different page.
+  const oldMain = $('#main'), main = oldMain.cloneNode(false);
+  oldMain.replaceWith(main);
+  currentRender = null;
   for (const [rx, fn] of PAGES) {
     const m = h.match(rx);
     if (m) {
-      const seq = ++renderSeq;
-      currentRender = () => fn(m, main, true);
+      let running = false, pending = false;
+      const render = async (live, initial) => {
+        if (seq !== renderSeq) return;
+        if (running) { if (!live) pending = true; return; }
+        running = true; main._liveRefresh = !!live;
+        try { await fn(m, main, !initial); }
+        finally {
+          running = false; main._liveRefresh = false;
+          if (pending && seq === renderSeq) { pending = false; refreshPage(); }
+        }
+      };
+      currentRender = live => render(live, false);
       main.innerHTML = '<div class="loading">Loading</div>';
-      try { await loadShared(); if (seq === renderSeq) await fn(m, main, false); }
+      try { await loadShared(); if (seq === renderSeq) await render(false, true); }
       catch (e) { if (seq === renderSeq) main.innerHTML = '<div class="page"><div class="notice err">' + icon('warn') + '<div><b>Something went wrong.</b><br>' + esc(e.message) + '</div></div></div>'; }
-      window.scrollTo(0, 0);
+      if (seq === renderSeq) window.scrollTo(0, 0);
       return;
     }
   }
   main.innerHTML = '<div class="page"><div class="empty">' + icon('warn') + '<h2>Page not found</h2><a href="#/">Back to the library</a></div></div>';
 }
-function refreshPage() { if (currentRender) currentRender().catch(e => toast(e.message, 'err')); }
+function refreshPage() { if (currentRender) return currentRender(false).catch(e => toast(e.message, 'err')); }
 window.addEventListener('hashchange', route);
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
@@ -377,15 +419,29 @@ new MutationObserver(() => {
 }).observe(document.body, { childList: true, subtree: true });
 
 /* ---------------------------------------------------------------- health + badges poll */
+let statusRequest = null, statusTimer = null;
+function scheduleStatus() {
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { pollStatus(); refreshLivePage(); }, 150);
+}
 async function pollStatus() {
+  if (statusRequest) return statusRequest;
+  statusRequest = updateStatus();
+  try { await statusRequest; } finally { statusRequest = null; }
+}
+async function updateStatus() {
   try {
-    const [h, st] = await Promise.all([GET('/health'), GET('/stats')]);
+    const [health, stats] = await Promise.allSettled([GET('/health'), GET('/stats')]);
+    const h = health.status === 'fulfilled' ? health.value : S.health;
+    const st = stats.status === 'fulfilled' ? stats.value : null;
     S.health = h;
     const errs = h.filter(x => x.type === 'error').length, warns = h.filter(x => x.type === 'warning').length;
-    badges = { queue: st.queue + st.blocked, health: errs + warns, healthLevel: errs ? 'err' : 'warn' };
+    const next = { queue: st ? Number(st.queue || 0) + Number(st.blocked || 0) : badges.queue, health: errs + warns, healthLevel: errs ? 'err' : 'warn' };
+    const changed = JSON.stringify(next) !== JSON.stringify(badges);
+    badges = next;
     $('#healthbtn').innerHTML = (errs || warns) ? '<span style="color:var(--' + (errs ? 'err' : 'warn') + ')">' + icon('warn') + '</span>' : '';
     $('#healthbtn').title = h.map(x => x.message).join('\n') || 'All good';
-    renderNav();
+    if (changed) renderNav();
   } catch (e) { /* offline: keep last state */ }
 }
 function registerPwa() {
@@ -449,5 +505,7 @@ async function boot() {
   showInstallBtn();
   route();
   pollStatus();
-  setInterval(pollStatus, 20000);
+  setInterval(() => { if (!document.hidden) { pollStatus(); refreshLivePage(); } }, 3000);
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleStatus(); });
+window.addEventListener('focus', scheduleStatus);

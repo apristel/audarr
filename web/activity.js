@@ -12,6 +12,7 @@ page(/^\/calendar$/, async (m, el) => {
   const end = new Date(start); end.setDate(start.getDate() + 41);
   const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const evs = await GET('/calendar?start=' + iso(start) + '&end=' + iso(end));
+  if (!acceptPageData(el, evs)) return;
   const by = {};
   evs.forEach(e => { (by[e.release_date.slice(0, 10)] = by[e.release_date.slice(0, 10)] || []).push(e); });
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -44,9 +45,9 @@ ACT['cal-next'] = () => { calMonth.setMonth(calMonth.getMonth() + 1); route(); }
 ACT['cal-today'] = () => { calMonth = null; route(); };
 
 /* ================================================================ queue */
-let queueTimer = null;
 page(/^\/activity\/queue$/, async (m, el) => {
   const rows = await GET('/queue');
+  if (!acceptPageData(el, rows)) return;
   el.innerHTML = '<div class="toolbar">' + tbtn('q-refresh', 'refresh', 'Refresh') + tbtn('q-check', 'download', 'Check downloads') + '</div><div class="page"><h1>Queue</h1>' +
     (!rows.length ? '<div class="empty">' + icon('download') + '<h2>Queue is empty</h2><p>Grabbed albums show up here while they download and import.</p></div>' :
       '<div class="tablewrap"><table class="t"><thead><tr><th>Status</th><th>Artist</th><th>Album</th><th>Release</th><th>Quality</th><th>Progress</th><th class="hide-sm">Size</th><th></th></tr></thead><tbody>' +
@@ -60,8 +61,6 @@ page(/^\/activity\/queue$/, async (m, el) => {
           (r.status === 'blocked' ? '<button class="btn sm" data-act="q-import" data-id="' + r.id + '" title="Retry the import checks">Retry</button> <button class="btn sm primary" data-act="q-force" data-id="' + r.id + '" title="Import every file regardless of the checks">Import anyway</button> ' : '') +
           '<button class="iconbtn" title="Remove" data-act="q-remove" data-id="' + r.id + '">' + icon('x') + '</button></td></tr>';
       }).join('') + '</tbody></table></div>') + '</div>';
-  clearTimeout(queueTimer);
-  queueTimer = setTimeout(() => { if (location.hash === '#/activity/queue' && !modalStack.length) refreshPage(); }, 5000);
 });
 ACT['q-refresh'] = () => refreshPage();
 ACT['q-check'] = () => command('CheckDownloads', {}, 'Check downloads');
@@ -93,6 +92,7 @@ function historyTable(rows, compact) {
 let histPage = 1, histEvent = '';
 page(/^\/activity\/history$/, async (m, el) => {
   const r = await GET('/history?page=' + histPage + '&pageSize=50' + (histEvent ? '&event=' + histEvent : ''));
+  if (!acceptPageData(el, r)) return;
   const pages = Math.max(1, Math.ceil(r.total / 50));
   el.innerHTML = '<div class="toolbar">' + tbtn('h-refresh', 'refresh', 'Refresh') + '<span class="grow"></span><select id="hev" style="width:auto"><option value="">All events</option>' +
     Object.keys(EVENTS).map(k => '<option value="' + k + '" ' + (k === histEvent ? 'selected' : '') + '>' + EVENTS[k][1] + '</option>').join('') + '</select></div><div class="page"><h1>History</h1>' +
@@ -107,6 +107,7 @@ ACT['h-next'] = () => { histPage++; refreshPage(); };
 /* ================================================================ blocklist */
 page(/^\/activity\/blocklist$/, async (m, el) => {
   const rows = await GET('/blocklist');
+  if (!acceptPageData(el, rows)) return;
   el.innerHTML = '<div class="toolbar">' + tbtn('bl-clear', 'trash', 'Clear all', rows.length ? '' : 'disabled') + '</div><div class="page"><h1>Blocklist</h1><p class="muted">Releases that failed or were wrong. Audarr never grabs these again for the same album.</p>' +
     (!rows.length ? '<div class="empty">' + icon('block') + '<h2>Blocklist is empty</h2></div>' :
       '<div class="tablewrap"><table class="t"><thead><tr><th>Artist</th><th>Album</th><th>Release</th><th>Reason</th><th>Date</th><th></th></tr></thead><tbody>' +
@@ -121,6 +122,7 @@ let wantPage = { missing: 1, cutoff: 1, mismatch: 1 }, wantSel = new Set();
 page(/^\/wanted\/(missing|cutoff)$/, async (m, el) => {
   const kind = m[1];
   const r = await GET('/wanted/' + kind + '?page=' + wantPage[kind] + '&pageSize=50');
+  if (!acceptPageData(el, r)) return;
   const pages = Math.max(1, Math.ceil(r.total / 50));
   wantSel = new Set([...wantSel].filter(id => r.records.some(x => x.id === id)));
   el.innerHTML = '<div class="toolbar">' + tbtn('w-search', 'search', 'Search selected (' + wantSel.size + ')', wantSel.size ? '' : 'disabled') + (kind !== 'mismatch' ? tbtn('w-searchall', 'search', 'Search all ' + r.total) : '') +

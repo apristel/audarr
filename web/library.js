@@ -8,7 +8,9 @@ const SORTS = [['name', 'Name'], ['added', 'Date added'], ['size', 'Size on disk
 const FILTERS = [['all', 'All'], ['monitored', 'Monitored only'], ['unmonitored', 'Unmonitored'], ['missing', 'Missing tracks'], ['complete', 'Complete'], ['empty', 'No files']];
 
 page(/^\/$/, async (m, el) => {
-  const arts = S.artists = await GET('/artist');
+  const arts = await GET('/artist');
+  if (!acceptPageData(el, arts)) return;
+  S.artists = arts;
   libRender(el, arts);
 });
 function libRender(el, arts) {

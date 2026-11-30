@@ -113,11 +113,15 @@ page(/^\/youtube$/, async (_match, el) => {
       toast('Logged out of YouTube Music. Saved playlists are still available.'); route();
     } catch (err) { toast(err.message, 'err'); button.disabled = false; }
   };
+  let playlistRequest = 0;
   $('#yt-playlist', el).onchange = async e => {
+    const request = ++playlistRequest;
     if (!e.target.value) { $('#yt-content', el).innerHTML = ''; return; }
     $('#yt-content', el).innerHTML = '<div class="loading">Opening playlist</div>';
-    try { youtubeTracks($('#yt-content', el), await GET('/music/collections/' + e.target.value)); }
-    catch (err) { $('#yt-content', el).innerHTML = '<div class="notice err">' + esc(err.message) + '</div>'; }
+    try {
+      const data = await GET('/music/collections/' + e.target.value);
+      if (el.isConnected && request === playlistRequest) youtubeTracks($('#yt-content', el), data);
+    } catch (err) { if (el.isConnected && request === playlistRequest) $('#yt-content', el).innerHTML = '<div class="notice err">' + esc(err.message) + '</div>'; }
   };
   if (state.connected) {
     $('#yt-refresh', el).onclick = async e => {

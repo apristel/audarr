@@ -3,6 +3,7 @@
 
 page(/^\/system\/status$/, async (m, el) => {
   const [st, h, roots, stats] = await Promise.all([GET('/system/status'), GET('/health'), GET('/rootfolder/stats'), GET('/stats')]);
+  if (!acceptPageData(el, [st, h, roots, stats])) return;
   el.innerHTML = '<div class="page"><h1>Status</h1>' +
     '<h2>Health</h2>' + (h.length ? h.map(x => '<div class="notice ' + (x.type === 'error' ? 'err' : x.type === 'warning' ? 'warn' : 'info') + '">' + icon(x.type === 'notice' ? 'info' : 'warn') + '<div><b>' + esc(x.source) + '</b> — ' + esc(x.message) + '</div></div>').join('') :
       '<div class="notice ok">' + icon('ok') + '<div>Everything looks good.</div></div>') +
@@ -95,6 +96,7 @@ ACT['up-install'] = async b => {
 
 page(/^\/system\/tasks$/, async (m, el) => {
   const r = await GET('/system/task');
+  if (!acceptPageData(el, r)) return;
   el.innerHTML = '<div class="toolbar">' + tbtn('t-refresh', 'refresh', 'Refresh') + '</div><div class="page"><h1>Tasks</h1><h2>Scheduled</h2><div class="tablewrap"><table class="t"><thead><tr><th>Task</th><th>Interval</th><th>Last run</th><th>Took</th><th>Next run</th><th></th></tr></thead><tbody>' +
     r.tasks.map(t => '<tr><td><b>' + esc(t.name.replace(/([a-z])([A-Z])/g, '$1 $2')) + '</b><div class="small muted">' + esc(t.description) + '</div></td><td class="nowrap">' + (t.interval_min >= 1440 ? Math.round(t.interval_min / 1440) + ' day(s)' : t.interval_min >= 60 ? Math.round(t.interval_min / 60) + ' hour(s)' : t.interval_min + ' min') + '</td>' +
       '<td class="nowrap small">' + ago(t.last_run) + '</td><td class="small">' + (t.last_duration ? (t.last_duration < 1 ? '<1s' : Math.round(t.last_duration) + 's') : '') + '</td><td class="nowrap small">' + (t.running ? '<span class="pill purple">running</span>' : ago(t.next_run)) + '</td>' +
@@ -109,6 +111,7 @@ ACT['t-run'] = b => command(b.dataset.n, {}, b.dataset.n.replace(/([a-z])([A-Z])
 
 page(/^\/system\/backup$/, async (m, el) => {
   const rows = await GET('/system/backup');
+  if (!acceptPageData(el, rows)) return;
   el.innerHTML = '<div class="toolbar">' + tbtn('b-now', 'backup', 'Back up now') + tbtn('b-upload', 'import', 'Restore from file') + '</div><div class="page"><h1>Backups</h1><p class="muted">A backup holds the database and settings (not your music). <b>Restore</b> puts Audarr back the way it was at that moment and restarts it — your current state is backed up first, so a restore can be undone. A backup from another Audarr (say, Docker → Windows) works too: use <b>Restore from file</b>.</p>' +
     (!rows.length ? '<div class="empty">' + icon('backup') + '<h2>No backups yet</h2></div>' : '<div class="tablewrap"><table class="t"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Date</th><th></th></tr></thead><tbody>' +
       rows.map(r => '<tr><td><a href="' + B + '/api/v1/system/backup/' + r.type + '/' + encodeURIComponent(r.name) + '">' + esc(r.name) + '</a></td><td>' + esc(r.type) + '</td><td>' + size(r.size) + '</td><td>' + new Date(r.time * 1000).toLocaleString() + '</td><td class="act"><button class="btn sm" data-act="b-restore" data-t="' + r.type + '" data-n="' + esc(r.name) + '">' + icon('refresh', 14) + ' Restore</button> <button class="iconbtn" data-act="b-del" data-t="' + r.type + '" data-n="' + esc(r.name) + '">' + icon('trash') + '</button></td></tr>').join('') +
@@ -149,6 +152,7 @@ ACT['b-del'] = async b => { await DEL('/system/backup/' + b.dataset.t + '/' + en
 let logPage = 1, logLevel = '';
 page(/^\/system\/logs$/, async (m, el) => {
   const r = await GET('/log?page=' + logPage + '&pageSize=100' + (logLevel ? '&level=' + logLevel : ''));
+  if (!acceptPageData(el, r)) return;
   const pages = Math.max(1, Math.ceil(r.total / 100));
   el.innerHTML = '<div class="toolbar">' + tbtn('l-refresh', 'refresh', 'Refresh') + '<span class="grow"></span><select id="llev" style="width:auto"><option value="">All levels</option><option value="warning" ' + (logLevel === 'warning' ? 'selected' : '') + '>Warnings & errors</option><option value="error" ' + (logLevel === 'error' ? 'selected' : '') + '>Errors</option></select></div>' +
     '<div class="page"><h1>Logs</h1><div class="tablewrap"><table class="t"><thead><tr><th>Level</th><th>Time</th><th>Component</th><th>Message</th></tr></thead><tbody>' +

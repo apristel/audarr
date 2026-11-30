@@ -2,6 +2,9 @@
 
 ## [0.9.9] — Unreleased
 
+- Activity badges update promptly after actions and keep tracking background downloads. Queue, history, blocklist, library totals, Wanted, calendar, ripping stations, and system status pages update without reloading. Updates retain unchanged views, pause around dialogs and active inputs, and recover from temporary connection failures. Ripping options keep unfinished edits.
+- Command tracking retries connection interruptions. Late page and playlist responses cannot replace a newer view, and artist search refreshes its cache after library changes.
+
 - Discover brings similar artists, artists from saved playlists, and more adventurous recommendations into a visual browsing page. It works without YouTube sign-in, supports custom inspirations and reversible dismissals, and never adds or downloads music on its own.
 - Artist pages update automatically as monitored albums queue, download and import. Background updates pause while dialogs are open and retain expanded album groups and biographies.
 - Playlist songs can be selected before their artists are in the library. Guided matching adds artists without monitoring, waits for tracklists, and keeps playlist choices in place. Artist results include thumbnails, and songs with incomplete YouTube details can be matched manually.
