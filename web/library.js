@@ -196,9 +196,11 @@ function artistAddRequest(artist, values, browseOnly) {
   return body;
 }
 
-function artistDownloadChoices(added, mode, finish) {
+function artistDownloadChoices(added, mode, finish, state) {
+  state = state || {};
   let timer;
-  const selected = new Set();
+  const selected = state.selected || new Set();
+  state.selected = selected;
   const m = modal('Choose ' + (mode === 'songs' ? 'songs from an album' : 'albums') + ' · ' + esc(added.name),
     '<p>' + (mode === 'songs' ? 'Artist added for browsing. Pick an album, then choose songs and review releases. Whole albums and new releases stay unmonitored.' : 'Artist added. Choose what you want below. Albums you leave unchecked stay unmonitored, and new albums will not be added automatically.') + '</p><div id="add-album-choices" class="loading">Fetching albums and tracklists from MusicBrainz…</div>', {
       cls: 'wide', footer: '<button class="btn" data-close>Done</button>',
@@ -241,7 +243,15 @@ function artistDownloadChoices(added, mode, finish) {
             const album = await GET('/album/' + button.dataset.addSongs);
             if (!m.isConnected) return;
             if (!album.tracks.length) throw new Error('This album has no tracklist yet. Refresh the artist and try again.');
-            chooseSongs(album.tracks.map(t => Object.assign({}, t, {album:album.title})), album.title);
+            state.filter = $('#add-album-filter', m).value;
+            state.search = mode === 'albums' ? $('#add-albums-search', m).checked : false;
+            state.songs = state.songs || {};
+            advanceModal(m, () => chooseSongs(album.tracks.map(t => Object.assign({}, t, {album:album.title})), album.title,
+              Object.assign({}, state.songs[album.id], {
+                backLabel:'Back to albums',
+                onBack: songState => { state.songs[album.id] = songState; artistDownloadChoices(added, mode, finish, state); },
+                onDone: finish
+              })));
           } catch (error) { toast(error.message, 'err'); }
           finally { button.disabled = false; }
         });
@@ -253,7 +263,9 @@ function artistDownloadChoices(added, mode, finish) {
         $('#add-albums-save', m).disabled = !selected.size;
       };
       $('#add-album-filter', m).oninput = render;
+      $('#add-album-filter', m).value = state.filter || '';
       if (mode === 'albums') {
+        $('#add-albums-search', m).checked = state.search !== false;
         $('#add-albums-all', m).onclick = () => { visible().forEach(al => selected.add(al.id)); render(); };
         $('#add-albums-clear', m).onclick = () => { selected.clear(); render(); };
         $('#add-albums-save', m).onclick = async e => {
@@ -626,12 +638,18 @@ ACT['ar-mi'] = b => manualImport(b.dataset.path, window._artist);
 /* ================================================================ album details (tracks + files + history + search) */
 ACT['al-open'] = b => albumModal(+b.dataset.id);
 ACT['al-isearch'] = b => albumModal(+b.dataset.id, 'search');
-async function albumModal(id, tab, trackIds) {
+async function albumModal(id, tab, trackIds, options) {
+  options = options || {};
   const al = await GET('/album/' + id);
-  const m = modal(esc(al.title) + ' <span class="muted" style="font-weight:400">· ' + esc(al.artist_name) + '</span>', '<div id="altabs"></div>', { cls: 'xwide', noFocus: true,
+  if (options.replace && !options.replace.isConnected) return;
+  const open = () => modal(esc(al.title) + ' <span class="muted" style="font-weight:400">· ' + esc(al.artist_name) + '</span>', '<div id="altabs"></div>', { cls: 'xwide', noFocus: true, onClose:options.onDone,
+    footer:(options.onBack ? '<button class="btn" id="album-flow-back">Back</button>' : '') + '<button class="btn" data-close>' + (options.onBack ? 'Cancel' : 'Close') + '</button>',
     footerLeft: '<button class="btn" data-act="al-search" data-id="' + al.id + '">' + icon('search', 16) + ' Automatic search</button><button class="btn" data-act="mi-open" data-id="' + al.id + '">' + icon('import', 16) + ' Manual import</button>' + (al.extra_files.length + al.tracks.filter(t => t.track_file_id).length ? '<button class="btn" data-act="al-delfiles" data-id="' + al.id + '">' + icon('trash', 16) + ' Delete files</button>' : '') });
+  const m = options.replace ? advanceModal(options.replace, open) : open();
   m._album = al;
   m._trackIds = trackIds || null;
+  m._onGrabbed = options.onGrabbed;
+  if (options.onBack) $('#album-flow-back', m).onclick = () => advanceModal(m, options.onBack);
   if (m._trackIds) {
     m.querySelectorAll('[data-act="al-search"], [data-act="mi-open"]').forEach(b => b.remove());
   }
@@ -642,6 +660,7 @@ async function albumModal(id, tab, trackIds) {
     ({ tracks: albumTracks, search: albumSearch, history: albumHistory, release: albumRelease })[t](m, al);
   };
   show(tab || 'tracks');
+  return m;
 }
 function albumTracks(m, al) {
   const media = [...new Set(al.tracks.map(t => t.medium))];
@@ -651,7 +670,7 @@ function albumTracks(m, al) {
     '<div>MusicBrainz</div><div><a href="https://musicbrainz.org/release-group/' + al.mbid + '" target="_blank" rel="noopener">release group</a>' + (al.release_mbid ? ' · <a href="https://musicbrainz.org/release/' + al.release_mbid + '" target="_blank" rel="noopener">tracklist release</a>' : '') + '</div></div>' +
     '<div class="pathbox"><span class="k">Folder on disk</span>' + (al.folder ? esc(al.folder) : '<span class="dim">no files yet</span>') + '</div>' +
     '<div class="pathbox" style="margin-top:6px"><span class="k">New imports go to</span>' + esc(al.expected_folder) + '</div></div></div>' +
-    '<button class="btn primary" data-act="al-songs">Choose songs to download</button><table class="tracks" style="margin-top:16px"><tbody>' + al.tracks.map(t => (media.length > 1 && t.number === 1 ? '<tr><td colspan="5" style="padding-top:14px"><b>Disc ' + t.medium + '</b></td></tr>' : '') +
+    (m._trackIds ? '' : '<button class="btn primary" data-act="al-songs">Choose songs to download</button>') + '<table class="tracks" style="margin-top:16px"><tbody>' + al.tracks.map(t => (media.length > 1 && t.number === 1 ? '<tr><td colspan="5" style="padding-top:14px"><b>Disc ' + t.medium + '</b></td></tr>' : '') +
       '<tr class="' + (t.track_file_id ? '' : 'miss') + '"><td class="n">' + (media.length > 1 ? t.medium + '-' : '') + t.number + '</td><td style="width:36%"><b>' + esc(t.title) + '</b> <span class="dim small">' + dur(t.duration) + '</span></td>' +
       '<td class="path">' + (t.file_path ? esc(t.file_path) : '<span class="dim">missing</span>') + '</td><td class="nowrap small">' + (t.file_size ? size(t.file_size) : '') + '</td><td class="nowrap">' + qpill(t.file_quality, t.file_quality_title) + (t.bits ? ' <span class="dim small">' + t.bits + '-bit</span>' : t.bitrate ? ' <span class="dim small">' + t.bitrate + 'k</span>' : '') + '</td></tr>').join('') +
     '</tbody></table>' + (!al.tracks.length ? '<div class="empty small">No tracklist yet (MusicBrainz has no release for this album).</div>' : '') +
@@ -681,7 +700,9 @@ ACT['rel-grab'] = async b => {
     await POST('/release', Object.assign({ album_id: m._album.id, release: x }, m._trackIds ? { track_ids: m._trackIds } : {}));
   } catch (e) { b.disabled = false; throw e; }
   toast('Sent to the download client: ' + x.title);
-  b.innerHTML = icon('check', 14);
+  if (!m.isConnected) return;
+  if (m._onGrabbed) m._onGrabbed(m);
+  else { closeModal(m); refreshPage(); }
 };
 async function albumHistory(m, al) {
   $('#altab', m).innerHTML = !al.history.length ? '<div class="empty">No history yet.</div>' : historyTable(al.history, true);

@@ -2,6 +2,8 @@
 
 ## [0.9.9] — Unreleased
 
+- Download dialogs now advance one step at a time, retain choices when going Back, and close after a successful request.
+
 - Adding an artist defaults to all albums, with choices to pick albums or individual songs from an album.
   Album and song pickers wait for the discography and do not start searches until the user makes a choice.
 

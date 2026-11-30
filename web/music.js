@@ -5,17 +5,22 @@ ACT['ar-songs'] = async () => {
   chooseSongs(songs, artist.name);
 };
 ACT['al-songs'] = b => {
-  const al = b.closest('.overlay')._album;
-  chooseSongs(al.tracks.map(t => Object.assign({}, t, { album: al.title })), al.title);
+  const previous = b.closest('.overlay'), al = previous._album;
+  advanceModal(previous, () => chooseSongs(al.tracks.map(t => Object.assign({}, t, {album:al.title})), al.title,
+    {backLabel:'Back to album',onBack:() => albumModal(al.id)}));
 };
 
-function chooseSongs(songs, title) {
-  const selected = new Set();
+function chooseSongs(songs, title, options) {
+  options = options || {};
+  const queued = options.queued || new Set();
+  const selected = new Set(options.selectedIds || []);
   const m = modal('Choose songs · ' + esc(title),
-    '<p class="muted">Select the songs you want, then review available releases. Nothing downloads until you choose a release. This does not turn on monitoring.</p>' +
+    '<p class="muted">Select the songs you want, then find available releases. Nothing downloads until you choose a release. This does not turn on monitoring.</p>' +
     '<input type="search" id="songfilter" placeholder="Filter songs or albums" aria-label="Filter songs or albums">' +
     '<div class="row wrap" style="margin:12px 0"><button class="btn sm" id="songs-all">Select visible</button><button class="btn sm" id="songs-clear">Clear selection</button><span id="songcount" role="status"></span></div><div id="songrows"></div>',
-    { cls: 'xwide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" id="songs-review" disabled>Review selected songs</button>' });
+    {cls:'xwide', onClose:options.onDone, footer:'<button class="btn" id="songs-back">' + (options.onBack ? esc(options.backLabel || 'Back') : 'Cancel') + '</button><button class="btn primary" id="songs-review" disabled>Find releases</button>'});
+  $('#songfilter', m).value = options.filter || '';
+  const state = () => ({selectedIds:[...selected],filter:$('#songfilter', m).value,queued});
   const visible = () => {
     const q = $('#songfilter', m).value.toLowerCase().trim();
     return songs.filter(s => (s.title + ' ' + s.album).toLowerCase().includes(q));
@@ -33,23 +38,58 @@ function chooseSongs(songs, title) {
   const update = () => {
     $('#songcount', m).textContent = selected.size + ' selected';
     $('#songs-review', m).disabled = !selected.size;
+    $('#songs-review', m).textContent = new Set(songs.filter(s => selected.has(s.id)).map(s => s.album_id)).size > 1 ? 'Review selected songs' : 'Find releases';
   };
   $('#songfilter', m).oninput = render;
   $('#songs-all', m).onclick = () => { visible().forEach(s => selected.add(s.id)); render(); };
   $('#songs-clear', m).onclick = () => { selected.clear(); render(); };
-  $('#songs-review', m).onclick = () => reviewSongs(songs.filter(s => selected.has(s.id)));
+  $('#songs-back', m).onclick = () => options.onBack ? advanceModal(m, () => options.onBack(state())) : closeModal(m);
+  $('#songs-review', m).onclick = async e => {
+    const button = e.currentTarget; button.disabled = true;
+    const saved = state();
+    try {
+      await reviewSongs(songs.filter(s => selected.has(s.id)), {
+        replace:m, queued, onDone:options.onDone,
+        onBack:() => chooseSongs(songs.filter(s => !queued.has(s.album_id)), title, Object.assign({}, options, saved,
+          {selectedIds:songs.filter(s => selected.has(s.id) && !queued.has(s.album_id)).map(s => s.id)}))
+      });
+    } catch (error) { toast(error.message, 'err'); }
+    finally { if (m.isConnected) button.disabled = false; }
+  };
   render();
 }
 
-function reviewSongs(songs) {
+async function reviewSongs(songs, options) {
+  options = options || {};
+  const queued = options.queued || new Set();
   const groups = new Map();
   songs.forEach(s => { if (!groups.has(s.album_id)) groups.set(s.album_id, []); groups.get(s.album_id).push(s); });
-  const m = modal('Review selected songs', '<p class="muted">Releases are grouped by album so one download can provide several songs. Packed releases may download the whole album; only your selected songs are imported. A failed song download waits for you to choose another release.</p>' +
-    [...groups].map(([albumId, rows]) => '<div class="section"><h3>' + esc(rows[0].album) + '</h3><p>' + rows.map(r => esc(r.title)).join(' · ') + '</p><button class="btn primary" data-song-album="' + albumId + '">Find releases for ' + rows.length + ' song(s)</button></div>').join(''), { cls: 'wide' });
+  if (!groups.size) return;
+  const done = options.onDone || refreshPage;
+  const openReleases = async (albumId, previous, back) => {
+    const rows = groups.get(albumId);
+    return albumModal(albumId, 'search', rows.map(s => s.id), {
+      replace:previous, onBack:back, onDone:options.onDone,
+      onGrabbed:releaseModal => {
+        queued.add(albumId);
+        if ([...groups.keys()].every(id => queued.has(id))) advanceModal(releaseModal, done);
+        else reviewSongs(songs, Object.assign({}, options, {replace:releaseModal,queued}));
+      }
+    });
+  };
+  // One album needs no extra screen repeating the same song list.
+  if (groups.size === 1) return openReleases([...groups.keys()][0], options.replace, options.onBack);
+  const open = () => modal('Review selected songs', '<p class="muted">Choose a release for each album. ' + queued.size + ' of ' + groups.size + ' album requests sent. Packed releases may download the whole album; only selected songs are imported.</p>' +
+    [...groups].map(([albumId, rows]) => '<div class="section"><h3>' + esc(rows[0].album) + '</h3><p>' + rows.map(r => esc(r.title)).join(' · ') + '</p>' +
+      (queued.has(albumId) ? '<span class="pill ok">Sent to download client</span>' : '<button class="btn primary" data-song-album="' + albumId + '">Find releases for ' + rows.length + ' song(s)</button>') + '</div>').join(''),
+    {cls:'wide',onClose:options.onDone,footer:(options.onBack ? '<button class="btn" id="review-songs-back">Back to songs</button>' : '') + '<button class="btn" data-close>Done</button>'});
+  const m = options.replace ? advanceModal(options.replace, open) : open();
+  if (options.onBack) $('#review-songs-back', m).onclick = () => advanceModal(m, options.onBack);
   $$('[data-song-album]', m).forEach(b => b.onclick = async () => {
-    const rows = groups.get(+b.dataset.songAlbum);
-    try { await albumModal(+b.dataset.songAlbum, 'search', rows.map(s => s.id)); }
-    catch (e) { toast(e.message, 'err'); }
+    b.disabled = true;
+    try { await openReleases(+b.dataset.songAlbum, m, () => reviewSongs(songs, Object.assign({}, options, {replace:null,queued}))); }
+    catch (error) { toast(error.message, 'err'); }
+    finally { if (m.isConnected) b.disabled = false; }
   });
 }
 

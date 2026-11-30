@@ -158,8 +158,16 @@ function closeModal(o) {
   o = o || modalStack[modalStack.length - 1];
   if (!o) return;
   modalStack = modalStack.filter(x => x !== o);
-  if (o._onClose) o._onClose();
+  const onClose = o._onClose;
+  o._onClose = null;
   o.remove();
+  if (onClose) onClose();
+}
+// Moving to the next step is not cancelling or completing the whole flow.
+function advanceModal(o, openNext) {
+  o._onClose = null;
+  closeModal(o);
+  return openNext();
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalStack.length) closeModal(); });
 function confirmBox(title, text, okLabel, danger, extra) {
