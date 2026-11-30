@@ -647,12 +647,21 @@ def artist_get(h, q, b, aid):
     return a
 
 
+def _artist_add_settings(b, default_search=True):
+    mode = b.get('add_mode', 'all')
+    if mode not in ('all', 'albums', 'songs'):
+        raise ApiError(400, 'unknown artist download choice')
+    picking = mode in ('albums', 'songs')
+    return ('none' if picking else b.get('monitor', 'all'),
+            False if picking else bool(b.get('search', default_search)),
+            'none' if picking else b.get('monitor_new', 'all'))
+
+
 @route('POST', '/artist')
 def artist_add(h, q, b):
     need(b, 'mbid', 'root_folder_id', 'quality_profile_id', 'metadata_profile_id')
     a = library.add_artist(b['mbid'], _int(b['root_folder_id']), _int(b['quality_profile_id']),
-                           _int(b['metadata_profile_id']), b.get('monitor', 'all'), bool(b.get('search', True)),
-                           b.get('monitor_new', 'all'), b.get('tags'))
+                           _int(b['metadata_profile_id']), *_artist_add_settings(b), tags_=b.get('tags'))
     a['_created'] = True
     return a
 
@@ -1399,10 +1408,13 @@ def library_import(h, q, b):
     if not rf:
         raise ApiError(400, 'folder is not inside a root folder')
     a = library.add_artist(b['mbid'], rf['id'], _int(b['quality_profile_id']), _int(b['metadata_profile_id']),
-                           b.get('monitor', 'all'), bool(b.get('search', False)), b.get('monitor_new', 'all'))
+                           *_artist_add_settings(b, default_search=False))
     db.update('artists', a['id'], {'path': path})
     db.x('DELETE FROM unmapped_folders WHERE path=?', (path,))
-    return library.get_artist(a['id'])
+    result = library.get_artist(a['id'])
+    if a.get('refresh_command_id') is not None:
+        result['refresh_command_id'] = a['refresh_command_id']
+    return result
 
 
 @route('GET', '/manualimport')

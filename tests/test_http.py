@@ -49,6 +49,37 @@ class Http(unittest.TestCase):
             return e.code, e.read(), dict(e.headers)
 
     # ---------------------------------------------------------------- who is "home"
+    def test_artist_add_choices_wait_for_selection_but_default_searches_all(self):
+        from audarr import metadata
+        root = db.insert('root_folders', {'path': tempfile.mkdtemp(prefix='audarr-picks-')})
+        try:
+            for mode in (None, 'albums', 'songs'):
+                with self.subTest(mode=mode), mock.patch.object(metadata, 'artist', return_value={'name': 'Choice test'}):
+                    payload = {'mbid': 'choice-test-' + str(mode), 'root_folder_id': root,
+                               'quality_profile_id': 1, 'metadata_profile_id': 1,
+                               'monitor': 'all', 'monitor_new': 'all', 'search': True}
+                    if mode is not None:
+                        payload['add_mode'] = mode
+                    status, raw, _ = self.call('POST', '/api/v1/artist', payload)
+                    self.assertEqual(status, 201)
+                    artist = json.loads(raw)
+                    command = db.q1('SELECT * FROM commands WHERE id=?', (artist['refresh_command_id'],))
+                    body = db.jload(command['body'], {})
+                    self.assertEqual(command['name'], 'RefreshArtist')
+                    self.assertEqual(body['artist_id'], artist['id'])
+                    self.assertEqual(body['initial_monitor'], 'all' if mode is None else 'none')
+                    self.assertEqual(body['search'], mode is None)
+                    self.assertEqual(artist['monitored'], 1 if mode is None else 0)
+                    self.assertEqual(artist['monitor_new'], 'all' if mode is None else 'none')
+                    db.x('DELETE FROM commands WHERE id=?', (command['id'],))
+                    db.x('DELETE FROM artists WHERE id=?', (artist['id'],))
+            payload['add_mode'] = 'unknown'
+            with mock.patch('audarr.library.add_artist') as add:
+                self.assertEqual(self.call('POST', '/api/v1/artist', payload)[0], 400)
+                add.assert_not_called()
+        finally:
+            db.x('DELETE FROM root_folders WHERE id=?', (root,))
+
     def test_youtube_import_and_browse_never_enqueue(self):
         payload = {'collections': [{'id': 'http-playlist', 'title': 'HTTP playlist', 'tracks': [
             {'title': 'Example song', 'artists': [{'name': 'Example artist'}], 'videoId': 'abc'}]}]}

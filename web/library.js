@@ -142,31 +142,143 @@ function addArtistModal(a, opts) {
   const last = store('addDefaults') || {};
   const fields = [
     { k: 'root_folder_id', label: 'Root folder', type: 'select', options: S.roots.map(r => [r.id, r.path]), def: last.root_folder_id || S.roots[0].id },
-    { k: 'monitor', label: 'Monitor', type: 'select', def: last.monitor || 'all', options: [['all', 'All albums'], ['future', 'Future albums only'], ['missing', 'Missing albums'], ['existing', 'Existing albums'], ['first', 'First album'], ['latest', 'Latest album'], ['none', 'None']], help: 'Which of the artist\'s albums Audarr should look for.' },
-    { k: 'monitor_new', label: 'Monitor new albums', type: 'select', def: last.monitor_new || 'all', options: [['all', 'All new albums'], ['none', 'None']] },
+    { k: 'add_mode', label: 'What to download', type: 'select', def: 'all', options: [['all', 'All albums'], ['albums', 'Choose albums'], ['songs', 'Choose songs from an album']], help: 'All albums is the default. You can also pick albums or individual songs after the discography loads.' },
+    { k: 'monitor_new', label: 'Monitor new albums', type: 'select', def: 'all', options: [['all', 'All new albums'], ['none', 'None']] },
     { k: 'quality_profile_id', label: 'Quality profile', type: 'select', options: S.profiles.map(p => [p.id, p.name]), def: last.quality_profile_id || S.profiles[0].id },
     { k: 'metadata_profile_id', label: 'Metadata profile', type: 'select', options: S.mprofiles.map(p => [p.id, p.name]), def: last.metadata_profile_id || S.mprofiles[0].id, help: 'Decides which release types count as albums (studio, EPs, live, compilations…).' },
-    { k: 'search', label: 'Start search for missing albums', type: 'checkbox', def: last.search !== undefined ? last.search : true }
+    { k: 'search', label: 'Start search for missing albums', type: 'checkbox', def: true }
   ];
   if (opts.browseOnly) {
     for (let i = fields.length - 1; i >= 0; i--) {
-      if (['monitor', 'monitor_new', 'search'].includes(fields[i].k)) fields.splice(i, 1);
+      if (['add_mode', 'monitor_new', 'search'].includes(fields[i].k)) fields.splice(i, 1);
     }
   }
-  const m = modal('Add ' + esc(a.name), '<div class="row" style="margin-bottom:16px"><img src="' + B + '/api/v1/mediacover/lookup?name=' + encodeURIComponent(a.name) + '" style="width:80px;height:80px;border-radius:8px;object-fit:cover" onerror="this.remove()"><div><b style="font-size:18px">' + esc(a.name) + '</b><div class="muted">' + esc(a.disambiguation || a.type || '') + '</div></div></div>' + formHtml(fields), {
+  const m = modal('Add ' + esc(a.name), '<div class="row" style="margin-bottom:16px"><img src="' + B + '/api/v1/mediacover/lookup?name=' + encodeURIComponent(a.name) + '" style="width:80px;height:80px;border-radius:8px;object-fit:cover" onerror="this.remove()"><div><b style="font-size:18px">' + esc(a.name) + '</b><div class="muted">' + esc(a.disambiguation || a.type || '') + '</div></div></div>' + formHtml(fields) +
+    (opts.browseOnly ? '' : '<details style="margin-top:16px"><summary>Advanced: monitoring rules</summary>' + formHtml([
+      {k:'monitor',label:'Monitor',type:'select',def:'all',options:[['all','All albums'],['future','Future albums only'],['missing','Missing albums'],['existing','Existing albums'],['first','First album'],['latest','Latest album'],['none','None']],help:'Optional limits for the All albums option. Album and song pickers use your explicit selections instead.'}
+    ]) + '</details>'), {
     footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>' + icon('add', 16) + ' Add ' + esc(a.name) + '</button>', noFocus: true
   });
+  if (!opts.browseOnly) {
+    const updateChoice = () => {
+      const picking = $('#f_add_mode', m).value !== 'all';
+      $('#f_search', m).disabled = picking;
+      $('#f_search', m).checked = !picking;
+      $('#f_monitor_new', m).disabled = picking;
+      $('#f_monitor_new', m).value = picking ? 'none' : 'all';
+      $('#f_monitor', m).disabled = picking;
+      m.querySelector('[data-ok]').textContent = picking ? 'Add and choose' : 'Add ' + a.name;
+    };
+    $('#f_add_mode', m).onchange = updateChoice;
+    updateChoice();
+  }
   m.querySelector('[data-ok]').onclick = async e => {
-    const v = readForm(m); e.target.disabled = true;
+    const v = readForm(m); const button = e.currentTarget; button.disabled = true;
     store('addDefaults', v);
     try {
-      const body = Object.assign({ mbid: a.mbid }, v);
-      if (opts.browseOnly) Object.assign(body, { monitor: 'none', monitor_new: 'none', search: false });
+      const body = artistAddRequest(a, v, opts.browseOnly);
       const r = opts.path ? await POST('/libraryimport', Object.assign(body, { path: opts.path })) : await POST('/artist', body);
       closeModal(m); toast('Added ' + a.name + ' — fetching the discography'); S.artists = null;
-      if (opts.done) opts.done(r); else location.hash = '#/artist/' + r.id;
-    } catch (err) { e.target.disabled = false; toast(err.message, 'err'); }
+      const finish = () => { if (opts.done) opts.done(r); else location.hash = '#/artist/' + r.id; };
+      if (!opts.browseOnly && ['albums', 'songs'].includes(v.add_mode)) artistDownloadChoices(r, v.add_mode, finish);
+      else finish();
+    } catch (err) { button.disabled = false; toast(err.message, 'err'); }
   };
+}
+
+function artistAddRequest(artist, values, browseOnly) {
+  const body = Object.assign({ mbid: artist.mbid }, values);
+  if (browseOnly || ['albums', 'songs'].includes(values.add_mode)) {
+    Object.assign(body, { monitor: 'none', monitor_new: 'none', search: false });
+  } else {
+    body.monitor = values.monitor || 'all';
+  }
+  return body;
+}
+
+function artistDownloadChoices(added, mode, finish) {
+  let timer;
+  const selected = new Set();
+  const m = modal('Choose ' + (mode === 'songs' ? 'songs from an album' : 'albums') + ' · ' + esc(added.name),
+    '<p>' + (mode === 'songs' ? 'Artist added for browsing. Pick an album, then choose songs and review releases. Whole albums and new releases stay unmonitored.' : 'Artist added. Choose what you want below. Albums you leave unchecked stay unmonitored, and new albums will not be added automatically.') + '</p><div id="add-album-choices" class="loading">Fetching albums and tracklists from MusicBrainz…</div>', {
+      cls: 'wide', footer: '<button class="btn" data-close>Done</button>',
+      onClose: () => { clearTimeout(timer); finish(); }
+    });
+  const load = async () => {
+    if (!m.isConnected) return;
+    try {
+      if (added.refresh_command_id) {
+        const job = await GET('/command/' + added.refresh_command_id);
+        if (!m.isConnected) return;
+        if (job.status === 'failed') {
+          const error = new Error('Could not load the discography. Open the artist and choose Refresh to try again.');
+          error.refreshFailed = true; throw error;
+        }
+        if (job.status !== 'completed') { timer = setTimeout(load, 1500); return; }
+      }
+      const artist = await GET('/artist/' + added.id);
+      if (!m.isConnected) return;
+      const box = $('#add-album-choices', m);
+      box.className = '';
+      box.innerHTML = '<input type="search" id="add-album-filter" placeholder="Filter albums" aria-label="Filter albums">' +
+        (mode === 'albums' ? '<div class="row wrap" style="margin:12px 0"><button class="btn sm" id="add-albums-all">Select visible</button><button class="btn sm" id="add-albums-clear">Clear selection</button><span id="add-album-count" role="status">0 selected</span></div>' : '') +
+        '<div id="add-album-rows" style="max-height:420px;overflow:auto;margin-top:12px"></div>' +
+        (mode === 'albums' ? '<p><label><input type="checkbox" id="add-albums-search" checked> Search selected albums now</label></p><button class="btn primary" id="add-albums-save" disabled>Get selected albums</button>' : '') +
+        '<p class="muted small">Choose songs opens a track picker and release review. Packed NZBs may require the full album download; only chosen songs are imported.</p>';
+      const visible = () => artist.albums.filter(al => al.title.toLowerCase().includes($('#add-album-filter', m).value.trim().toLowerCase()));
+      const render = () => {
+        $('#add-album-rows', m).innerHTML = visible().map(al => '<div class="row" style="padding:10px 0;border-bottom:1px solid var(--border);gap:12px">' +
+          (mode === 'albums' ? '<input type="checkbox" data-add-album="' + al.id + '" aria-label="Select ' + esc(al.title) + '" ' + (selected.has(al.id) ? 'checked' : '') + '>' : '') +
+          '<div style="flex:1"><b>' + esc(al.title) + '</b><div class="muted small">' + esc(al.album_type) + ' · ' + esc(year(al.release_date)) + ' · ' + al.track_count + ' tracks</div></div>' +
+          '<button class="btn sm" data-add-songs="' + al.id + '">Choose songs</button></div>').join('') || '<p class="muted">No albums found. Try a broader metadata profile on the artist page.</p>';
+        $$('[data-add-album]', m).forEach(input => input.onchange = () => {
+          input.checked ? selected.add(+input.dataset.addAlbum) : selected.delete(+input.dataset.addAlbum);
+          update();
+        });
+        $$('[data-add-songs]', m).forEach(button => button.onclick = async () => {
+          button.disabled = true;
+          try {
+            const album = await GET('/album/' + button.dataset.addSongs);
+            if (!m.isConnected) return;
+            if (!album.tracks.length) throw new Error('This album has no tracklist yet. Refresh the artist and try again.');
+            chooseSongs(album.tracks.map(t => Object.assign({}, t, {album:album.title})), album.title);
+          } catch (error) { toast(error.message, 'err'); }
+          finally { button.disabled = false; }
+        });
+        update();
+      };
+      const update = () => {
+        if (mode !== 'albums') return;
+        $('#add-album-count', m).textContent = selected.size + ' selected';
+        $('#add-albums-save', m).disabled = !selected.size;
+      };
+      $('#add-album-filter', m).oninput = render;
+      if (mode === 'albums') {
+        $('#add-albums-all', m).onclick = () => { visible().forEach(al => selected.add(al.id)); render(); };
+        $('#add-albums-clear', m).onclick = () => { selected.clear(); render(); };
+        $('#add-albums-save', m).onclick = async e => {
+          const button = e.currentTarget; button.disabled = true;
+          try {
+            const ids = [...selected];
+            await PUT('/album/monitor', {ids, monitored:true});
+            await PUT('/artist/' + added.id, {monitored:true, monitor_new:'none'});
+            if ($('#add-albums-search', m).checked) {
+              for (const id of ids) await POST('/command', {name:'AlbumSearch', album_id:id});
+            }
+            toast(ids.length + ' album(s) selected');
+            closeModal(m);
+          } catch (error) { toast(error.message, 'err'); button.disabled = false; }
+        };
+      }
+      render();
+    } catch (error) {
+      if (!m.isConnected) return;
+      $('#add-album-choices', m).className = '';
+      $('#add-album-choices', m).innerHTML = '<p class="notice err">' + esc(error.message) + '</p><button class="btn" id="add-albums-retry">' + (error.refreshFailed ? 'Open artist' : 'Retry') + '</button>';
+      $('#add-albums-retry', m).onclick = error.refreshFailed ? () => closeModal(m) : load;
+    }
+  };
+  load();
 }
 
 /* ================================================================ import from Lidarr */

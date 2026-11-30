@@ -2,6 +2,9 @@
 
 ## [0.9.9] — Unreleased
 
+- Adding an artist defaults to all albums, with choices to pick albums or individual songs from an album.
+  Album and song pickers wait for the discography and do not start searches until the user makes a choice.
+
 - Shared Google sign-in defaults for new installations; custom Google app registration moves under Advanced.
   Public release is gated on deploying the sign-in service and completing Google's public-access requirements.
 - A prominent **Check now** button appears beside the Updates heading, with checking feedback and error handling.

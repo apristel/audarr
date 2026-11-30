@@ -58,6 +58,7 @@ jobs:
           python -m unittest discover -s tests -v
           for file in web/*.js; do node --check "$file"; done
           node --test tests/test_google_signin_ui.cjs
+          node --test tests/test_artist_add_ui.cjs
           node --test services/google-signin/worker.test.mjs
       - name: Build Windows installer
         run: bash windows/build.sh

@@ -52,11 +52,15 @@ def add_artist(mbid, root_folder_id, quality_profile_id, metadata_profile_id, mo
     existing = find_existing_artist_folder(rf['path'], a['name'], a.get('aliases'))
     row['path'] = existing or os.path.join(rf['path'], naming.artist_folder(media, row))
     aid = db.insert('artists', row)
+    refresh_command_id = None
     if refresh:
         from . import jobs
-        jobs.enqueue('RefreshArtist', {'artist_id': aid, 'initial_monitor': monitor, 'search': bool(search)},
-                     trigger='add')
-    return get_artist(aid)
+        refresh_command_id = jobs.enqueue('RefreshArtist', {'artist_id': aid, 'initial_monitor': monitor, 'search': bool(search)},
+                                          trigger='add')
+    result = get_artist(aid)
+    if refresh_command_id is not None:
+        result['refresh_command_id'] = refresh_command_id
+    return result
 
 
 def find_existing_artist_folder(root, name, aliases=()):
