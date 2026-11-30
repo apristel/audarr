@@ -15,8 +15,8 @@
   <img src="https://img.shields.io/badge/docker-ready-3c8fdc?style=flat-square" alt="Docker">
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
-  <img src="https://img.shields.io/badge/tests-109%20passing-19b37a?style=flat-square" alt="109 tests passing">
-  <img src="https://img.shields.io/badge/version-0.9.6-9a7be6?style=flat-square" alt="v0.9.6">
+  <img src="https://img.shields.io/badge/tests-117%20passing-19b37a?style=flat-square" alt="117 tests passing">
+  <img src="https://img.shields.io/badge/version-0.9.7-9a7be6?style=flat-square" alt="v0.9.7">
 </p>
 
 <p align="center">
@@ -99,7 +99,7 @@ folders and download leftovers, never a root folder · executables in releases r
 **Everything else** — Queue / History / Blocklist · health checks · tasks · logs · scheduled backups with one-click
 restore (also from a file — move a Docker install to Windows or back) · Webhook & Plex
 notifications · forms/basic login + API key · dark & light themes · REST API (`/api/v1`) · durable SQLite job queue
-(work survives restarts) · pure Python standard library, no dependencies
+(work survives restarts) · update check with one-click install on Windows (System › Updates) · pure Python standard library, no dependencies
 
 **Home Assistant** — a companion [integration and card](#home-assistant): sensors, buttons, a release calendar, a wanted
 to-do list, live grab/import/rip events, actions, and a card where you browse every artist › album › track
@@ -275,7 +275,7 @@ one call: status, health, library numbers, queue, recent imports, upcoming relea
 ## Development
 
 ```bash
-python3 -m unittest discover tests     # 109 tests: matching rules, security, and 42 end-to-end scenarios against
+python3 -m unittest discover tests     # 117 tests: matching rules, security, and 42 end-to-end scenarios against
                                        # a fake MusicBrainz / Newznab / NZBGet with real FLAC & MP3 files (needs ffmpeg, flac)
 python3 -m audarr --config ./config    # run locally
 ```

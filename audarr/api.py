@@ -459,7 +459,32 @@ def health(h, q, b):
                         "ORDER BY id DESC LIMIT 1", (time.time() - 600,))
     if recent_fail:
         out.append({'type': 'error', 'source': 'Download clients', 'message': recent_fail['message']})
+    from . import updates
+    up = updates.health_notice()
+    if up:
+        out.append(up)
     return out
+
+
+@route('GET', '/system/update')
+def update_status(h, q, b):
+    from . import updates
+    return updates.status()
+
+
+@route('POST', '/system/update/check')
+def update_check(h, q, b):
+    from . import updates
+    return updates.check(force=True)
+
+
+@route('POST', '/system/update/install')
+def update_install(h, q, b):
+    from . import updates
+    try:
+        return updates.install()
+    except ValueError as e:
+        raise ApiError(400, str(e))
 
 
 @route('GET', '/system/task')

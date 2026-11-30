@@ -28,9 +28,10 @@ TASKS = {
     'RescanLibrary': (720, 'Rescan root folders for added/removed files'),
     'Housekeeping': (1440, 'Trim logs/history, empty old recycle-bin items'),
     'Backup': (10080, 'Back up the database and settings'),
+    'UpdateCheck': (1440, 'Check GitHub for a newer Audarr (Settings > General can turn this off)'),
 }
 UNIQUE = {'OrganizeAll', 'OrganizeArtist', 'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
-          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch'}
+          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck'}
 
 
 def handler(name):
@@ -314,6 +315,17 @@ def _manual_import(album_id, path, force=True):
     from .util import last_part
     r = importer.import_album(album_id, path, last_part(path), force=force)
     return {'imported': r['imported'], 'folder': r['folder']}
+
+
+@handler('UpdateCheck')
+def _update_check():
+    from . import updates
+    if not updates.enabled():
+        return 'update checks are turned off'
+    s = updates.check(force=True)
+    if s['error']:
+        return 'could not reach GitHub: %s' % s['error']
+    return 'Audarr %s is available' % s['latest'] if s['available'] else 'up to date (%s)' % s['current']
 
 
 @handler('Housekeeping')

@@ -1,6 +1,19 @@
 # Changelog
 
-## [0.9.6] — 2026-11-30
+## [0.9.7] — 2026-11-30
+Audarr tells you when there's a new version, and installs it for you on Windows.
+
+### New
+- **System › Updates.** Audarr checks GitHub once a day for a newer release and shows what's new. A notice appears under
+  System › Status when one is out, and **Check now** checks right away. The check is one anonymous request to GitHub's
+  public API; nothing about your install is sent. Turn it off in Settings › General.
+- **One-click updates on Windows.** **Install** downloads the new installer from the GitHub release, checks it against
+  the release's SHA-256 checksums, and installs it silently. Audarr restarts by itself about a minute later, with your
+  settings and library untouched. As a service there are no questions; in sign-in mode Windows asks once for permission.
+- **Docker and source installs** get the exact update commands, with copy buttons. A container can't safely replace
+  itself, so it doesn't try.
+
+ — 2026-11-30
 Artists who changed their name. Found with Ye (formerly Kanye West): every upload still says "Kanye West", so his
 missing albums could never be found.
 

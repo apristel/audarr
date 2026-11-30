@@ -346,7 +346,8 @@ page(/^\/settings\/general$/, async (m, el) => {
   settingsPage(el, 'General', '',
     '<div class="section"><h3>Host</h3>' + formHtml(pref('host', [
       { k: 'instance_name', label: 'Instance name' }, { k: 'port', label: 'Port', type: 'number', help: 'Restart Audarr to apply.' },
-      { k: 'url_base', label: 'URL base', ph: 'e.g. /audarr for a reverse proxy', help: 'Restart to apply.' }, { k: 'bind', label: 'Bind address' }
+      { k: 'url_base', label: 'URL base', ph: 'e.g. /audarr for a reverse proxy', help: 'Restart to apply.' }, { k: 'bind', label: 'Bind address' },
+      { k: 'update_check', label: 'Check for updates', type: 'checkbox', help: 'Once a day Audarr asks GitHub (anonymously, nothing about you is sent) whether a newer version is out, and tells you under System › Updates.' }
     ]), flat({ host: h })) + '</div>' +
     '<div class="section"><h3>Security</h3>' + formHtml(pref('host', [
       { k: 'auth_method', label: 'Authentication', type: 'select', options: [['forms', 'Login page'], ['basic', 'Basic (browser popup)'], ['none', 'None']] },

@@ -1,0 +1,124 @@
+"""Update check / install: version order, what each kind of install is offered, the health notice, and that a
+download whose checksum doesn't match is never run. GitHub is never contacted (http is replaced)."""
+import hashlib
+import os
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from audarr import config  # noqa: E402
+
+config.CONFIG_DIR = tempfile.mkdtemp(prefix='audarr-upd-')
+config.load()
+from audarr import updates  # noqa: E402
+
+REL = {'tag_name': 'v9.9.9', 'name': 'Audarr 9.9.9', 'body': '### New\n- **Thing**', 'html_url': 'https://github.com/apristel/audarr/releases/tag/v9.9.9',
+       'published_at': '2030-01-01T00:00:00Z',
+       'assets': [{'name': 'AudarrSetup-9.9.9.exe', 'browser_download_url': 'https://github.com/apristel/audarr/releases/download/v9.9.9/AudarrSetup-9.9.9.exe'},
+                  {'name': 'SHA256SUMS.txt', 'browser_download_url': 'https://github.com/apristel/audarr/releases/download/v9.9.9/SHA256SUMS.txt'}]}
+
+
+def wait_install(limit=5):
+    t = time.time()
+    while time.time() - t < limit and updates._install['state'] in ('downloading', 'verifying', 'starting'):
+        time.sleep(0.05)
+    return updates._install['state']
+
+
+class Updates(unittest.TestCase):
+    def setUp(self):
+        try:
+            os.remove(updates._file())
+        except OSError:
+            pass
+        updates._install.update(state='idle', message='')
+
+    def test_version_order(self):
+        v = updates.vtuple
+        self.assertTrue(v('0.9.10') > v('0.9.9') > v('v0.9.6') > v('0.9.5.1') > v('0.9.5'))
+        self.assertTrue(v('1.0.0') > v('1.0.0-beta'))
+        self.assertEqual(v('0.9.6'), v('v0.9.6'))
+
+    def test_check_and_status(self):
+        with mock.patch.object(updates, 'http', return_value=REL):
+            s = updates.check(force=True)
+        self.assertTrue(s['available'])
+        self.assertEqual(s['latest'], '9.9.9')
+        self.assertIn('Thing', s['notes'])
+        n = updates.health_notice()
+        self.assertEqual(n['type'], 'notice')                    # never makes Audarr "unhealthy"
+        with mock.patch.object(updates, 'http', side_effect=AssertionError('should use the cache')):
+            updates.check()                                      # within 6 h: no second request
+
+    def test_no_update(self):
+        rel = dict(REL, tag_name='v' + config.VERSION)
+        with mock.patch.object(updates, 'http', return_value=rel):
+            s = updates.check(force=True)
+        self.assertFalse(s['available'])
+        self.assertIsNone(updates.health_notice())
+
+    def test_github_down(self):
+        with mock.patch.object(updates, 'http', side_effect=OSError('offline')):
+            s = updates.check(force=True)
+        self.assertIn('offline', s['error'])
+        self.assertFalse(s['available'])
+
+    def test_offers_per_kind(self):
+        with mock.patch.object(updates, 'http', return_value=REL):
+            updates.check(force=True)
+        with mock.patch.object(updates, 'kind', return_value='docker'):
+            s = updates.status()
+            self.assertFalse(s['can_install'])
+            self.assertTrue(any('docker pull ghcr.io/apristel/audarr:latest' in x for x in s['steps']))
+            with self.assertRaises(ValueError):
+                updates.install()                                # never on Docker / source
+        with mock.patch.object(updates, 'kind', return_value='windows-service'):
+            self.assertTrue(updates.status()['can_install'])
+
+    def test_bad_checksum_never_runs(self):
+        with mock.patch.object(updates, 'http', return_value=REL):
+            updates.check(force=True)
+        good = b'MZ fake installer'
+        sums = ('%s  AudarrSetup-9.9.9.exe\n' % ('0' * 64)).encode()   # does not match
+        def fake(url, **kw):
+            return (sums if url.endswith('SHA256SUMS.txt') else good, 'application/octet-stream')
+        with mock.patch.object(updates, 'kind', return_value='windows-service'), mock.patch.object(updates, 'http', side_effect=fake), \
+                mock.patch.object(updates, '_launch') as launch:
+            updates.install()
+            self.assertEqual(wait_install(), 'error')
+            launch.assert_not_called()
+        self.assertIn('checksum', updates._install['message'])
+
+    def test_good_download_is_launched(self):
+        with mock.patch.object(updates, 'http', return_value=REL):
+            updates.check(force=True)
+        good = b'MZ fake installer'
+        sums = ('%s  AudarrSetup-9.9.9.exe\n' % hashlib.sha256(good).hexdigest()).encode()
+        def fake(url, **kw):
+            return (sums if url.endswith('SHA256SUMS.txt') else good, 'application/octet-stream')
+        with mock.patch.object(updates, 'kind', return_value='windows-service'), mock.patch.object(updates, 'http', side_effect=fake), \
+                mock.patch.object(updates, '_launch') as launch, mock.patch.object(updates.time, 'sleep'):
+            updates.install()
+            wait_install()
+            launch.assert_called_once()
+            exe = launch.call_args[0][0]
+        self.assertTrue(exe.endswith('AudarrSetup-9.9.9.exe') and open(exe, 'rb').read() == good)  # noqa
+
+    def test_foreign_download_url_refused(self):
+        rel = dict(REL, assets=[{'name': 'AudarrSetup-9.9.9.exe', 'browser_download_url': 'https://evil.example/AudarrSetup-9.9.9.exe'},
+                                {'name': 'SHA256SUMS.txt', 'browser_download_url': 'https://evil.example/SHA256SUMS.txt'}])
+        with mock.patch.object(updates, 'http', return_value=rel):
+            updates.check(force=True)
+        with mock.patch.object(updates, 'kind', return_value='windows-service'), mock.patch.object(updates, '_launch') as launch, \
+                mock.patch.object(updates, 'http', side_effect=AssertionError('must not download')):
+            updates.install()
+            self.assertEqual(wait_install(), 'error')
+            launch.assert_not_called()
+        self.assertIn('not from', updates._install['message'])
+
+
+if __name__ == '__main__':
+    unittest.main()

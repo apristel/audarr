@@ -7,7 +7,7 @@ import os
 import secrets
 import threading
 
-VERSION = '0.9.6'
+VERSION = '0.9.7'
 WINDOWS = os.name == 'nt'
 WINDOWS_SERVICE = WINDOWS and os.environ.get('AUDARR_SERVICE') == '1'    # set by AudarrService.xml
 CONFIG_DIR = os.environ.get('AUDARR_CONFIG') or (
@@ -23,6 +23,7 @@ DEFAULTS = {
         'username': '', 'password_hash': '', 'session_secret': '',
         'instance_name': 'Audarr', 'log_level': 'info',
         'public_url': '',                     # learned: the https address Audarr is reached at (for 'Install app')
+        'update_check': True,                 # once a day, ask GitHub (anonymously) whether a newer Audarr is out
     },
     'media': {
         'rename_tracks': True,

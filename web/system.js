@@ -19,6 +19,74 @@ page(/^\/system\/status$/, async (m, el) => {
     '<a href="https://github.com/apristel/audarr/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a> · <a href="https://github.com/apristel/audarr/issues" target="_blank" rel="noopener">Report a problem</a></div></div></div></div>';
 });
 
+/* ---------------------------------------------------------------- updates */
+// release notes are Markdown: a small, escape-first renderer (headings, lists, bold/italic, code, links)
+function mdLite(src) {
+  const inline = t => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*\s][^*]*)\*/g, '<i>$1</i>')
+    .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  let html = '', list = 0, code = false;
+  for (const raw of String(src || '').split(/\r?\n/)) {
+    const ln = raw.replace(/\s+$/, '');
+    if (/^```/.test(ln)) { html += code ? '</pre>' : '<pre class="mono small">'; code = !code; continue; }
+    if (code) { html += esc(ln) + '\n'; continue; }
+    const li = ln.match(/^(\s*)[-*] (.*)$/);
+    if (li) { const lvl = li[1].length >= 2 ? 2 : 1; while (list < lvl) { html += '<ul>'; list++; } while (list > lvl) { html += '</ul>'; list--; } html += '<li>' + inline(li[2]) + '</li>'; continue; }
+    while (list) { html += '</ul>'; list--; }
+    const h = ln.match(/^(#{1,4}) (.*)$/);
+    if (h) html += '<h' + Math.min(4, h[1].length + 2) + '>' + inline(h[2]) + '</h' + Math.min(4, h[1].length + 2) + '>';
+    else if (/^!\[/.test(ln)) continue;                                   // screenshots stay on GitHub
+    else if (ln.trim()) html += '<p>' + inline(ln) + '</p>';
+  }
+  while (list) { html += '</ul>'; list--; }
+  return html + (code ? '</pre>' : '');
+}
+page(/^\/system\/updates$/, async (m, el) => {
+  const u = await GET('/system/update');
+  const when = u.published ? new Date(u.published).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  const head = u.available
+    ? '<div class="notice info">' + icon('download') + '<div><b>Audarr ' + esc(u.latest) + ' is available</b>' + (when ? ' (released ' + esc(when) + ')' : '') + '. You have ' + esc(u.current) + '.</div></div>'
+    : u.latest ? '<div class="notice ok">' + icon('ok') + '<div><b>You have the latest Audarr</b> (' + esc(u.current) + ').</div></div>'
+    : '<div class="notice warn">' + icon('warn') + '<div>Not checked yet' + (u.error ? ': ' + esc(u.error) : '') + '.</div></div>';
+  let how = '';
+  if (u.available && u.can_install) {
+    how = '<div class="section"><h3>Install</h3><p class="muted">Audarr downloads the installer from GitHub, checks it against the release\'s checksums and installs it. ' +
+      (u.kind === 'windows-service' ? 'It runs as a service, so no questions are asked.' : 'Windows asks once for permission (the installer needs administrator rights).') +
+      ' Audarr is away for about a minute; your settings and library stay exactly as they are.</p>' +
+      '<button class="btn primary" data-act="up-install">' + icon('download', 16) + ' Install ' + esc(u.latest) + ' now</button><div id="upmsg" class="small muted" style="margin-top:10px"></div></div>';
+  } else if (u.available && u.steps.length) {
+    how = '<div class="section"><h3>How to update (' + (u.kind === 'docker' ? 'Docker' : 'from source') + ')</h3><p class="muted">' +
+      (u.kind === 'docker' ? 'A container can\'t replace itself. On the machine that runs it:' : 'In the folder Audarr is in:') + '</p>' +
+      u.steps.map(s => '<div class="row" style="margin:6px 0"><code class="mono" style="flex:1;padding:8px 10px;border-radius:8px;background:var(--bg2,rgba(127,127,127,.12));overflow-x:auto;white-space:nowrap">' + esc(s) + '</code>' +
+        '<button class="btn sm" data-act="up-copy" data-t="' + esc(s.split('   ')[0].trim()) + '">' + icon('copy', 14) + '</button></div>').join('') +
+      '<p class="small muted">Your settings and library live in the config volume and are kept. Tools like Watchtower can do this for you automatically.</p></div>';
+  } else if (u.available) {
+    how = '<div class="section"><p>Download it from <a href="' + esc(u.url) + '" target="_blank" rel="noopener">GitHub</a>.</p></div>';
+  }
+  el.innerHTML = '<div class="toolbar">' + tbtn('up-check', 'refresh', 'Check now') + '<span class="grow"></span><a class="btn sm" href="https://github.com/apristel/audarr/releases" target="_blank" rel="noopener">All releases</a></div>' +
+    '<div class="page"><h1>Updates</h1>' + head +
+    '<p class="small muted">' + (u.checked ? 'Last checked ' + ago(u.checked) + '. ' : '') + (u.enabled ? 'Audarr checks once a day (Settings › General).' : 'Daily checks are off (Settings › General); "Check now" still works.') + '</p>' +
+    how + (u.notes ? '<div class="section relnotes"><h3>' + (u.available ? 'What\'s new in ' + esc(u.latest) : 'This release: ' + esc(u.latest || u.current)) + '</h3>' + mdLite(u.notes) +
+      '<p class="small"><a href="' + esc(u.url) + '" target="_blank" rel="noopener">Read it on GitHub</a></p></div>' : '') + '</div>';
+});
+ACT['up-check'] = async b => { b.disabled = true; try { const r = await POST('/system/update/check'); toast(r.error ? 'Could not reach GitHub' : r.available ? 'Audarr ' + r.latest + ' is available' : 'You have the latest Audarr', r.error ? 'err' : ''); } finally { refreshPage(); } };
+ACT['up-copy'] = async b => { try { await navigator.clipboard.writeText(b.dataset.t); toast('Copied'); } catch (e) { toast('Select the text and copy it', 'warn'); } };
+ACT['up-install'] = async b => {
+  const u = await GET('/system/update');
+  if (!await confirmBox('Install Audarr ' + u.latest + '?', 'Audarr downloads and installs the update, then starts again by itself. It takes about a minute. Your settings and library are not touched.', 'Install')) return;
+  b.disabled = true;
+  const msg = $('#upmsg');
+  try { await POST('/system/update/install'); } catch (e) { b.disabled = false; toast(e.message, 'err'); return; }
+  const from = u.current;
+  for (let i = 0; i < 240; i++) {                       // up to ~8 minutes (slow downloads, slow PCs)
+    await new Promise(x => setTimeout(x, 2000));
+    let s = null; try { s = await GET('/system/update'); } catch (e) { /* Audarr is restarting */ }
+    if (s && s.install.state === 'error') { msg.innerHTML = '<span style="color:var(--err)">' + esc(s.install.message) + '</span>'; b.disabled = false; return; }
+    if (s && s.current !== from) { toast('Audarr ' + s.current + ' is installed'); location.reload(); return; }
+    msg.textContent = s ? (s.install.message || 'Working…') : 'Installing… Audarr will be back in a moment.';
+  }
+  msg.textContent = 'Audarr hasn\'t come back yet. If it doesn\'t, run the installer from the Audarr settings folder (updates) by hand.';
+};
+
 page(/^\/system\/tasks$/, async (m, el) => {
   const r = await GET('/system/task');
   el.innerHTML = '<div class="toolbar">' + tbtn('t-refresh', 'refresh', 'Refresh') + '</div><div class="page"><h1>Tasks</h1><h2>Scheduled</h2><div class="tablewrap"><table class="t"><thead><tr><th>Task</th><th>Interval</th><th>Last run</th><th>Took</th><th>Next run</th><th></th></tr></thead><tbody>' +
