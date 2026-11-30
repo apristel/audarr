@@ -123,6 +123,26 @@ class BuddyTests(unittest.TestCase):
         for url in ('http://relay.example','https://user:password@relay.example','https://relay.example/path','https://relay.example?token=secret','https://relay.example:444'):
             with self.assertRaises(ValueError):buddies.validate_relay(url)
 
+    def test_relay_registration_identifies_audarr_and_keeps_credentials_out_of_urls(self):
+        response=mock.MagicMock();response.__enter__.return_value.read.return_value=b'{"ok":true}'
+        opener=mock.Mock();opener.open.return_value=response
+        with mock.patch.object(buddies.urllib.request,'build_opener',return_value=opener):buddies.relay_call(self.buddy,'register')
+        request=opener.open.call_args.args[0]
+        self.assertEqual(request.get_header('User-agent'),buddies.USER_AGENT)
+        self.assertNotIn(self.buddy['relay_token'],request.full_url)
+        self.assertNotIn(self.buddy['guest_token'],request.full_url)
+
+    def test_outbound_websockets_identify_audarr_and_keep_tls_verification(self):
+        import websocket
+        connection=buddies.Connection(self.bid);socket=mock.Mock()
+        def end():connection.stop.set();return b''
+        socket.recv.side_effect=end
+        with mock.patch.object(websocket,'create_connection',return_value=socket) as connect:connection.run()
+        options=connect.call_args.kwargs
+        self.assertEqual(options['header']['User-Agent'],buddies.USER_AGENT)
+        self.assertNotIn('sslopt',options)
+        self.assertEqual(options['redirect_limit'],0)
+
     def test_pairing_waits_for_owner_approval_and_pins_first_request(self):
         db.update('buddies',self.bid,{'status':'inviting','peer_public':None})
         connection=buddies.Connection(self.bid)

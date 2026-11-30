@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 
 from . import config, db, importer, jobs, library, naming, quality
-from .util import inside, norm
+from .util import USER_AGENT, inside, norm
 
 CHUNK = 512 * 1024
 MAX_FILE = 2 * 1024 ** 3
@@ -60,7 +60,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def relay_call(buddy, action):
     url = validate_relay(buddy['relay_url']) + '/v1/rooms/' + buddy['room'] + '/' + action
-    headers = {'Authorization': 'Bearer ' + buddy['relay_token'], 'Content-Type': 'application/json'}
+    headers = {'Authorization': 'Bearer ' + buddy['relay_token'], 'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
     if action == 'register':
         headers['X-Buddy-Guest'] = buddy['guest_token']
     req = urllib.request.Request(url, data=b'{}', headers=headers, method='POST')
@@ -427,7 +427,7 @@ class Connection:
                 try:
                     url = validate_relay(buddy['relay_url']).replace('https://', 'wss://', 1)
                     self.socket = websocket.create_connection(url+'/v1/rooms/'+buddy['room']+'/'+str(buddy['role']),
-                        header={'Authorization': 'Bearer '+buddy['relay_token']}, timeout=10,
+                        header={'Authorization': 'Bearer '+buddy['relay_token'], 'User-Agent': USER_AGENT}, timeout=10,
                         suppress_origin=True, redirect_limit=0, enable_multithread=True)
                     self.online = True; backoff = 1; last_hello = 0
                     while not self.stop.is_set() and config.get('buddies')['enabled']:
