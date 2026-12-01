@@ -2,6 +2,8 @@
 
 ## [0.9.9] — Unreleased
 
+- Buddy copies reconnect and resume automatically after network interruptions. Stale relay connections can be replaced securely, silent connections time out, and temporary disconnects preserve partial files without requiring approval again or a Resume click.
+
 - Audarr Buddies adds opt-in private library sharing, separate whole-library or selected-artist permissions per buddy, mutual approval and manual artist/album/song copies. Both instances connect outward through an end-to-end encrypted relay. Transfers appear in Activity, resume interrupted files, verify checksums and import without enabling monitoring. The tab is hidden until the feature is enabled in General settings.
 
 - Activity badges update promptly after actions and keep tracking background downloads. Queue, history, blocklist, library totals, Wanted, calendar, ripping stations, and system status pages update without reloading. Updates retain unchanged views, pause around dialogs and active inputs, and recover from temporary connection failures. Ripping options keep unfinished edits.

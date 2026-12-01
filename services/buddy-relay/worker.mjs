@@ -54,8 +54,13 @@ export class BuddyRoom {
       }
       if(!['0','1'].includes(action)||request.method!=='GET'||request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return reply(400,{error:'WebSocket required'});
       if(!equal(hash,action==='0'?room.owner:room.guest))return reply(401,{error:'Unauthorized'});
-      if(this.ctx.getWebSockets(action).length)return reply(409,{error:'This side is already connected'});
       const pair=new WebSocketPair();const client=pair[0],server=pair[1];
+      // A mobile/NAT break can leave the old socket half-open indefinitely. Only
+      // the already authenticated holder of this side's capability may replace it.
+      for(const old of this.ctx.getWebSockets(action)){
+        old.serializeAttachment({side:action,superseded:true});
+        try{old.close(4001,'Reconnected');}catch{}
+      }
       server.serializeAttachment({side:action});this.ctx.acceptWebSocket(server,[action]);
       // Traffic and heartbeats renew live rooms. Abandoned rooms expire automatically.
       room.expires=Date.now()+30*86400000;await this.ctx.storage.put('room',room);await this.ctx.storage.setAlarm(room.expires);
@@ -63,6 +68,7 @@ export class BuddyRoom {
     });
   }
   async webSocketMessage(socket,message){
+    if(socket.deserializeAttachment()?.superseded)return;
     if(typeof message==='string'||message.byteLength>MAX_PACKET||message.byteLength<30){socket.close(1008,'Invalid envelope');return;}
     const room=await this.ctx.storage.get('room');
     if(!room||room.revoked){socket.close(4003,'Connection revoked');return;}

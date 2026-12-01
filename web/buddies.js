@@ -7,7 +7,7 @@ function buddyPortrait(bid, kind, row) {
   return '<div class="buddy-art"><span>' + esc(initials(row.name || row.title)) + '</span><img loading="lazy" alt="" src="' + B + '/api/v1/buddies/' + bid + '/cover/' + kind + '/' + row.id + '" onerror="this.remove()"></div>';
 }
 function buddyStatus(b) {
-  if (b.status === 'active') return b.online ? '<span class="pill ok">Connected · encrypted</span>' : '<span class="pill">Buddy offline</span>';
+  if (b.status === 'active') return b.online ? '<span class="pill ok">Connected · encrypted</span>' : '<span class="pill" title="' + esc(b.connection_message || 'Waiting for your buddy') + '">Reconnecting automatically</span>';
   if (b.expires < Date.now()/1000) return '<span class="pill warn">Invitation expired</span>';
   return '<span class="pill blue">' + ({inviting:'Invitation ready',pending:'Needs your approval',waiting:'Waiting for approval'}[b.status] || esc(b.status)) + '</span>';
 }

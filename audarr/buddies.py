@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 
 from . import config, db, importer, jobs, library, naming, quality
-from .util import USER_AGENT, inside, norm
+from .util import USER_AGENT, inside, norm, log
 
 CHUNK = 512 * 1024
 MAX_FILE = 2 * 1024 ** 3
@@ -28,6 +28,12 @@ _connections = {}
 _lock = threading.RLock()
 _started = False
 _hashes = {}
+L = log('buddies')
+
+
+class BuddyDisconnected(ValueError):
+    """Temporary transport failure; keep partial files and retry automatically."""
+    pass
 
 
 class BuddyUnavailable(ValueError):
@@ -93,6 +99,7 @@ def public(buddy):
     return {**{k: buddy[k] for k in ('id', 'name', 'status', 'share_all', 'expires', 'created', 'last_seen')},
             'artist_ids': db.jload(buddy['artist_ids'], []),
             'online': bool(connection and connection.online and buddy.get('last_seen') and time.time()-buddy['last_seen'] < 70),
+            'connection_message': connection.connection_message if connection else 'Connecting securely',
             'fingerprint': wire().fingerprint(buddy['private_key'], buddy['peer_public']) if buddy['peer_public'] else None,
             'transport': 'Encrypted relay'}
 
@@ -325,6 +332,8 @@ class Connection:
         self.pending = {}; self.send_lock = threading.Lock(); self.pending_lock = threading.Lock()
         self.seen = {}; self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix='buddy-rpc')
         self.inflight = threading.BoundedSemaphore(4)
+        self.last_packet = 0
+        self.connection_message = 'Connecting securely'
 
     def close(self):
         self.online = False
@@ -335,10 +344,14 @@ class Connection:
     def send(self, body, pairing=False):
         import websocket
         if not self.socket:
-            raise ValueError('Your buddy is offline. Try again when both instances are running.')
+            raise BuddyDisconnected('Waiting for your buddy. The copy will resume automatically.')
         packet = wire().seal(get(self.bid), body, pairing)
-        with self.send_lock:
-            self.socket.send(packet, opcode=websocket.ABNF.OPCODE_BINARY)
+        try:
+            with self.send_lock:
+                self.socket.send(packet, opcode=websocket.ABNF.OPCODE_BINARY)
+        except (OSError, websocket.WebSocketException):
+            self.close()
+            raise BuddyDisconnected('Connection interrupted. Reconnecting and resuming automatically.') from None
 
     def approval(self):
         try: self.send({'kind': 'approved', 'name': str(config.get('host')['instance_name'])[:100]})
@@ -346,8 +359,10 @@ class Connection:
 
     def request(self, method, args, timeout=60):
         enabled()
-        if get(self.bid)['status'] != 'active' or not self.online:
-            raise ValueError('Your buddy is offline or the connection still needs approval')
+        if get(self.bid)['status'] != 'active':
+            raise ValueError('Both people must approve this connection first')
+        if not self.online:
+            raise BuddyDisconnected('Waiting for your buddy. The copy will resume automatically.')
         ident = secrets.token_hex(16); event = threading.Event(); result = {}
         with self.pending_lock:
             if len(self.pending) >= 8:
@@ -356,7 +371,10 @@ class Connection:
         try:
             self.send({'kind': 'request', 'id': ident, 'method': method, 'args': args})
             if not event.wait(timeout):
-                raise ValueError('Your buddy did not answer. The transfer can resume when they reconnect.')
+                self.close()
+                raise BuddyDisconnected('Connection timed out. Reconnecting and resuming automatically.')
+            if result.get('disconnected'):
+                raise BuddyDisconnected('Connection interrupted. Reconnecting and resuming automatically.')
             if result.get('error'):
                 raise BuddyUnavailable(str(result['error'])[:300])
             return result['data']
@@ -377,6 +395,7 @@ class Connection:
     def receive(self, packet):
         buddy = get(self.bid)
         body, pairing = wire().unseal(buddy, packet)
+        self.last_packet = time.monotonic()
         nonce = hashlib.sha256(packet).digest()
         if nonce in self.seen:
             return
@@ -407,6 +426,7 @@ class Connection:
             return
         if buddy['status'] != 'active':
             return
+        self.connection_message = 'Connected and encrypted'
         db.update('buddies', self.bid, {'last_seen': db.now()})
         if kind == 'response':
             with self.pending_lock:
@@ -430,10 +450,14 @@ class Connection:
                         header={'Authorization': 'Bearer '+buddy['relay_token'], 'User-Agent': USER_AGENT}, timeout=10,
                         suppress_origin=True, redirect_limit=0, enable_multithread=True)
                     self.online = True; backoff = 1; last_hello = 0
+                    self.last_packet = time.monotonic()
+                    self.connection_message = 'Connected to relay; waiting for your buddy'
                     while not self.stop.is_set() and config.get('buddies')['enabled']:
                         buddy = get(self.bid)
                         if buddy['status'] != 'active' and buddy['expires'] < db.now():
                             break
+                        if time.monotonic()-self.last_packet > 75:
+                            raise BuddyDisconnected('Peer heartbeat timed out')
                         if time.monotonic()-last_hello > 20:
                             if buddy['role'] == 1:
                                 self.send({'kind': 'hello', 'public': wire().public(buddy['private_key']),
@@ -448,13 +472,18 @@ class Connection:
                             self.receive(packet)
                         except websocket.WebSocketTimeoutException:
                             continue
-                except Exception:
-                    pass  # no credentials, invitations or library contents enter logs
+                except Exception as error:
+                    # Never log exception text: handshake errors can include headers.
+                    code = getattr(error, 'status_code', None)
+                    self.connection_message = ('Relay temporarily unavailable (HTTP %d); retrying' % code
+                                               if type(code) is int else 'Connection interrupted; reconnecting automatically')
+                    L.info('Buddy %d reconnecting (%s%s)', self.bid, type(error).__name__,
+                           ', HTTP %d' % code if type(code) is int else '')
                 finally:
                     self.close()
                     with self.pending_lock:
                         for event, result in self.pending.values():
-                            result['error'] = 'Buddy disconnected. Resume when they are back online.'; event.set()
+                            result['disconnected'] = True; event.set()
                 if self.stop.wait(backoff):
                     break
                 backoff = min(backoff*2, 60)
@@ -489,21 +518,29 @@ def _supervise():
                         connection.thread = threading.Thread(target=connection.run, daemon=True, name='buddy-'+str(bid))
                         _connections[bid] = connection; connection.thread.start()
                 if config.get('buddies')['enabled']:
-                    for transfer in db.q("SELECT id,buddy_id FROM buddy_transfers WHERE status='waiting' AND updated<?", (db.now()-30,)):
-                        buddy = _connections.get(transfer['buddy_id'])
-                        peer = db.q1('SELECT last_seen FROM buddies WHERE id=?', (transfer['buddy_id'],))
-                        if buddy and buddy.online and peer and peer['last_seen'] and db.now()-peer['last_seen'] < 70:
-                            jobs.enqueue('BuddyTransfer', {'transfer_id': transfer['id']}, trigger='buddy-resume')
+                    _resume_waiting()
         except Exception:
             pass
         time.sleep(3)
+
+
+def _resume_waiting():
+    # Older previews misclassified a transport disconnect as an import block.
+    db.x("UPDATE buddy_transfers SET status='waiting' WHERE status='blocked' AND message=?",
+         ('Buddy disconnected. Resume when they are back online.',))
+    for transfer in db.q("SELECT id,buddy_id FROM buddy_transfers WHERE status='waiting' AND updated<?", (db.now()-10,)):
+        buddy = _connections.get(transfer['buddy_id'])
+        peer = db.q1('SELECT status,last_seen FROM buddies WHERE id=?', (transfer['buddy_id'],))
+        if (buddy and buddy.online and peer and peer['status'] == 'active' and peer['last_seen']
+                and db.now()-peer['last_seen'] < 70):
+            jobs.enqueue('BuddyTransfer', {'transfer_id': transfer['id']}, trigger='buddy-resume')
 
 
 def request(bid, method, args):
     enabled(); start(); buddy = get(bid)
     connection = _connections.get(buddy['id'])
     if not connection:
-        raise ValueError('Connecting to your buddy. Try again in a few seconds.')
+        raise BuddyDisconnected('Connecting to your buddy. The copy will resume automatically.')
     return clean_remote(method, connection.request(method, args))
 
 

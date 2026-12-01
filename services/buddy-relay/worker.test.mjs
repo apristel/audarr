@@ -34,6 +34,25 @@ test('expired, missing, wrong-side and missing credentials fail closed',async()=
   const room=f.values.get('room');room.expires=0;f.values.set('room',room);
   assert.equal((await f.room.fetch(f.req('0',owner,{Upgrade:'websocket'}))).status,403);
 });
+
+test('authenticated reconnect replaces its stale socket without closing the other side',async()=>{
+  const f=fixture();await f.register();
+  const old={side:'1',attachment:{side:'1'},serializeAttachment(v){this.attachment=v;},deserializeAttachment(){return this.attachment;},close(){this.closed=true;}};
+  const other={side:'0',send:()=>assert.fail('superseded connection forwarded data'),close:()=>assert.fail('other side closed')};
+  f.sockets.push(old,other);
+  // A wrong capability must never evict a legitimate endpoint.
+  assert.equal((await f.room.fetch(f.req('1',owner,{Upgrade:'websocket'}))).status,401);
+  assert.ok(!old.closed);
+  const originalPair=globalThis.WebSocketPair,originalResponse=globalThis.Response;
+  globalThis.WebSocketPair=class{constructor(){this[0]={};this[1]={serializeAttachment(v){this.attachment=v;}};}};
+  globalThis.Response=class{constructor(body,options){Object.assign(this,options);}};
+  try{
+    assert.equal((await f.room.fetch(f.req('1',guest,{Upgrade:'websocket'}))).status,101);
+    assert.ok(old.closed);assert.ok(old.attachment.superseded);
+    assert.equal(f.ctx.getWebSockets('1').length,1);
+    await f.room.webSocketMessage(old,new Uint8Array(64).buffer);
+  }finally{globalThis.WebSocketPair=originalPair;globalThis.Response=originalResponse;}
+});
 test('opaque binary messages go only to the opposite side and are never stored',async()=>{
   const f=fixture();await f.register();const delivered=[];
   const sender={deserializeAttachment:()=>({side:'0'}),close(){}};
@@ -42,7 +61,7 @@ test('opaque binary messages go only to the opposite side and are never stored',
   assert.equal(delivered[0],encrypted);assert.equal(f.values.size,1);
 });
 test('text and oversized messages are refused',async()=>{
-  const f=fixture();await f.register();let code=0;const sender={close:c=>code=c};
+  const f=fixture();await f.register();let code=0;const sender={deserializeAttachment:()=>({side:'0'}),close:c=>code=c};
   await f.room.webSocketMessage(sender,'plaintext');assert.equal(code,1008);code=0;
   await f.room.webSocketMessage(sender,new ArrayBuffer(2*1024*1024+1));assert.equal(code,1008);
 });

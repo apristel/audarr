@@ -186,14 +186,64 @@ class BuddyTests(unittest.TestCase):
         def interrupted(bid,method,args):
             if method=='chunk':
                 offsets.append(args['offset'])
-                if args['offset']>0 and not failed[0]:failed[0]=True;raise ValueError('Offline')
+                if args['offset']>0 and not failed[0]:failed[0]=True;raise buddies.BuddyDisconnected('Connection interrupted')
             return remote(bid,method,args)
         with mock.patch.object(buddies,'request',side_effect=interrupted):
             tid=buddies.queue_transfer(self.bid,{**self.settings,'album_id':self.album,'track_ids':[self.tracks[1]]})['id']
             buddies.run_transfer(tid);self.assertEqual(db.q1('SELECT status FROM buddy_transfers WHERE id=?',(tid,))['status'],'waiting')
-            buddies.retry_transfer(tid);buddies.run_transfer(tid)
+            # No Resume click: a fresh encrypted peer heartbeat schedules recovery.
+            db.update('buddy_transfers',tid,{'updated':db.now()-15})
+            db.update('buddies',self.bid,{'last_seen':db.now()})
+            with mock.patch.dict(buddies._connections,{self.bid:mock.Mock(online=True)}):
+                buddies._resume_waiting();buddies._resume_waiting()
+            self.assertEqual(len(db.q("SELECT id FROM commands WHERE name='BuddyTransfer' AND status='queued'")),1)
+            jobs.run_queued()
         self.assertEqual(offsets.count(0),1)
         self.assertEqual(db.q1('SELECT status FROM buddy_transfers WHERE id=?',(tid,))['status'],'completed')
+
+    def test_auto_resume_recovers_legacy_disconnect_but_keeps_import_and_permission_blocks(self):
+        manifest,remote=self._receiver([self.tracks[0]])
+        with mock.patch.object(buddies,'request',side_effect=remote):
+            tid=buddies.queue_transfer(self.bid,{**self.settings,'album_id':self.album,'track_ids':[self.tracks[0]]})['id']
+        db.x("UPDATE commands SET status='completed' WHERE name='BuddyTransfer'")
+        db.update('buddies',self.bid,{'last_seen':db.now()})
+        with mock.patch.dict(buddies._connections,{self.bid:mock.Mock(online=True)}):
+            for message in ('Not enough free disk space for this transfer','This item is unavailable, changed, or no longer shared.'):
+                db.update('buddy_transfers',tid,{'status':'blocked','message':message,'updated':db.now()-15})
+                buddies._resume_waiting()
+                self.assertFalse(db.q("SELECT id FROM commands WHERE status='queued' AND name='BuddyTransfer'"))
+            db.update('buddy_transfers',tid,{'message':'Buddy disconnected. Resume when they are back online.'})
+            db.update('buddies',self.bid,{'last_seen':db.now()-100})
+            buddies._resume_waiting()
+            self.assertEqual(db.q1('SELECT status FROM buddy_transfers WHERE id=?',(tid,))['status'],'waiting')
+            self.assertFalse(db.q("SELECT id FROM commands WHERE status='queued' AND name='BuddyTransfer'"))
+            db.update('buddies',self.bid,{'last_seen':db.now()});buddies._resume_waiting()
+            self.assertEqual(len(db.q("SELECT id FROM commands WHERE status='queued' AND name='BuddyTransfer'")),1)
+
+    def test_request_distinguishes_transport_failures_from_remote_denial(self):
+        connection=buddies.Connection(self.bid);self.addCleanup(connection.pool.shutdown,wait=True)
+        with self.assertRaises(buddies.BuddyDisconnected):connection.request('ping',{})
+        connection.online=True
+        with mock.patch.object(connection,'send'),mock.patch.object(connection,'close') as close:
+            with self.assertRaises(buddies.BuddyDisconnected):connection.request('ping',{},timeout=0)
+            close.assert_called_once()
+        self.assertEqual(connection.pending,{})
+        def reply(body):
+            event,result=connection.pending[body['id']];result.update(error='No longer shared');event.set()
+        with mock.patch.object(connection,'send',side_effect=reply):
+            with self.assertRaises(buddies.BuddyUnavailable):connection.request('ping',{})
+
+    def test_silent_half_open_socket_is_closed_and_retried(self):
+        import websocket
+        connection=buddies.Connection(self.bid);clock=[100.0];socket=mock.Mock()
+        def timeout():clock[0]+=80;raise websocket.WebSocketTimeoutException()
+        socket.recv.side_effect=timeout
+        with mock.patch.object(websocket,'create_connection',return_value=socket), \
+                mock.patch.object(buddies.time,'monotonic',side_effect=lambda:clock[0]), \
+                mock.patch.object(connection.stop,'wait',return_value=True):
+            connection.run()
+        self.assertFalse(connection.online);socket.close.assert_called()
+        self.assertEqual(socket.recv.call_count,1)
 
     def test_duplicate_requests_do_not_queue_the_same_album_twice(self):
         manifest,remote=self._receiver([self.tracks[0]])
