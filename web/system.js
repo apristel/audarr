@@ -5,7 +5,7 @@ page(/^\/system\/status$/, async (m, el) => {
   const [st, h, roots, stats] = await Promise.all([GET('/system/status'), GET('/health'), GET('/rootfolder/stats'), GET('/stats')]);
   if (!acceptPageData(el, [st, h, roots, stats])) return;
   el.innerHTML = '<div class="page"><h1>Status</h1>' +
-    '<h2>Health</h2>' + (h.length ? h.map(x => '<div class="notice ' + (x.type === 'error' ? 'err' : x.type === 'warning' ? 'warn' : 'info') + '">' + icon(x.type === 'notice' ? 'info' : 'warn') + '<div><b>' + esc(x.source) + '</b> — ' + esc(x.message) + '</div></div>').join('') :
+    '<h2>Health</h2>' + (h.length ? h.map(x => '<div class="notice ' + (x.type === 'error' ? 'err' : x.type === 'warning' ? 'warn' : 'info') + '">' + icon(x.type === 'notice' ? 'info' : 'warn') + '<div>' + (x.source === 'Queue' ? '<a href="#/activity/queue">' : '') + '<b>' + esc(x.source) + '</b> — ' + esc(x.message) + (x.source === 'Queue' ? '</a>' : '') + '</div></div>').join('') :
       '<div class="notice ok">' + icon('ok') + '<div>Everything looks good.</div></div>') +
     '<h2>Library</h2><div class="cards"><div class="stat"><b>' + stats.artists + '</b><span>artists</span></div><div class="stat"><b>' + stats.albums + '</b><span>albums (' + stats.monitored + ' monitored)</span></div>' +
     '<div class="stat"><b>' + stats.files.toLocaleString() + '</b><span>track files</span></div><div class="stat"><b>' + size(stats.size) + '</b><span>on disk</span></div>' +
