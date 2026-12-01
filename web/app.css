@@ -7,6 +7,34 @@
   --shadow: 0 10px 30px rgba(0,0,0,.35);
   color-scheme: dark;
 }
+
+/* Persistent browser playback; page navigation never replaces the audio element. */
+#music-player[hidden] { display:none !important; }
+#music-player { position:fixed; bottom:0; left:0; right:0; z-index:110; display:flex; align-items:center; gap:14px; padding:14px 20px calc(14px + env(safe-area-inset-bottom)); background:var(--panel); border-top:2px solid var(--accent); box-shadow:0 -8px 32px rgba(0,0,0,.2); }
+#player-cover { width:58px; height:58px; border-radius:7px; object-fit:cover; background:var(--panel2); }
+.player-info { display:flex; flex-direction:column; gap:2px; flex:1; min-width:100px; }
+.player-info b, .player-info span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#player-album { color:var(--muted); font-size:12px; }
+#player-state { font-size:11px; color:var(--muted); max-width:420px; }
+.player-transport { display:flex; align-items:center; gap:6px; min-width:300px; }
+#player-audio { width:340px; height:42px; }
+.has-player #main { padding-bottom:120px; }
+.has-player #side { padding-bottom:140px; }
+.has-player .overlay { padding-bottom:130px; }
+.has-player .modal { max-height:calc(88vh - 110px); }
+.player-queue-list { display:flex; flex-direction:column; gap:7px; }
+.player-queue-list .btn { justify-content:space-between; text-align:left; gap:15px; white-space:normal; }
+.tracks .n:has(.track-play) { white-space:nowrap; min-width:64px; }
+@media(max-width:800px) {
+  #music-player { flex-wrap:wrap; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  #player-cover { width:40px; height:40px; }
+  .player-info { width:calc(100% - 160px); }
+  .player-transport { order:2; width:100%; min-width:0; }
+  #player-audio { flex:1; width:100%; min-width:0; }
+  .has-player #main { padding-bottom:170px; }
+  .has-player .modal { max-height:calc(88vh - 160px); }
+  .has-player .overlay { padding-bottom:180px; }
+}
 :root[data-theme="light"] {
   --bg: #f3f5f8; --bg2: #e9edf2; --panel: #ffffff; --panel2: #f6f8fa; --line: #dfe3ea; --line2: #cbd2dc;
   --text: #1d2330; --muted: #5d6879; --dim: #8b95a5; --accent-soft: rgba(25,179,122,.12);

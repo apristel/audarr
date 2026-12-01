@@ -267,6 +267,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(302, '', headers={'Location': config.get('host')['url_base'] + '/login'})
             if not api:
                 return self._static(path.lstrip('/') or 'index.html')
+            audio = re.fullmatch(r'/api/v1/playback/track/(\d+)/stream', path)
+            if audio and method == 'GET':
+                from . import playback
+                return playback.stream(self, int(audio[1]))
             for m, rx, fn in ROUTES:
                 if m == method:
                     mt = rx.match(path[len('/api/v1'):])
@@ -770,6 +774,15 @@ def artist_rename_preview(h, q, b, aid):
 
 
 # ================================================================== albums
+@route('GET', '/playback/album/{alid}')
+def playback_album(h, q, b, alid):
+    from . import playback
+    try:
+        return playback.album_queue(_int(alid))
+    except FileNotFoundError as error:
+        raise ApiError(404, str(error)) from None
+
+
 @route('GET', '/album')
 def albums(h, q, b):
     if q.get('artistId'):

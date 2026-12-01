@@ -122,12 +122,18 @@ page(/^\/add(?:\?term=(.*))?$/, async (m, el) => {
   q.addEventListener('keydown', e => { if (e.key === 'Enter') ACT['add-search'](); });
   if (m[1]) { q.value = decodeURIComponent(m[1]); ACT['add-search'](); } else q.focus();
 });
+let addSearchRequest = 0;
 ACT['add-search'] = async () => {
   const t = $('#addq').value.trim(); if (!t) return;
   const box = $('#addres');
+  const request = ++addSearchRequest;
   box.innerHTML = '<div class="loading">Searching MusicBrainz</div>';
   let res;
-  try { res = await GET('/artist/lookup?term=' + encodeURIComponent(t)); } catch (e) { box.innerHTML = '<div class="notice err">' + esc(e.message) + '</div>'; return; }
+  try { res = await GET('/artist/lookup?term=' + encodeURIComponent(t)); } catch (e) {
+    if (request === addSearchRequest && box.isConnected !== false) box.innerHTML = '<div class="notice err">' + esc(e.message) + '</div><button class="btn" data-act="add-search">Try search again</button>';
+    return;
+  }
+  if (request !== addSearchRequest || box.isConnected === false) return;
   if (!res.length) { box.innerHTML = '<div class="empty">No artists found for “' + esc(t) + '”.</div>'; return; }
   window._addres = res;
   box.innerHTML = '<div class="col">' + res.map((a, i) => '<div class="section row" style="margin:0;padding:12px 16px;gap:16px">' +
@@ -583,7 +589,7 @@ function albumRow(al) {
     '<td class="nowrap">' + fdate(al.release_date) + '</td><td style="width:110px">' + progress(al.tracks_have, al.track_count) + '</td>' +
     '<td class="hide-sm">' + qpill(al.quality, al.quality_title) + (al.quality && !al.cutoff_met ? ' <span class="pill warn" title="Below the profile cutoff — Audarr will look for an upgrade">↑</span>' : '') + '</td>' +
     '<td class="nowrap hide-sm">' + (al.size_on_disk ? size(al.size_on_disk) : '') + '</td><td>' + spill(st) + '</td>' +
-    '<td class="act"><button class="iconbtn" title="Automatic search" data-act="al-search" data-id="' + al.id + '">' + icon('search') + '</button>' +
+    '<td class="act">' + (al.tracks_have ? '<button class="iconbtn" title="Play album" aria-label="Play album: ' + esc(al.title) + '" data-act="play-album" data-id="' + al.id + '">' + icon('play') + '</button>' : '') + '<button class="iconbtn" title="Automatic search" data-act="al-search" data-id="' + al.id + '">' + icon('search') + '</button>' +
     '<button class="iconbtn" title="Interactive search (pick a release)" data-act="al-isearch" data-id="' + al.id + '">' + icon('user') + '</button>' +
     '<button class="iconbtn" title="Tracks & files" data-act="al-open" data-id="' + al.id + '">' + icon('list') + '</button></td></tr>';
 }
@@ -700,13 +706,13 @@ async function albumModal(id, tab, trackIds, options) {
 function albumTracks(m, al) {
   const media = [...new Set(al.tracks.map(t => t.medium))];
   $('#altab', m).innerHTML = '<div class="row" style="align-items:flex-start;gap:22px"><img src="' + B + '/api/v1/mediacover/album/' + al.id + '" style="width:180px;height:180px;border-radius:8px;object-fit:cover;background:var(--panel2);flex:none" onerror="this.style.visibility=\'hidden\'" class="hide-sm">' +
-    '<div style="flex:1;min-width:0"><div class="kv small" style="margin-bottom:12px"><div>Released</div><div>' + (fdate(al.release_date) || '—') + '</div><div>Type</div><div>' + esc(al.album_type) + (al.secondary_types.length ? ' · ' + esc(al.secondary_types.join(', ')) : '') + '</div>' +
+    '<div style="flex:1;min-width:0">' + (al.tracks.some(t=>t.track_file_id) ? '<p style="margin:0 0 14px"><button class="btn primary" data-act="play-album" data-id="' + al.id + '">' + icon('play',16) + ' Play album</button><span class="muted small"> Plays songs already in your library</span></p>' : '') + '<div class="kv small" style="margin-bottom:12px"><div>Released</div><div>' + (fdate(al.release_date) || '—') + '</div><div>Type</div><div>' + esc(al.album_type) + (al.secondary_types.length ? ' · ' + esc(al.secondary_types.join(', ')) : '') + '</div>' +
     '<div>Status</div><div>' + spill(al.download_status || al.status) + ' ' + qpill(al.quality, al.quality_title) + '</div><div>Tracks</div><div>' + al.tracks_have + ' of ' + al.track_count + ' · ' + size(al.size_on_disk) + '</div>' +
     '<div>MusicBrainz</div><div><a href="https://musicbrainz.org/release-group/' + al.mbid + '" target="_blank" rel="noopener">release group</a>' + (al.release_mbid ? ' · <a href="https://musicbrainz.org/release/' + al.release_mbid + '" target="_blank" rel="noopener">tracklist release</a>' : '') + '</div></div>' +
     '<div class="pathbox"><span class="k">Folder on disk</span>' + (al.folder ? esc(al.folder) : '<span class="dim">no files yet</span>') + '</div>' +
     '<div class="pathbox" style="margin-top:6px"><span class="k">New imports go to</span>' + esc(al.expected_folder) + '</div></div></div>' +
     '<table class="tracks" style="margin-top:16px"><tbody>' + al.tracks.map(t => (media.length > 1 && t.number === 1 ? '<tr><td colspan="5" style="padding-top:14px"><b>Disc ' + t.medium + '</b></td></tr>' : '') +
-      '<tr class="' + (t.track_file_id ? '' : 'miss') + '"><td class="n">' + (media.length > 1 ? t.medium + '-' : '') + t.number + '</td><td style="width:36%"><b>' + esc(t.title) + '</b> <span class="dim small">' + dur(t.duration) + '</span></td>' +
+      '<tr class="' + (t.track_file_id ? '' : 'miss') + '"><td class="n">' + (t.track_file_id ? '<button class="iconbtn track-play" title="Play song" aria-label="Play song: ' + esc(t.title) + '" data-act="play-track" data-id="' + t.id + '" data-album="' + al.id + '">' + icon('play',14) + '</button>' : '') + (media.length > 1 ? t.medium + '-' : '') + t.number + '</td><td style="width:36%"><b>' + esc(t.title) + '</b> <span class="dim small">' + dur(t.duration) + '</span></td>' +
       '<td class="path">' + (t.file_path ? esc(t.file_path) : '<span class="dim">missing</span>') + '</td><td class="nowrap small">' + (t.file_size ? size(t.file_size) : '') + '</td><td class="nowrap">' + qpill(t.file_quality, t.file_quality_title) + (t.bits ? ' <span class="dim small">' + t.bits + '-bit</span>' : t.bitrate ? ' <span class="dim small">' + t.bitrate + 'k</span>' : '') + '</td></tr>').join('') +
     '</tbody></table>' + (!al.tracks.length ? '<div class="empty small">No tracklist yet (MusicBrainz has no release for this album).</div>' : '') +
     (al.extra_files.length ? '<h3 style="margin:18px 0 6px;font-size:14px">Other files in this album (not matched to a track — often a duplicate copy in another format)</h3><table class="tracks"><tbody>' + al.extra_files.map(f => '<tr><td class="path">' + esc(f.path) + '</td><td class="nowrap small">' + size(f.size) + '</td><td>' + qpill(f.quality) + '</td><td class="act"><button class="iconbtn" title="Delete this file" data-act="tf-del" data-id="' + f.id + '">' + icon('trash', 16) + '</button></td></tr>').join('') + '</tbody></table>' : '');

@@ -79,6 +79,10 @@ The rest follows from getting the artist right:
 
 ## Features
 
+**Listen in your browser** — play an album in order or an individual library song, with a persistent player,
+seek and volume controls, previous/next and a play queue. Playback continues as you browse Audarr.
+Uses your existing Audarr login and streams original files; browser format support applies (no transcoding).
+
 **Audarr Buddies (0.9.9 preview)** — invite someone you trust, share your entire library or selected artists,
 and browse and manually copy artists, albums or individual songs. Outbound encrypted relay connections need no
 public Audarr address or router changes. Off by default, with the tab hidden until enabled in Settings → General.

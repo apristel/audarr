@@ -40,10 +40,13 @@ def _mb(path, params, search=False):
         if hit and time.time() - hit[0] < 600:
             return hit[1]
     last = None
-    for attempt in range(4):
+    attempts = 3 if search else 4
+    for attempt in range(attempts):
         _limiter(base, rate).wait()
         try:
-            r = http(url, timeout=30)
+            r = http(url, timeout=12 if search else 30)
+            if not isinstance(r, dict):
+                raise HttpError('MusicBrainz returned an unreadable response')
             with _cache_lock:
                 if len(_cache) > 2000:
                     _cache.clear()
@@ -52,9 +55,15 @@ def _mb(path, params, search=False):
         except HttpError as e:
             last = e
             if e.status in (503, 429, 502, 504) or e.status is None:
-                time.sleep(1.5 * (attempt + 1))
+                if attempt+1 < attempts:time.sleep(1.5 * (attempt + 1))
                 continue
             raise
+    if search:
+        public = urllib.parse.urlsplit(base).hostname == 'musicbrainz.org'
+        source = 'Public MusicBrainz artist search' if public else 'Your configured MusicBrainz artist-search service'
+        L.warning('%s unavailable after %d attempts (upstream status %s)', source, attempts, last.status)
+        raise HttpError(source + ' is temporarily unavailable. Try search again in a moment.' +
+                        (' Your local mirror can still handle album and artist lookups.' if public and config.get('metadata')['musicbrainz_url'] != base else ''), last.status) from None
     raise last
 
 
