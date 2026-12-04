@@ -26,6 +26,18 @@
 - Updates refreshes older cached release information after an upgrade and no longer labels old notes as this release.
 - Removed the outdated “New in 0.9.1” label from the website and added the integration privacy policy.
 
+
+- Import-blocked attention notices link directly to **Activity → Queue**.
+- Refreshed the website and README with Buddies, YouTube Music and Google sign-in screenshots, plus a current nine-feature animated tour.
+
+### Upgrade
+
+- **Docker:** pull `ghcr.io/apristel/audarr:0.9.9` (or `:latest`) and recreate the container with the same configuration and music mounts.
+- **Windows:** run `AudarrSetup-0.9.9.exe` over your existing installation, or use **System → Updates**. Keep your existing data folder.
+- **YouTube Music:** open **Connect with Google → Sign in with Google**. Existing custom Google app connections remain supported; use **Audarr sign-in instead** under Advanced to switch.
+- **Buddies:** enable **Settings → General → Audarr Buddies** on both instances before connecting. Share only music you have permission to share.
+
+
 ## [0.9.8] — 2026-11-30
 
 ### New
