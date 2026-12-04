@@ -95,7 +95,8 @@ def search_album(album_id, interactive=False):
             if ix['id'] in limited_indexers: continue
             try:
                 attempt_start = len(attempts)
-                acceptable = lambda rows: any(d.approved for d in evaluate_releases(album_id, rows))
+                acceptable = lambda rows: any(d.approved and d.release.get('edition', {}).get('matches', True)
+                                               for d in evaluate_releases(album_id, rows))
                 for r in indexers.search(ix, name, al['title'], accept=acceptable, diagnostics=attempts, deadline=deadline):
                     key = (ix['id'], r.get('guid') or r.get('download_url') or (r.get('title'), r.get('size')))
                     if key not in seen:
@@ -114,13 +115,16 @@ def search_album(album_id, interactive=False):
             if error not in errors: errors.append(error)
     incomplete = bool(errors) or any(a.get('limited') or a.get('paging_unavailable') for a in attempts)
     all_rate_limited = bool(checked_indexers) and checked_indexers <= limited_indexers
+    explanation = search_explanation(al, ar, ranked, errors, attempts, interactive)
+    db.x('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
+         ('search_explanation_' + str(album_id), db.json_dumps(explanation)))
     # A request limit or outage is not a completed search. Otherwise the
     # scheduled search would skip this unsearched album for another 12 hours.
     if any(d.approved for d in ranked) or not incomplete:
         db.x('UPDATE albums SET last_search=? WHERE id=?', (db.now(), album_id))
     if interactive:
         return {'releases': [d.to_dict() for d in ranked], 'errors': errors, 'attempts': attempts,
-                'limited': any(a.get('limited') or a.get('paging_unavailable') for a in attempts)}
+                'limited': any(a.get('limited') or a.get('paging_unavailable') for a in attempts), 'explanation': explanation}
     best = next((d for d in ranked if d.approved), None)
     if not best:
         details = failed_search_details(ranked, errors, attempts)
@@ -158,6 +162,28 @@ def search_album(album_id, interactive=False):
                           'source_title': best.release['title'], 'quality': best.quality,
                           'data': db.json_dumps({'reason': reason})})
     return {'grabbed': False, 'results': len(results), 'reason': reason[:300]}
+
+
+def search_explanation(album, artist, ranked, errors, attempts, interactive):
+    """Bounded evidence without download URLs, GUIDs or credentials."""
+    best = next((d for d in ranked if d.approved), None)
+    incomplete = bool(errors) or any(a.get('limited') or a.get('paging_unavailable') for a in attempts)
+    if best: summary = 'Best suitable result: ' + best.release['title']
+    elif incomplete: summary = 'Search incomplete. Some sources or older pages could not be checked.'
+    elif ranked: summary = 'Results were found, but none passed your matching and quality checks.'
+    else: summary = 'The checked indexers returned no results.'
+    safe_attempts = [{k: a[k] for k in ('indexer', 'type', 'artist', 'album', 'offset', 'returned',
+                     'total', 'limited', 'rate_limited', 'paging_unavailable') if k in a} for a in attempts[:100]]
+    return {'checked_at': db.now(), 'summary': summary, 'mode': 'interactive' if interactive else 'automatic',
+            'results': len(ranked), 'approved': sum(d.approved for d in ranked), 'incomplete': incomplete,
+            'artist': artist['name'], 'album': album['title'], 'attempts': safe_attempts,
+            'rejection_counts': dict(Counter(reason for d in ranked for reason in d.rejections)),
+            'candidates': [{'title': d.release.get('title', ''), 'indexer': d.release.get('indexer', ''),
+                            'quality': quality.title(d.quality), 'score': round(d.score, 1), 'approved': d.approved,
+                            'reasons': d.rejections or ['Passed artist, album, quality and safety checks.']}
+                           for d in ranked[:30]],
+            'next_steps': ['Open Edition to change the preferred edition.', 'Check the artist quality profile for allowed formats.',
+                           'Check indexer availability in Settings > Indexers.'] if not best else []}
 
 
 def active_download(album_id):

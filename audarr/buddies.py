@@ -5,6 +5,7 @@ or write operation. Every catalogue/file request rechecks the local sharing poli
 """
 import base64
 import concurrent.futures
+import collections
 import hashlib
 import json
 import os
@@ -109,13 +110,16 @@ def nickname(value):
 def public(buddy):
     from . import buddy_avatar
     connection = _connections.get(buddy['id'])
+    sync = db.q1('SELECT enabled,status,last_run,report_id FROM buddy_sync WHERE buddy_id=?', (buddy['id'],))
     return {**{k: buddy[k] for k in ('id', 'name', 'status', 'share_all', 'expires', 'created', 'last_seen')},
             'name': display_name(buddy), 'peer_name': buddy['name'], 'nickname': buddy.get('nickname') or '',
             'artist_ids': db.jload(buddy['artist_ids'], []),
             'online': bool(connection and connection.online and buddy.get('last_seen') and time.time()-buddy['last_seen'] < 70),
             'connection_message': connection.connection_message if connection else 'Connecting securely',
             'fingerprint': wire().fingerprint(buddy['private_key'], buddy['peer_public']) if buddy['peer_public'] else None,
-            'transport': 'Encrypted relay', 'avatar_hash': buddy_avatar.digest(buddy['id'])}
+            'transport': 'Encrypted relay', 'avatar_hash': buddy_avatar.digest(buddy['id']),
+            'compatibility': getattr(connection, 'peer_info', {}) if connection else {}, 'sync': sync,
+            'kind':buddy.get('kind','buddy')}
 
 
 def state():
@@ -127,6 +131,9 @@ def state():
 
 def invite(body):
     enabled()
+    kind=body.get('kind','buddy')
+    if kind not in ('buddy','sync'):raise ValueError('Choose a buddy or sync connection')
+    if kind=='sync' and body.get('share_all') is not True:raise ValueError('AudarrSync requires sharing the entire library')
     local_name = nickname(body['name']) if 'name' in body else ''
     if db.q1("SELECT COUNT(*) n FROM buddies WHERE status!='revoked'")['n'] >= 20:
         raise ValueError('Twenty buddy connections is the current limit. Remove an old invitation first.')
@@ -135,7 +142,7 @@ def invite(body):
            'relay_token': secrets.token_urlsafe(32), 'guest_token': secrets.token_urlsafe(32),
            'invite_secret': wire().encode(os.urandom(32)), 'private_key': private,
            'name': 'Waiting for your buddy', 'nickname': local_name, 'status': 'inviting', 'created': db.now(),
-           'expires': db.now() + 86400, **policy(body)}
+           'expires': db.now() + 86400, 'kind':kind, **policy(body)}
     relay_call(row, 'register')
     bid = db.insert('buddies', row)
     data = {'v': 1, 'room': row['room'], 'relay': row['relay_url'], 'token': row['guest_token'],
@@ -209,6 +216,7 @@ def revoke(bid):
     buddy = get(bid)
     buddy_avatar.remove(buddy['id'])
     db.update('buddies', buddy['id'], {'status': 'revoked'})
+    db.x("UPDATE buddy_sync SET enabled=0,status='Buddy connection removed; music is kept',updated=? WHERE buddy_id=?", (db.now(), buddy['id']))
     transfers = db.q("SELECT id FROM buddy_transfers WHERE buddy_id=? AND status IN ('queued','downloading','waiting','blocked')", (buddy['id'],))
     db.x("UPDATE buddy_transfers SET status='cancelled',message='Buddy connection removed',updated=? WHERE buddy_id=? AND status IN ('queued','downloading','waiting','blocked')", (db.now(), buddy['id']))
     for transfer in transfers:
@@ -283,13 +291,23 @@ def file_digest(path):
     return digest.hexdigest()
 
 
+def protocol_info():
+    # App versions are informational. The encrypted v1 envelope and established
+    # RPC shapes stay stable; new operations are optional, additive capabilities.
+    return {'buddy_protocol': 1, 'version': config.VERSION,
+            'capabilities': ['catalog', 'album', 'manifest', 'chunk', 'search', 'avatar', 'sync-inventory-v1']}
+
+
 def serve_request(buddy, method, args):
     """The complete remote allowlist. It is never the application's REST router."""
     enabled(); buddy = get(buddy['id'])
     if buddy['status'] != 'active':
         raise ValueError('Both people must approve this connection first')
     if method == 'ping':
-        return {'ok': True}
+        return {'ok': True, **protocol_info()}
+    if method in ('sync_inventory', 'sync_manifest', 'sync_chunk'):
+        from . import sync_source
+        return sync_source.request(buddy, method, args)
     if method == 'search':
         from . import buddy_search
         return buddy_search.shared(buddy,args.get('term',''))
@@ -366,6 +384,7 @@ class Connection:
         self.inflight = threading.BoundedSemaphore(4)
         self.last_packet = 0
         self.connection_message = 'Connecting securely'
+        self.peer_info = {}
 
     def close(self):
         self.online = False
@@ -470,6 +489,14 @@ class Connection:
         self.connection_message = 'Connected and encrypted'
         db.update('buddies', self.bid, {'last_seen': db.now()})
         if kind == 'response':
+            info = body.get('data')
+            if isinstance(info, dict) and info.get('buddy_protocol') == 1:
+                capabilities = info.get('capabilities')
+                if not isinstance(capabilities, list): capabilities = []
+                self.peer_info = {'protocol': 1, 'version': str(info.get('version') or '')[:50],
+                                  'capabilities': [v for v in capabilities[:32] if isinstance(v, str) and len(v) < 64]}
+                if 'sync-client-v1' in self.peer_info['capabilities']:
+                    db.update('buddies',self.bid,{'kind':'sync'})
             with self.pending_lock:
                 pending = self.pending.get(body.get('id'))
                 if pending:
@@ -665,12 +692,19 @@ def local_track(remote, album_id):
 def annotate_album(al):
     artist = db.q1('SELECT id FROM artists WHERE mbid=?', (al['artist']['mbid'],))
     local = db.q1('SELECT id FROM albums WHERE artist_id=? AND mbid=?', (artist['id'], al['mbid'])) if artist else None
+    profile_row = db.q1('SELECT quality_profile_id FROM artists WHERE id=?', (artist['id'],)) if artist else None
+    profile = library.quality_profile(profile_row['quality_profile_id']) if profile_row else None
     for track in al['tracks']:
         t = local_track(track, local['id']) if local else None
         f = db.q1('SELECT path,quality FROM track_files WHERE id=?', (t['track_file_id'],)) if t and t['track_file_id'] else None
         track['owned'] = bool(f and os.path.isfile(f['path']))
         track['local_quality'] = f['quality'] if track['owned'] else None
         track['edition_mismatch'] = bool(local and not t)
+        track['upgrade_available'] = bool(track['owned'] and quality.rank(track.get('quality')) > quality.rank(f['quality']) > 0
+                                          and profile and quality.allowed(profile, track.get('quality')))
+        track['copy_action'] = ('unavailable' if not track.get('available') else 'edition' if track['edition_mismatch']
+                                else 'upgrade' if track['upgrade_available'] else 'owned' if track['owned'] else 'missing')
+    al['copy_summary'] = dict(collections.Counter(t['copy_action'] for t in al['tracks']))
     return al
 
 
@@ -692,6 +726,14 @@ def queue_transfer(bid, body):
     # Check availability and show/queue only an explicit snapshot, never an automatic subscription.
     manifest = request(bid, 'manifest', {'id': album_id, 'tracks': ids})
     _validate_manifest(manifest, album_id, ids)
+    annotated = annotate_album(manifest['album'])
+    chosen = [t for t in annotated['tracks'] if int(t['id']) in ids]
+    if any(t['edition_mismatch'] for t in chosen):
+        raise ValueError('Some selected songs do not match your local tracklist. Choose the matching edition first.')
+    permitted = {t['id'] for t in chosen if not t['owned'] or (settings['upgrades'] and t['upgrade_available'])}
+    if not permitted: raise ValueError('These songs are already owned; no better allowed quality is available')
+    ids = sorted(permitted)
+    manifest['files'] = [f for f in manifest['files'] if f['track_id'] in permitted]
     with db.tx() as conn:
         if conn.execute("SELECT id FROM buddy_transfers WHERE buddy_id=? AND remote_album=? AND status IN ('queued','downloading','waiting','importing','blocked')", (buddy['id'], album_id)).fetchone():
             raise ValueError('This album already has a buddy transfer in Activity')
@@ -807,7 +849,10 @@ def run_transfer(transfer_id):
             track = local_track(remote, al['id'])
             if not track: raise importer.ImportBlocked('This song belongs to a different edition. Choose the matching edition in your library first.')
             old = db.q1('SELECT * FROM track_files WHERE id=?', (track['track_file_id'],)) if track.get('track_file_id') else None
-            if old and os.path.isfile(old['path']) and not settings.get('upgrades'): continue
+            if old and os.path.isfile(old['path']):
+                profile = library.quality_profile(ar['quality_profile_id'])
+                if not settings.get('upgrades') or not (quality.rank(remote.get('quality')) > quality.rank(old['quality']) > 0
+                                                        and quality.allowed(profile, remote.get('quality'))): continue
             files.append((f, track)); selected.append(track)
         if not files:
             db.update('buddy_transfers', tid, {'status': 'completed', 'message': 'All selected songs are already in your library', 'updated': db.now()})

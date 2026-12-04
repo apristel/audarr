@@ -100,12 +100,13 @@ class BuddyTests(unittest.TestCase):
         connection = sqlite3.connect(path)
         for schema in db.SCHEMA[:13]: connection.executescript(schema)
         connection.execute("INSERT INTO meta(key,value) VALUES('schema','13')")
-        row = {k:v for k,v in self.buddy.items() if k != 'nickname'}
+        row = {k:v for k,v in self.buddy.items() if k not in ('nickname','kind')}
         connection.execute('INSERT INTO buddies ('+','.join(row)+') VALUES ('+','.join('?' for _ in row)+')', list(row.values()))
         connection.commit(); connection.close()
         db.init(path)
         migrated = buddies.get(self.bid)
         self.assertEqual(migrated['nickname'], '')
+        self.assertEqual(migrated['kind'], 'buddy')
         self.assertEqual(buddies.public(migrated)['name'], 'My buddy')
         self.assertEqual(migrated['private_key'], self.buddy['private_key'])
 

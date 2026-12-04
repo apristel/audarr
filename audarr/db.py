@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 19
 
 SCHEMA = [
     # ---- v1
@@ -169,6 +169,23 @@ SCHEMA = [
     # ---- v16: small buddy profile images, included in normal database backups
     """
     CREATE TABLE buddy_avatars (buddy_id INTEGER PRIMARY KEY, digest TEXT NOT NULL, image BLOB NOT NULL);
+    """,
+    # ---- v17: optional per-album download edition preference (tracklist remains independent)
+    """
+    ALTER TABLE albums ADD COLUMN edition_policy TEXT;
+    """,
+    # ---- v18: explicitly enabled, receive-only BuddySync policies
+    """
+    CREATE TABLE buddy_sync (
+        buddy_id INTEGER PRIMARY KEY REFERENCES buddies(id) ON DELETE CASCADE,
+        enabled INTEGER NOT NULL DEFAULT 0, scope TEXT NOT NULL DEFAULT 'all',
+        artist_ids TEXT NOT NULL DEFAULT '[]', settings TEXT NOT NULL DEFAULT '{}',
+        interval_min INTEGER NOT NULL DEFAULT 60, last_run REAL, status TEXT,
+        report_id TEXT, updated REAL NOT NULL);
+    """,
+    # ---- v19: distinguish receive-only sync computers from music-sharing buddies
+    """
+    ALTER TABLE buddies ADD COLUMN kind TEXT NOT NULL DEFAULT 'buddy';
     """,
 ]
 

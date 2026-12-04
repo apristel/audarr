@@ -9,6 +9,7 @@ WORKDIR /app
 COPY requirements.txt requirements-youtube.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY audarr ./audarr
+COPY audarr_protocol ./audarr_protocol
 COPY web ./web
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV AUDARR_CONFIG=/config PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PUID=1000 PGID=1000

@@ -179,9 +179,13 @@ def _initial_album_monitor(mode, artist, album, disc):
 
 
 def load_tracks(album, release_mbid=None):
+    if release_mbid:
+        if db.q1("SELECT id FROM downloads WHERE album_id=? AND status IN ('queued','downloading','completed','importing')", (album['id'],)) or db.q1("SELECT id FROM buddy_transfers WHERE album_id=? AND status IN ('queued','downloading','waiting','importing')", (album['id'],)):
+            raise ValueError('Wait for active album transfers to finish before changing its tracklist')
     rels = metadata.releases(album['mbid'])
     rel = next((r for r in rels if r['mbid'] == release_mbid), None) if release_mbid else metadata.pick_release(rels)
     if not rel:
+        if release_mbid: raise ValueError('This edition does not belong to this album')
         return
     tl = metadata.tracklist(rel['mbid'])
     with db.tx() as c:
@@ -279,6 +283,7 @@ def get_album(alid, with_tracks=True):
                                WHERE t.album_id=? ORDER BY t.medium, t.number''', (alid,))
         for t in al['tracks']:
             t['file_quality_title'] = quality.title(t['file_quality']) if t.get('file_quality') else None
+            t['file_missing'] = bool(t.get('file_path') and not os.path.isfile(t['file_path']))
         linked = {t['track_file_id'] for t in al['tracks'] if t.get('track_file_id')}
         al['extra_files'] = [f for f in db.q('SELECT * FROM track_files WHERE album_id=? ORDER BY path', (alid,))
                              if f['id'] not in linked]

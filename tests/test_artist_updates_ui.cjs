@@ -15,6 +15,7 @@ function fixture() {
   });
   ctx.artist={id:7,name:'Artist',statistics:{tracks:10,tracks_have:0,size:0},albums:[{id:1,title:'Album',album_type:'Album',secondary_types:[],status:'missing',monitored:1}],status:'ready'};
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/library.js'),'utf8'),ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/library-care.js'),'utf8'),ctx);
   const render=pages.find(p=>p.rx.test('/artist/7')).fn;
   ctx.currentRender=()=>render(['','7'],el,true);
   return {ctx,el,timers,start:()=>render(['','7'],el,false),
@@ -67,4 +68,23 @@ test('a stale artist response cannot overwrite a newer refresh',async()=>{
 
 test('re-entering the same artist replaces the old poll rather than creating duplicates',async()=>{
   const f=fixture();await f.start();await f.start();assert.equal(f.timers.size,1);await f.tick();assert.equal(f.timers.size,1);
+});
+
+test('artist monitor toggle handles mixed, all-monitored and empty collections without starting searches',async()=>{
+  const f=fixture(),writes=[];f.ctx.toast=()=>{};f.ctx.refreshPage=async()=>{};
+  f.ctx.PUT=async(url,body)=>{writes.push({url,body:JSON.parse(JSON.stringify(body))});};
+  f.ctx.command=()=>{throw Error('Monitoring must not enqueue a search');};
+  f.ctx.window._artist={id:7,albums:[{monitored:1},{monitored:0}]};
+  const button={disabled:false};await f.ctx.ACT['ar-monevery'](button);
+  assert.equal(writes[0].body.albums,'all');assert.equal(button.disabled,false);
+  f.ctx.window._artist.albums[1].monitored=1;await f.ctx.ACT['ar-monevery'](button);
+  assert.equal(writes[1].body.albums,'none');
+  f.ctx.window._artist.albums=[];await f.ctx.ACT['ar-monevery'](button);assert.equal(writes.length,2);
+});
+
+test('failed monitoring changes leave the artist unchanged and permit retry',async()=>{
+  const f=fixture();f.ctx.window._artist={id:7,albums:[{monitored:1}]};
+  f.ctx.PUT=async()=>{throw Error('Offline');};const button={disabled:false};
+  await assert.rejects(f.ctx.ACT['ar-monevery'](button),/Offline/);
+  assert.equal(button.disabled,false);assert.equal(f.ctx.window._artist.albums[0].monitored,1);
 });

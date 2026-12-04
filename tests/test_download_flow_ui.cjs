@@ -34,6 +34,7 @@ function fixture() {
   const core=fs.readFileSync(path.join(__dirname,'../web/core.js'),'utf8');
   vm.runInContext(core.slice(core.indexOf('function closeModal('),core.indexOf("document.addEventListener('keydown'")),ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/library.js'),'utf8'),ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/library-care.js'),'utf8'),ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/music.js'),'utf8'),ctx);
   return {ctx,requests,finished,top:()=>ctx.modalStack.at(-1),count:()=>ctx.modalStack.length,
     done:()=>finished.push('done'),releases};

@@ -29,10 +29,11 @@ TASKS = {
     'Housekeeping': (1440, 'Trim logs/history, empty old recycle-bin items'),
     'Backup': (10080, 'Back up the database and settings'),
     'UpdateCheck': (1440, 'Check GitHub for a newer Audarr (Settings > General can turn this off)'),
+    'BuddySync': (15, 'Copy new music from buddies with BuddySync explicitly enabled'),
 }
 DOWNLOAD_COMMANDS = {'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'AlbumSearch', 'ArtistSearch'}
 UNIQUE = {'OrganizeAll', 'OrganizeArtist', 'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
-          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck', 'BuddyTransfer', 'BuddyArtistCopy'}
+          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck', 'BuddyTransfer', 'BuddyArtistCopy', 'LibraryHealthScan', 'BuddySync'}
 
 
 def handler(name):
@@ -128,6 +129,9 @@ def _floor(v, lo):
 
 
 def interval(name):
+    if name == 'BuddySync' and (not config.get('buddies')['enabled'] or not config.feature_enabled('buddies') or
+                               not db.q1('SELECT buddy_id FROM buddy_sync WHERE enabled=1 LIMIT 1')):
+        return 0
     if config.library_only() and name in DOWNLOAD_COMMANDS:
         return 0
     s, m, d = config.get('search'), config.get('metadata'), config.get('download')
@@ -427,3 +431,15 @@ def _embed_artwork(album_id,job_token,cover_hash):
 def _buddy_artist_copy(artists,settings,report_id):
     from . import buddy_batch
     return buddy_batch.run(artists,settings,report_id)
+
+
+@handler('LibraryHealthScan')
+def _library_health_scan():
+    from . import library_health
+    return library_health.scan()
+
+
+@handler('BuddySync')
+def _buddy_sync(buddy_id=None):
+    from . import buddy_sync
+    return buddy_sync.run(buddy_id)

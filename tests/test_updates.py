@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -26,6 +27,11 @@ def wait_install(limit=5):
     t = time.time()
     while time.time() - t < limit and updates._install['state'] in ('downloading', 'verifying', 'starting'):
         time.sleep(0.05)
+    # The failure state is visible just before its final disk write. Let the
+    # worker finish before the fixture restores CONFIG_DIR or deletes its data.
+    for worker in threading.enumerate():
+        if getattr(worker, '_target', None) is updates._install_run:
+            worker.join(max(0.1, limit - (time.time() - t)))
     return updates._install['state']
 
 

@@ -11,3 +11,11 @@ ripper/obj/
 windows/cache/
 windows/stage/
 windows/dist/
+dist/
+build/
+*.egg-info/
+*.spec
+/web/AudarrSyncSetup.exe
+/web/audarrsync-*.whl
+/output/
+/tmp/

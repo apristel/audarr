@@ -13,11 +13,11 @@ function buddyStatus(b) {
 }
 function buddyConnections(el, state, select, renamed = () => {}) {
   const box = $('#buddy-connections', el); if (!box) return;
-  box.innerHTML = state.buddies.map(b => '<article class="buddy-connection">' + buddyAvatar(b) + '<div class="grow"><h3>' + esc(b.name) + '</h3>' + buddyStatus(b) +
+  box.innerHTML = state.buddies.map(b => '<article class="buddy-connection">' + buddyAvatar(b) + '<div class="grow"><h3>' + esc(b.name) + '</h3>' + buddyStatus(b) + (b.sync?.enabled?' <span class="pill blue" title="'+esc(b.sync.status||'')+'">BuddySync on</span>':'') +
     (b.nickname && b.status !== 'inviting' && b.peer_name && b.peer_name !== b.name ? '<p class="small muted">Instance: ' + esc(b.peer_name) + '</p>' : '') +
-    '<p class="small muted">You share: ' + (b.share_all ? 'your entire library' : b.artist_ids.length ? b.artist_ids.length + ' selected artist(s)' : 'nothing yet') + '</p></div><div class="btns">' +
-    (b.status === 'active' ? '<button class="btn primary" data-buddy-browse="' + b.id + '">Browse library</button>' : b.status === 'pending' ? '<button class="btn primary" data-buddy-approve="' + b.id + '">Review connection</button>' : '') +
-    '<button class="btn" data-buddy-rename="' + b.id + '" aria-label="Rename ' + esc(b.name) + '">Rename</button><button class="btn" data-buddy-policy="' + b.id + '">Sharing</button><button class="iconbtn" data-buddy-remove="' + b.id + '" title="Remove buddy">' + icon('x') + '</button></div>' +
+    (b.compatibility?.version?'<p class="buddy-version">'+esc(b.compatibility.version)+(b.compatibility.capabilities?.includes('sync-client-v1')?' · AudarrSync receiver':' · Compatible buddy protocol')+'</p>':'')+'<p class="small muted">You share: ' + (b.share_all ? 'your entire library' : b.artist_ids.length ? b.artist_ids.length + ' selected artist(s)' : 'nothing yet') + '</p></div><div class="btns">' +
+    (b.status === 'active' && !b.compatibility?.capabilities?.includes('sync-client-v1') ? '<button class="btn primary" data-buddy-browse="' + b.id + '">Browse library</button>' : b.status === 'pending' ? '<button class="btn primary" data-buddy-approve="' + b.id + '">Review connection</button>' : '') +
+    '<button class="btn" data-buddy-policy="' + b.id + '">Sharing</button><span class="buddy-card-divider"></span><button class="iconbtn" title="Rename buddy" data-buddy-rename="' + b.id + '" aria-label="Rename ' + esc(b.name) + '">' + icon('edit',16) + '</button><button class="iconbtn" data-buddy-remove="' + b.id + '" title="Remove buddy">' + icon('x') + '</button></div>' +
     (b.fingerprint && b.status !== 'active' ? '<p class="buddy-fingerprint small muted">Connection fingerprint: <span class="mono">' + esc(b.fingerprint) + '</span></p>' : '') + '</article>').join('') ||
     '<div class="buddy-welcome"><div>' + icon('heart',32) + '</div><h2>Great collections deserve good company.</h2><p>Invite someone you trust, choose what you share, and explore each other’s music.</p><p class="muted small">Nothing is shared until you choose it. Nothing copies automatically.</p></div>';
   $$('[data-buddy-browse]', box).forEach(b => b.onclick = () => select(+b.dataset.buddyBrowse));
@@ -51,7 +51,7 @@ page(/^\/(?:buddies|buddy-library(?:\/(\d+))?)$/, async (_m, el, refresh) => {
   const active = () => el.isConnected && el._buddyView === view && location.hash === routeHash;
   if(browsing) el.innerHTML='<div class="page buddy-page buddy-library-page"><header class="buddy-library-heading"><div><span class="eyebrow">SHARED COLLECTIONS</span><h1>Your friends’ music.</h1><p class="muted">See what they have. Open an artist, explore their albums, and choose what belongs in your collection.</p></div><a class="btn" href="#/buddies">'+icon('user',16)+' Manage buddies</a></header><div id="buddy-library"></div></div>';
   else el.innerHTML = '<div class="page buddy-page"><section class="buddy-hero"><div><span class="eyebrow">AUDARR BUDDIES · PRIVATE SHARING</span><h1>Good music<br><em>travels.</em></h1><p>A friend’s collection. Your next favorite.<br>Share what you choose. Copy what you love.</p><div class="btns"><button class="btn primary" id="buddy-invite">' + icon('add',16) + ' Invite a buddy</button><button class="btn" id="buddy-join">I have an invitation</button><a class="btn" href="#/buddy-library">Open Buddy Browser</a></div></div><div class="buddy-orbit" aria-hidden="true"><span>♪</span><i></i><b>↔</b><i></i><span>♫</span></div></section>' +
-    '<div class="buddy-assurances"><span>' + icon('ok',16) + ' Encrypted between instances</span><span>' + icon('check',16) + ' Your sharing choices</span><span>' + icon('download',16) + ' Copies are always manual</span></div>' +
+    '<div class="buddy-assurances"><span>' + icon('ok',16) + ' Encrypted between instances</span><span>' + icon('check',16) + ' Your sharing choices</span><span>' + icon('download',16) + ' You control every connection</span></div>' +
     '<section class="buddy-profile" id="buddy-profile"></section><div id="buddy-connections"><div class="loading">Connecting to your buddies</div></div><div id="buddy-library"></div><div id="buddy-transfers"></div></div>';
   if(!browsing){$('#buddy-invite',el).onclick = buddyAction(() => buddyPolicy(null, false));
   $('#buddy-join',el).onclick = buddyAction(() => buddyPolicy(null, true));}
@@ -74,6 +74,7 @@ page(/^\/(?:buddies|buddy-library(?:\/(\d+))?)$/, async (_m, el, refresh) => {
       if (!active()) return;
       if (!document.hidden && !modalStack.length) {
         const state = await GET('/buddies'); if (!active() || modalStack.length) return;
+        state.buddies=state.buddies.filter(b=>b.kind!=='sync'&&!b.compatibility?.capabilities?.includes('sync-client-v1'));
         const next = JSON.stringify(state);
         if (next !== snapshot) {
           snapshot = next; state.buddies.forEach(renamed);
@@ -149,6 +150,7 @@ function buddyBrowser(el,view,active) {
     select:async id=>{scope=id;view.selected=id;await load();},
     rename:()=>{controls();draw();},
     update:rows=>{
+      rows=rows.filter(row=>row.kind!=='sync'&&!row.compatibility?.capabilities?.includes('sync-client-v1'));
       for(const [key,item] of selected)if(!rows.some(row=>row.id===item.buddy_id&&row.status==='active'))selected.delete(key);
       buddies=rows;const key=JSON.stringify(rows.filter(b=>b.status==='active').map(b=>[b.id,b.online]));
       if(scope!=='all'&&!rows.some(b=>b.id===scope&&b.status==='active'))scope='all';
@@ -216,12 +218,13 @@ async function buddyPolicy(buddy, joining) {
   const m=modal(buddy?'Sharing with '+esc(buddy.name):joining?'Connect with a buddy':'Invite a buddy',
     (!buddy?'<label for="buddy-name">Buddy name</label><input id="buddy-name" type="text" maxlength="100" required placeholder="e.g. Sam’s music server"><p class="muted small">Choose a name you’ll recognize. Only you see this name.</p>':'')+
     (joining?'<label for="buddy-invite-code">Invitation code</label><textarea id="buddy-invite-code" rows="4" placeholder="Paste your buddy’s invitation code"></textarea>':'')+
-    '<p>Choose what <b>this buddy</b> can browse and copy. You can change this any time.</p><label for="buddy-scope">Share with this buddy</label><select id="buddy-scope"><option value="none" '+(mode==='none'?'selected':'')+'>Nothing yet</option><option value="artists" '+(mode==='artists'?'selected':'')+'>Selected artists</option><option value="all" '+(mode==='all'?'selected':'')+'>My entire library</option></select>'+
+    '<p class="eyebrow">WHAT YOU SHARE</p><p>Choose what <b>this buddy</b> can browse and copy. You can change this any time.</p><label for="buddy-scope">Share with this buddy</label><select id="buddy-scope"><option value="none" '+(mode==='none'?'selected':'')+'>Nothing yet</option><option value="artists" '+(mode==='artists'?'selected':'')+'>Selected artists</option><option value="all" '+(mode==='all'?'selected':'')+'>My entire library</option></select>'+
     '<div id="buddy-artist-picker"><input id="buddy-policy-filter" type="search" placeholder="Filter artists…" aria-label="Filter artists to share"><div class="buddy-artist-picker">'+artists.map(a=>'<label class="chk" data-buddy-name="'+esc(a.name.toLowerCase())+'"><input type="checkbox" data-buddy-share="'+a.id+'" '+(buddy&&buddy.artist_ids.includes(a.id)?'checked':'')+'> '+esc(a.name)+'</label>').join('')+'</div></div>'+
-    '<p class="muted small">Sharing includes the selected artists’ album details, songs and cached artwork. New music by shared artists becomes visible too. Your buddy still chooses every copy.</p><div id="buddy-policy-message" role="status"></div>',
+    '<p class="muted small">Sharing includes the selected artists’ album details, songs and cached artwork. New music by shared artists becomes visible too. Your buddy chooses what to copy or explicitly enables BuddySync.</p>' + (buddy&&buddy.status==='active'?'<section class="buddy-sync-sharing"><div><p class="eyebrow">WHAT YOU RECEIVE</p><h3>BuddySync</h3><p class="muted small">Automatically copy new music from this buddy. Your existing music stays yours.</p></div><button class="btn" id="buddy-configure-sync">'+(buddy.sync?.enabled?'Manage BuddySync':'Set up BuddySync')+'</button></section>':'') + '<div id="buddy-policy-message" role="status"></div>',
     {cls:'wide',footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="buddy-policy-save">'+(buddy?'Save sharing':joining?'Connect to buddy':'Create invitation')+'</button>'});
   const scope=$('#buddy-scope',m),picker=$('#buddy-artist-picker',m);
   scope.onchange=()=>picker.style.display=scope.value==='artists'?'':'none';scope.onchange();
+  if(buddy&&buddy.status==='active')$('#buddy-configure-sync',m).onclick=()=>{const draft={...buddy,share_all:scope.value==='all',artist_ids:scope.value==='artists'?$$('[data-buddy-share]:checked',m).map(x=>+x.dataset.buddyShare):[]};return buddySyncSettings(buddy,m,()=>buddyPolicy(draft,false));};
   $('#buddy-policy-filter',m).oninput=e=>$$('[data-buddy-name]',picker).forEach(label=>label.style.display=label.dataset.buddyName.includes(e.target.value.toLowerCase())?'':'none');
   $('#buddy-policy-save',m).onclick=async e=>{
     const button=e.currentTarget;button.disabled=true;
@@ -276,7 +279,7 @@ function buddyDestination() {
     {k:'root_folder_id',label:'Root folder',type:'select',options:(S.roots||[]).map(r=>[r.id,r.path]),def:S.roots&&S.roots[0]&&S.roots[0].id},
     {k:'quality_profile_id',label:'Quality profile',type:'select',options:(S.profiles||[]).map(r=>[r.id,r.name]),def:S.profiles&&S.profiles[0]&&S.profiles[0].id},
     {k:'metadata_profile_id',label:'Metadata profile',type:'select',options:(S.mprofiles||[]).map(r=>[r.id,r.name]),def:S.mprofiles&&S.mprofiles[0]&&S.mprofiles[0].id}
-  ])+'<p class="muted small">New artists and albums are added without monitoring. Existing artists keep their settings. Songs already in your library are skipped.</p></div>';
+  ])+'<label class="chk buddy-upgrade-option"><input type="checkbox" name="upgrades"> Include better-quality copies of songs I own</label><p class="muted small">Off by default. Upgrades must match your tracklist, improve the known quality, and be allowed by the artist’s quality profile. Existing artists keep their settings; new artists are not monitored.</p></div>';
 }
 
 async function buddySearchCopy(item) {
@@ -293,10 +296,11 @@ async function buddyAlbum(bid, aid, previous, options={}) {
   $('#buddy-album-back',m).onclick=()=>{if(data)advanceModal(m,()=>buddyArtist(bid,data.artist_id));else closeModal(m);};
   try {
     data=await GET('/buddies/'+bid+'/album/'+aid);if(!m.isConnected)return;
-    $('.body',m).innerHTML='<p class="eyebrow">Shared by '+esc(S.buddyNames?.[bid]||'your buddy')+'</p><h2>'+esc(data.title)+'</h2><p class="muted">'+esc(data.artist.name)+' · '+esc(data.release_date||'')+'</p><label class="chk"><input type="checkbox" id="buddy-all-songs" checked> Select all available songs you do not own</label><div class="buddy-song-list">'+data.tracks.map(t=>'<label class="buddy-song"><input type="checkbox" data-buddy-song="'+t.id+'" '+(!t.available||t.owned||t.edition_mismatch?'disabled':'checked')+'><span class="dim">'+t.medium+'–'+t.number+'</span><b>'+esc(t.title)+'</b><span class="muted small">'+(t.owned?'Already in your library':t.edition_mismatch?'Different edition':t.available?esc(qualityLabel(t.quality))+' · '+size(t.size):'Not shared')+'</span></label>').join('')+'</div>'+buddyDestination()+'<div id="buddy-copy-message" role="status"></div>';
+    $('.body',m).innerHTML='<p class="eyebrow">Shared by '+esc(S.buddyNames?.[bid]||'your buddy')+'</p><h2>'+esc(data.title)+'</h2><p class="muted">'+esc(data.artist.name)+' · '+esc(data.release_date||'')+'</p><div class="buddy-copy-summary"><span><strong>'+((data.copy_summary?.owned||0)+(data.copy_summary?.upgrade||0))+'</strong>already owned</span><span><strong>'+(data.copy_summary?.missing||0)+'</strong>missing songs</span><span><strong>'+(data.copy_summary?.upgrade||0)+'</strong>quality upgrades available</span></div><label class="chk"><input type="checkbox" id="buddy-all-songs" checked> Select all available songs you do not own</label><div class="buddy-song-list">'+data.tracks.map(t=>'<label class="buddy-song"><input type="checkbox" data-buddy-song="'+t.id+'" '+(!t.available||t.owned||t.edition_mismatch?'disabled':'checked')+'><span class="dim">'+t.medium+'–'+t.number+'</span><b>'+esc(t.title)+'</b><span class="muted small">'+(t.upgrade_available?'You: '+esc(qualityLabel(t.local_quality))+' → Buddy: '+esc(qualityLabel(t.quality)):t.owned?'Already in your library':t.edition_mismatch?'Different edition':t.available?esc(qualityLabel(t.quality))+' · '+size(t.size):'Not shared')+'</span></label>').join('')+'</div>'+buddyDestination()+'<div id="buddy-copy-message" role="status"></div>';
     if(options.track){$$('[data-buddy-song]',m).forEach(input=>{input.checked=!input.disabled&&+input.dataset.buddySong===options.track;});$('#buddy-all-songs',m).checked=false;}
     const button=$('#buddy-copy-songs',m),update=()=>{const picks=$$('[data-buddy-song]:checked',m),count=picks.length,total=picks.reduce((sum,pick)=>sum+Number((data.tracks.find(t=>t.id===+pick.dataset.buddySong)||{}).size||0),0);button.disabled=!count;button.textContent='Copy '+count+' song'+(count===1?'':'s')+' · '+size(total);};
     $$('[data-buddy-song]',m).forEach(i=>i.onchange=update);
+    $('input[name=upgrades]',m).onchange=e=>{const upgrades=e.target.checked;$$('[data-buddy-song]',m).forEach(input=>{const track=data.tracks.find(t=>t.id===+input.dataset.buddySong);input.disabled=!track.available||track.edition_mismatch||(track.owned&&!(upgrades&&track.upgrade_available));input.checked=!input.disabled;});update();};
     $('#buddy-all-songs',m).onchange=e=>{$$('[data-buddy-song]:not(:disabled)',m).forEach(i=>i.checked=e.target.checked);update();};update();
     button.onclick=async()=>{
       button.disabled=true;
@@ -321,7 +325,7 @@ function buddyCopyArtist(bid,data,previous) {
         if(!m.isConnected)return;const id=+pick.dataset.buddyCopyAlbum;
         $('#buddy-artist-message',m).textContent='Checking '+(sent.size+1)+' of '+data.albums.length+' albums…';
         const album=await GET('/buddies/'+bid+'/album/'+id);if(!m.isConnected)return;
-        const tracks=album.tracks.filter(t=>t.available&&!t.owned&&!t.edition_mismatch).map(t=>t.id);
+        const tracks=album.tracks.filter(t=>t.available&&(!t.owned||(settings.upgrades&&t.upgrade_available))&&!t.edition_mismatch).map(t=>t.id);
         if(album.tracks.some(t=>t.available&&!t.owned&&t.edition_mismatch))throw Error('This album uses a different edition. Match its edition in your library before copying it.');
         if(tracks.length){await POST('/buddies/'+bid+'/transfer',Object.assign({},settings,{album_id:id,track_ids:tracks}));queued++;}
         sent.add(id);if(!m.isConnected)return;pick.checked=false;pick.disabled=true;

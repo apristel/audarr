@@ -30,10 +30,11 @@ def enqueue(body):
     return {'id':cid,'status':'queued','report_id':report_id}
 
 
-def run(artists,settings,report_id=None):
+def run(artists,settings,report_id=None,guard=None):
     buddies.enabled();buddies._settings(settings)
     report={'queued':0,'owned':0,'already_queued':0,'failed':0,'artists':[]}
     for item in artists:
+        if guard: guard()
         bid,aid=item['buddy_id'],item['artist_id']
         result={'buddy_id':bid,'artist_id':aid,'queued':0,'owned':0,'already_queued':0,'errors':[]}
         try:
@@ -41,6 +42,7 @@ def run(artists,settings,report_id=None):
             data=buddies.request(bid,'artist',{'id':aid})
             result['name']=data['artist']['name']
             for album in data['albums']:
+                if guard: guard()
                 try:
                     buddies.enabled()
                     if db.q1("SELECT id FROM buddy_transfers WHERE buddy_id=? AND remote_album=? AND status IN ('queued','downloading','waiting','importing','blocked')",(bid,album['id'])):
@@ -50,7 +52,8 @@ def run(artists,settings,report_id=None):
                     pending=db.q("SELECT manifest FROM buddy_transfers WHERE status IN ('queued','downloading','waiting','importing','blocked')")
                     if any((db.jload(row['manifest'],{}).get('album') or {}).get('mbid')==record['mbid'] for row in pending):
                         result['already_queued']+=1;continue
-                    tracks=[track for track in record['tracks'] if track['available'] and not track['owned']]
+                    tracks=[track for track in record['tracks'] if track['available'] and
+                            (not track['owned'] or (settings.get('upgrades') and track.get('upgrade_available')))]
                     if not tracks:result['owned']+=1;continue
                     if any(track.get('edition_mismatch') for track in tracks):raise ValueError('Different edition; choose songs from this album manually')
                     buddies.queue_transfer(bid,{**settings,'album_id':album['id'],'track_ids':[track['id'] for track in tracks]})

@@ -1,0 +1,19 @@
+[Unit]
+Description=AudarrSync receive-only library mirror
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=audarrsync
+ExecStart=/opt/audarrsync/venv/bin/audarrsync --config /var/lib/audarrsync run
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/audarrsync /srv/audarrsync
+
+[Install]
+WantedBy=multi-user.target

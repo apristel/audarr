@@ -87,7 +87,7 @@ test('connection status retries after a temporary error and stops polling after 
 });
 test('rendering an empty connected page never starts a transfer or shares any music',async()=>{
   const f=fixture();f.ctx.S.config.buddies.enabled=true;await f.render();
-  assert.ok(f.requests.every(r=>r[0]==='GET'));assert.match(f.nodes['#main'].innerHTML,/Copies are always manual/);
+  assert.ok(f.requests.every(r=>r[0]==='GET'));assert.match(f.nodes['#main'].innerHTML,/You control every connection/);
 });
 
 test('creating and joining require a private buddy name before submitting',async()=>{

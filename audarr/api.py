@@ -1040,6 +1040,40 @@ def music_collection_delete(h, q, b, cid):
 
 
 # ================================================================== search / releases
+@route('GET', '/library/health')
+def library_health_report(h, q, b):
+    from . import library_health
+    return library_health.report(q.get('category', ''), q.get('term', ''), max(0, _int(q.get('offset'), 0)))
+
+
+@route('POST', '/library/health/scan')
+def library_health_scan(h, q, b):
+    from . import library_health
+    return library_health.enqueue()
+
+
+@route('PUT', '/album/{alid}/edition-preference')
+def album_edition_preference(h, q, b, alid):
+    from . import editions
+    alid = _int(alid)
+    if not db.q1('SELECT id FROM albums WHERE id=?', (alid,)): raise ApiError(404, 'Album not found')
+    value = editions.policy(b)
+    db.update('albums', alid, {'edition_policy': db.json_dumps(value)})
+    return value
+
+
+@route('GET', '/album/{alid}/edition-preview')
+def album_edition_preview(h, q, b, alid):
+    from . import editions
+    return editions.preview(_int(alid), q.get('release_mbid', ''))
+
+
+@route('GET', '/album/{alid}/search-explanation')
+def album_search_explanation(h, q, b, alid):
+    saved = db.q1('SELECT value FROM meta WHERE key=?', ('search_explanation_' + str(_int(alid)),))
+    return db.jload(saved['value'], {}) if saved else {}
+
+
 @route('GET', '/search/usenet')
 def search_usenet(h,q,b):
     if config.library_only():raise ApiError(409,'Usenet searches are off in Library Only mode.')
@@ -1165,6 +1199,42 @@ def buddy_copy_report(h,q,b,report_id):
 @route('POST', '/buddies/join')
 def buddy_join(h, q, b):
     return buddies.join(b)
+
+
+@route('GET', '/buddies/{bid}/sync')
+def buddy_sync_get(h,q,b,bid):
+    from . import buddy_sync
+    return buddy_sync.get(bid)
+
+
+@route('GET', '/sync/client/windows')
+def sync_windows_download(h,q,b):
+    path=os.path.join(WEB,'AudarrSyncSetup.exe')
+    if not os.path.isfile(path):raise ApiError(503,'The AudarrSync Windows installer is not included in this build yet.')
+    with open(path,'rb') as stream:raw=stream.read()
+    return raw,'application/vnd.microsoft.portable-executable',{'Content-Disposition':'attachment; filename="AudarrSyncSetup-0.1.0-preview.exe"','Cache-Control':'no-store'}
+
+
+@route('GET', '/sync/client/python')
+def sync_python_download(h,q,b):
+    path=os.path.join(WEB,'audarrsync-0.1.0.dev1-py3-none-any.whl')
+    if not os.path.isfile(path):raise ApiError(503,'The AudarrSync server package is not included in this build yet.')
+    with open(path,'rb') as stream:raw=stream.read()
+    return raw,'application/octet-stream',{'Content-Disposition':'attachment; filename="audarrsync-0.1.0.dev1-py3-none-any.whl"','Cache-Control':'no-store'}
+
+
+@route('PUT', '/buddies/{bid}/sync')
+def buddy_sync_save(h,q,b,bid):
+    from . import buddy_sync
+    return buddy_sync.save(bid,b)
+
+
+@route('POST', '/buddies/{bid}/sync/check')
+def buddy_sync_check(h,q,b,bid):
+    from . import buddy_sync
+    policy=buddy_sync.get(bid)
+    if not policy['enabled']:raise ApiError(409,'Enable BuddySync for this buddy first')
+    return {'id':jobs.enqueue('BuddySync',{'buddy_id':int(bid)})}
 
 
 @route('POST', '/buddies/{bid}/approve')

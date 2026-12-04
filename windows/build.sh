@@ -16,7 +16,7 @@ fetch "https://www.7-zip.org/a/7z$SEVENZIP-x64.exe" "7zip.exe"
 fetch "https://github.com/winsw/winsw/releases/download/v$WINSW/WinSW-x64.exe" "winsw.exe"
 
 rm -rf stage && mkdir -p stage/app stage/tools
-cp -r "$ROOT/audarr" "$ROOT/web" stage/app/
+cp -r "$ROOT/audarr" "$ROOT/audarr_protocol" "$ROOT/web" stage/app/
 python3 -m pip install --target stage/app --no-compile --only-binary=:all: \
   --platform win_amd64 --python-version 3.13 --implementation cp --abi cp313 -r "$ROOT/requirements.txt"
 find stage/app -name __pycache__ -prune -exec rm -rf {} +

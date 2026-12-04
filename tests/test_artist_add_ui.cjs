@@ -23,6 +23,7 @@ function fixture() {
     POST:async(url,body)=>{requests.push({url,body});return {id:7,name:'Example',refresh_command_id:12};}
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/library.js'),'utf8'),context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/library-care.js'),'utf8'),context);
   context.artistDownloadChoices = (...args)=>picks.push(args);
   context.addArtistModal({name:'Example',mbid:'example'});
   return {context,fields,button,requests,picks};

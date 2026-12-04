@@ -4,7 +4,7 @@ Built from a year of real-world misgrabs: TV episodes named after albums, single
 "feat." appearances, another album by the same band, malware .exe "FLAC"s, per-file indexer results."""
 import re
 
-from . import quality
+from . import quality, editions
 from .util import credit_names, fold, tokens
 
 VIDEO = re.compile(
@@ -43,6 +43,11 @@ class Decision:
         r = dict(self.release)
         r.update({'quality': self.quality, 'quality_title': quality.title(self.quality), 'score': round(self.score, 1),
                   'rejections': self.rejections, 'approved': self.approved})
+        r['explanation'] = {
+            'outcome': 'Suitable for automatic selection' if self.approved else 'Not selected automatically',
+            'reasons': self.rejections or ['Artist and album matched; quality and safety checks passed.'],
+            'ranking': 'Quality first, then edition preference, title confidence, size, grabs and age.',
+        }
         return r
 
 
@@ -285,9 +290,12 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
     if re.search(r'\b(vinyl|lp)\b', ft) and quality.lossless(d.quality):
         d.score -= 5                                   # vinyl rips: more often noisy/odd track splits
     d.score -= min(release.get('age_days') or 0, 3650) / 365.0
+    editions.apply(d, album)
+    d.release = dict(d.release, edition=editions.explain(title, album))
     d.approved = not d.rejections
     return d
 
 
 def rank(decisions):
-    return sorted(decisions, key=lambda d: (d.approved, d.score), reverse=True)
+    return sorted(decisions, key=lambda d: (d.approved, quality.rank(d.quality),
+                  d.release.get('edition', {}).get('matches', True), d.score), reverse=True)

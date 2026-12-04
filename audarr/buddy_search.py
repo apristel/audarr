@@ -35,6 +35,7 @@ def connected(term):
     online=[]
     for row in rows:
         peer=buddies.public(row)
+        if peer.get('kind')=='sync' or 'sync-client-v1' in peer.get('compatibility',{}).get('capabilities',[]):continue
         item={'id':row['id'],'name':peer['name'],'online':peer['online'],'artists':[],'albums':[],'songs':[],'error':''}
         result['buddies'].append(item)
         if peer['online']:online.append(item)
