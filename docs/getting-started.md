@@ -2,7 +2,7 @@
 
 ## Windows upgrade from 0.9.10 or earlier
 
-Manually run [AudarrSetup-0.9.11.exe](https://github.com/apristel/audarr/releases/download/v0.9.11/AudarrSetup-0.9.11.exe) over your existing installation once. Keep the existing installation and data folders. The installer preserves your library, settings and connections. Use in-app updates from 0.9.11 onward.
+Manually run [AudarrSetup-0.9.12.exe](https://github.com/apristel/audarr/releases/download/v0.9.12/AudarrSetup-0.9.12.exe) over your existing installation once. Keep the existing installation and data folders. The installer preserves your library, settings and connections. Use in-app updates from 0.9.11 onward.
 
 If the old updater is stuck at “already installing,” open Windows Services (`Win + R`, `services.msc`) and restart **Audarr**, then run the downloaded installer. Restarting clears the old state; it does not install an update. For sign-in mode, sign out and back into Windows first.
 
@@ -20,7 +20,7 @@ Choose the music folder visible to the computer running Audarr. In Docker, use t
 
 ## Library Only mode
 
-Enable **Settings → General → Library Only mode** to organize and play your existing music without configuring indexers or download clients. Importing, organizing, metadata, artwork, playback, CD ripping, YouTube browsing and Buddies remain available.
+Enable **Settings → Library Only → Use Library Only mode** to organize and play existing music without configuring indexers or download clients. Importing, organizing, renaming, metadata, artwork and playback remain available. Calendar, Discover, YouTube and CD ripping are hidden/off by default in this mode; enable each individually on the same settings page. Globally enabled Buddies remains available for browsing, manual copies and top-bar search unless turned off here. See the [Library Only guide](library-only.md).
 
 Release-search/download controls and missing-download acquisition pages are hidden. Automatic/manual release acquisition and download-client polling are paused. Existing monitoring and connection settings are retained so you can switch back. Downloads already in another application are not cancelled; switch back to resume their automatic handling, or use local import tools.
 
@@ -36,7 +36,7 @@ The top search groups local artist, album and song matches. Artist aliases and a
 
 ## Buddy Browser
 
-Enable Buddies in General and name connections during setup. The Buddy Browser combines shared artists from all active buddies, or filters to one buddy. Every result names its source; the same artist can appear from multiple sources. Each library loads independently, with retry and per-buddy pagination. Nothing copies until you choose it, and each buddy’s sharing policy still applies.
+Enable Buddies in General and name connections during setup. The Buddy Browser combines shared artists from all active buddies, or filters to one buddy. Every result names its source; the same artist can appear from multiple sources. Each library loads independently, with retry and per-buddy pagination. Select artists across loaded pages and sources, then choose **Copy selected artists…**. Copies prepare in the background with a saved report. Album and song selection remain available. Nothing copies until you confirm it, and each buddy’s sharing policy still applies.
 
 ## Album artwork and embedding
 

@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.11-9a7be6?style=flat-square" alt="v0.9.11">
+  <img src="https://img.shields.io/badge/version-0.9.12-9a7be6?style=flat-square" alt="v0.9.12">
 </p>
 
 <p align="center">
@@ -87,7 +87,14 @@ The rest follows from getting the artist right:
 
 ## Features
 
-### New in 0.9.11
+### New in 0.9.12
+
+- Select multiple buddy artists and copy their available music in the background, with saved copy reports.
+- Search local artists, albums and songs first, then buddy libraries, with source labels and Copy actions. Download mode offers an explicit Usenet fallback when there are no library matches.
+- **Settings → Library Only** controls optional features individually. Calendar, Discover, YouTube and CD ripping are off by default in this mode; enabled Buddies remains searchable. The top bar stays within your libraries.
+- A wider, responsive Buddy Browser filter. [Library Only guide](docs/library-only.md)
+
+### Library and setup features
 
 - Optional, resumable **setup wizard**, including Lidarr migration guidance and connection tests.
 - **Library Only mode** without download nags or automatic release searches.
@@ -101,7 +108,7 @@ The rest follows from getting the artist right:
 
 ### Windows upgrade notice: 0.9.10 and earlier
 
-**Manually run [AudarrSetup-0.9.11.exe](https://github.com/apristel/audarr/releases/download/v0.9.11/AudarrSetup-0.9.11.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
+**Manually run [AudarrSetup-0.9.12.exe](https://github.com/apristel/audarr/releases/download/v0.9.12/AudarrSetup-0.9.12.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
 
 If the old updater is stuck at “already installing,” press **Win + R**, enter **services.msc**, find **Audarr**, and choose **Restart**, then run the downloaded installer. Restarting alone does not install the update. Sign-in mode users can sign out and back into Windows first.
 

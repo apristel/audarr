@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.12] — 2026-12-04
 
 - Select up to 100 shared artists in Buddy Browser, including selections across buddies, filters and loaded pages, then explicitly copy their available music. Preparation runs on the durable command queue; existing songs and already queued albums are skipped, per-artist errors are reported, and the latest report can be reopened. Album and individual-song copy controls remain available.
 - The top bar searches local artists, albums and songs first, then enabled buddy libraries. Shared results identify their source and offer Copy actions. A selected song opens only that song's selection. Offline peers and older peers with artist-only search are identified; a short search timeout does not disconnect a transfer.
@@ -8,6 +8,12 @@
 - Settings → Library Only now controls optional pages. Calendar, Discover, YouTube Music and CD ripping are hidden/off by default in this mode; each can be enabled individually. Buddies remains available when globally enabled, unless turned off here. Hidden optional pages are also blocked by their API routes. Importing, organization, renaming, artwork, playback and local library checks remain available.
 - Library Only top-bar search includes enabled buddy libraries and never offers MusicBrainz or Usenet lookup. Broader MusicBrainz metadata functions for the existing library remain available.
 - Widen and responsively wrap the Buddy Browser filter so its placeholder remains readable.
+
+### Upgrade
+
+Windows 0.9.11: use **System → Updates**. Windows 0.9.10 or earlier: manually run [AudarrSetup-0.9.12.exe](https://github.com/apristel/audarr/releases/download/v0.9.12/AudarrSetup-0.9.12.exe) over your existing installation once, keeping the same installation and data folders. The old updater cannot repair its own launch failure. Docker: pull `ghcr.io/apristel/audarr:0.9.12` (or `:latest`) and recreate with the same mounts.
+
+Update both buddies for album/song search; older buddies remain compatible and provide artist results. Existing monitoring, integration settings and sharing policies are preserved. Library Only users will initially see fewer optional pages; enable them individually in **Settings → Library Only**.
 
 ## [0.9.11] — 2026-12-04
 
@@ -328,7 +334,8 @@ First public release.
 - Remote CD ripping with AccurateRip.
 - PWA with a phone layout, REST API, NZBGet/SABnzbd, Newznab/Prowlarr, backups.
 
-[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.11...main
+[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.12...main
+[0.9.12]: https://github.com/apristel/audarr/compare/v0.9.11...v0.9.12
 [0.9.11]: https://github.com/apristel/audarr/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/apristel/audarr/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/apristel/audarr/compare/v0.9.8...v0.9.9
