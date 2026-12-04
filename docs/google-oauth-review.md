@@ -8,10 +8,10 @@ without access to the project owner's home network and without configuring Googl
 
 ## Isolated Docker preview
 
-The review image is public and can be pulled without GitHub authentication. It is a preview, not the stable release.
+The review image is public and can be pulled without GitHub authentication. The same sign-in flow is included in Audarr 0.9.9.
 
 ```sh
-docker run -d --name audarr-google-review -p 127.0.0.1:8690:8690 -v audarr-google-review:/config ghcr.io/apristel/audarr:0.9.9-preview-ed15241 python -m audarr --no-jobs
+docker run -d --name audarr-google-review -p 127.0.0.1:8690:8690 -v audarr-google-review:/config ghcr.io/apristel/audarr:0.9.9 python -m audarr --no-jobs
 ```
 
 Open **http://127.0.0.1:8690/#/youtube** on the machine running Docker. A fresh local installation does not need an
@@ -21,8 +21,7 @@ needed to test this integration. The `--no-jobs` option leaves unrelated backgro
 1. Open **YouTube Music**, then **Connect with Google** and **Sign in with Google**.
 2. Open **Continue on Google**, or visit **https://www.google.com/device**, and enter the displayed device code.
 3. Choose an authorized Google test account with YouTube likes and/or owned playlists.
-4. Google's unverified-app screen is expected while the sensitive scope is under review. The Google Cloud project
-   remains **In production** with an **External** audience.
+4. Complete Google's consent flow. Audarr's branding and read-only data access are verified. The Google Cloud project remains **In production** with an **External** audience.
 5. Expand the permission details. The only requested scope is **https://www.googleapis.com/auth/youtube.readonly**.
 6. Approve the connection and return to Audarr. It checks for completion and reads library metadata automatically.
 7. Use the **Browse** selector to view **Liked songs** or an owned playlist. **Refresh library** refreshes metadata.
@@ -52,6 +51,4 @@ encrypted into a sealed credential returned to that Audarr instance. No Google p
 - [Shared authorization service source](../services/google-signin/)
 - [Read-only API reader](../audarr/youtube_readonly.py)
 
-The fresh-install flow, read-only library read, return-to-app behavior, and local logout were rechecked on
-November 30, 2026. Branding has been approved; sensitive data-access review remains pending. No claim of unrestricted
-public Google access is made while review is pending.
+Google's Verification Center confirmed verified branding and data access on December 4, 2026. The fresh-install flow, read-only library read, return-to-app behavior, refresh, and local logout were demonstrated in a continuous live recording on December 2, 2026.

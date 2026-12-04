@@ -405,9 +405,8 @@ class WindowsSafety(unittest.TestCase):
 
 class Mojibake(unittest.TestCase):
     def test_latin1_filename(self):
-        import os as _os
         from audarr.util import fix_mojibake, title_match
-        name = _os.fsdecode(b'Justin Timberlake - Justified - 01 - Se\xf1orita (Produced By The Neptunes).flac')
+        name = b'Justin Timberlake - Justified - 01 - Se\xf1orita (Produced By The Neptunes).flac'.decode('utf-8', 'surrogateescape')
         info = tags.from_filename(name)
         self.assertEqual(info['track'], 1)
         self.assertIn('Señorita', info['title'])

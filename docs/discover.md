@@ -1,4 +1,4 @@
-# Discover (0.9.9 preview)
+# Discover
 
 Discover suggests artists without adding them, turning on monitoring, or starting downloads.
 No extra account, API key, or YouTube connection is needed.

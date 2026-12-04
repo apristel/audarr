@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.8-9a7be6?style=flat-square" alt="v0.9.8">
+  <img src="https://img.shields.io/badge/version-0.9.9-9a7be6?style=flat-square" alt="v0.9.9">
 </p>
 
 <p align="center">
@@ -70,6 +70,14 @@ The rest follows from getting the artist right:
 <td width="50%"><img src="docs/screenshots/naming.jpg" alt="Naming"><br><b>Naming with live examples</b> — tokens like <code>{Artist Name} - {Album Title} - {track:00} - {Track Title}</code>, previewed as you type.</td>
 <td width="50%"><img src="docs/screenshots/wanted.jpg" alt="Wanted"><br><b>Wanted</b> — missing albums, cutoff upgrades and wrong files, each with one-click search.</td>
 </tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/buddies.jpg" alt="Audarr Buddies private library sharing"><br><b>Audarr Buddies</b> — share your whole library or selected artists with a trusted friend, with encrypted outbound connections and automatic reconnection.</td>
+<td width="50%"><img src="docs/screenshots/youtube-library.jpg" alt="YouTube Music liked songs and playlists in Audarr"><br><b>Your YouTube Music library</b> — browse likes and owned playlists, filter songs, and match artists before choosing any downloads.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/google-signin.jpg" alt="Built-in read-only Google sign-in"><br><b>Connect with Google</b> — built-in, verified read-only sign-in. No Google Cloud setup or cookie copying.</td>
+<td width="50%"><img src="docs/screenshots/buddy-sharing.jpg" alt="Choosing which artists to share with an Audarr buddy"><br><b>Your sharing choices</b> — choose a separate sharing policy for each buddy. Nothing is shared until you choose it.</td>
+</tr>
 </table>
 
 <p align="center"><img src="docs/screenshots/phones.png" alt="Audarr on a phone" width="80%"><br>
@@ -83,19 +91,19 @@ The rest follows from getting the artist right:
 seek and volume controls, previous/next and a play queue. Playback continues as you browse Audarr.
 Uses your existing Audarr login and streams original files; browser format support applies (no transcoding).
 
-**Audarr Buddies (0.9.9 preview)** — invite someone you trust, share your entire library or selected artists,
+**Audarr Buddies** — invite someone you trust, share your entire library or selected artists,
 and browse and manually copy artists, albums or individual songs. Outbound encrypted relay connections need no
 public Audarr address or router changes. Off by default, with the tab hidden until enabled in Settings → General.
 See the [Buddies guide](docs/buddies.md).
 
-**Discover (0.9.9 preview)** — personalized artist suggestions, artists from saved playlists, and more adventurous
+**Discover** — personalized artist suggestions, artists from saved playlists, and more adventurous
 connections, with portraits, album previews, custom inspirations, and reversible dismissals. Works without a YouTube
 connection or another API key. Browsing never starts downloads. See the [Discover guide](docs/discover.md).
 
 **Choose songs and browse YouTube Music** — choose individual songs from an artist or album and review releases before downloading;
 import and browse YouTube Music likes and playlists without starting downloads.
-See the [song selection and YouTube Music guide](docs/song-selection-youtube-preview.md) for behavior, Google setup and limitations.
-Google sign-in requires a server owner's OAuth client and imports music-category likes and owned playlists with read-only access.
+See the [song selection and YouTube Music guide](docs/song-selection-youtube-preview.md) for connection steps and API limitations.
+**Google-verified sign-in is built in.** Choose **Connect with Google**, copy the short code, and approve read-only access on Google's page. No Google Cloud account, app registration, client secret, or browser cookies are needed. Audarr imports music-category likes and playlists you own; you choose what happens next.
 Docker and Windows include the dependencies; source installs can use `pip install -r requirements.txt`.
 
 **Library** — poster & table views, sorting, filters · mass editor with *Select all* and *monitor all / missing / none*

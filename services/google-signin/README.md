@@ -5,12 +5,9 @@ Their server uses `audarr/youtube_shared.py`; library requests bypass this servi
 
 ## Public availability
 
-As of November 30, 2026, the service is deployed at `https://audarr-auth.asecomputerrepair.com`.
-Fresh-install authorization, read-only library reading, encrypted credential renewal, and local logout have been
-tested with the project owner's Google account. Google has verified and published Audarr's branding; the
-`youtube.readonly` data-access verification request has been submitted and is under review. This is not yet
-approval for unrestricted public access. Version 0.9.9 remains a draft until that review and the public-account
-checks are complete. The release workflow refuses to publish a version still marked Unreleased in the changelog.
+As of December 4, 2026, Google has verified Audarr's branding and `youtube.readonly` data access. The service is deployed at `https://audarr-auth.asecomputerrepair.com` and shared sign-in is included in Audarr 0.9.9. People installing Audarr do not create Google Cloud projects or supply app credentials.
+
+Fresh-install authorization, read-only library reading, encrypted credential renewal, and local logout have been tested with the project owner's Google account. Google verification is confirmed in the project's Verification Center. This approval is distinct from testing every account type; account eligibility and API quotas remain controlled by Google.
 
 The Worker forwards only device authorization and token renewal to fixed Google OAuth endpoints. Device codes
 and refresh credentials are wrapped with AES-256-GCM, bound to the client ID, scope and purpose. Refresh grants

@@ -1,7 +1,7 @@
 # Song selection and YouTube Music
 
 Song selection and library imports are available in Audarr 0.9.8, built on the stable 0.9.7 behavior.
-Shared Google sign-in is prepared for 0.9.9 and remains gated on the public-availability checks below.
+Audarr 0.9.9 includes Google-verified, shared read-only sign-in. People installing Audarr do not need a Google Cloud project or their own app credentials.
 
 ## Choose one or more songs
 
@@ -50,7 +50,7 @@ Google client secret; configure and reconnect after restoring or moving to anoth
 
 ### Connect with Google
 
-For the shared sign-in release, choose **Connect with Google → Sign in with Google**, copy the displayed code,
+Choose **Connect with Google → Sign in with Google**, copy the displayed code,
 and complete approval on Google's page. Audarr then imports the available library automatically. People installing
 Audarr do not create a Google Cloud project, register an app, or supply a client secret.
 
@@ -59,11 +59,7 @@ from Google to the user's Audarr server. Google's refresh credential is encrypte
 opaque connection credential stored only on that server; the service does not keep a user-credential database.
 See the [privacy policy](https://apristel.github.io/audarr/privacy.html).
 
-**Public availability gate:** the shared service must be deployed with its secrets and rate-limit bindings, and the
-Google registration must allow public access. Google's sensitive-scope verification and any applicable user caps
-are controlled by Google. A local mock test is not proof that arbitrary Google accounts can sign in. See the
-[maintainer deployment guide](../services/google-signin/README.md); do not publish this as unrestricted public sign-in
-until the documented fresh-install, non-test-account check succeeds.
+**Verified shared sign-in:** Google has verified Audarr's branding and `youtube.readonly` data access. The shared service is deployed, so normal installations can use **Connect with Google** directly. Google still controls account eligibility and API quotas. Maintaining the shared service is the project's responsibility; users do not deploy it. See the [maintainer deployment guide](../services/google-signin/README.md).
 
 ### Advanced: use your own Google app
 

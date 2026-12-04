@@ -30,6 +30,11 @@ def wait_install(limit=5):
 
 class Updates(unittest.TestCase):
     def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='audarr-update-test-')
+        self.addCleanup(self.temp.cleanup)
+        directory = mock.patch.object(config, 'CONFIG_DIR', self.temp.name)
+        directory.start()
+        self.addCleanup(directory.stop)
         try:
             os.remove(updates._file())
         except OSError:

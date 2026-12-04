@@ -1,4 +1,4 @@
-# Audarr Buddies (0.9.9 preview)
+# Audarr Buddies
 
 Buddies lets two people browse the music they choose to share and manually copy artists,
 albums, or selected songs into their own Audarr libraries.

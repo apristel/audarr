@@ -103,7 +103,7 @@
     <a class="btn primary" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Get Audarr</a>
     <a class="btn" href="https://github.com/apristel/audarr"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>View on GitHub</a>
   </div>
-  <div class="meta">Free &amp; open source (GPL-3.0) · Docker · Unraid · Windows · version 0.9.8</div>
+  <div class="meta">Free &amp; open source (GPL-3.0) · Docker · Unraid · Windows · version 0.9.9</div>
   <div class="shot"><img src="demo.gif" alt="Audarr: library, artist page, album files and a verified CD rip" loading="eager"></div>
 </div></header>
 
@@ -124,13 +124,42 @@
 
 <section id="features" style="padding-top:20px"><div class="wrap">
   <h2>Choose the songs you want</h2>
-  <p class="sub">New in 0.9.8: select individual tracks and bring your YouTube favorites into the same manual download flow.</p>
+  <p class="sub">Choose individual tracks, connect your YouTube Music library, and explore music with friends.</p>
   <div class="grid" style="margin-bottom:40px">
     <article class="card"><span class="tag">Song selection</span><h3>One song, or a whole shortlist</h3><p>Open an artist or album, filter its songs, select one or several, then review Usenet releases before downloading. Only the selected songs enter your library. Packed NZBs may still require the full release download.</p></article>
     <article class="card"><span class="tag">YouTube Music</span><h3>Your favorites, ready to browse</h3><p>Import liked-song and playlist exports, or connect with Google to browse music likes and playlists you own. Filter, find artists, and choose what to download. Importing and refreshing never start downloads.</p></article>
-    <article class="card"><span class="tag">Read-only access</span><h3>A code, a click, connected</h3><p>Copy a short code, finish sign-in at Google, and Audarr refreshes automatically. No cookie copying. Log out whenever you want and keep your imported library. Server owners configure a Google OAuth client once.</p></article>
+    <article class="card"><span class="tag">Read-only access</span><h3>A code, a click, connected</h3><p>Copy a short code, finish sign-in at Google, and Audarr refreshes automatically. No cookie copying. Log out whenever you want and keep your imported library. Google-verified sign-in is built in. No Google Cloud project, app registration, or client secret needed.</p></article>
   </div>
-  <p class="sub">Google's read-only API includes liked music videos and owned playlists. Some playlists saved from other creators and song details need file import. <a href="https://github.com/apristel/audarr/blob/main/docs/song-selection-youtube-preview.md">Setup and limitations</a> · <a href="https://github.com/apristel/audarr/releases/tag/v0.9.8">What's new in 0.9.8</a></p>
+  <p class="sub">Google's read-only API includes liked music videos and owned playlists. Some playlists saved from other creators and song details need file import. <a href="https://github.com/apristel/audarr/blob/main/docs/song-selection-youtube-preview.md">Setup and limitations</a> · <a href="https://github.com/apristel/audarr/releases/tag/v0.9.9">What's new in 0.9.9</a></p>
+  <div class="feature" id="youtube-music">
+    <div class="txt"><span class="tag">YouTube Music</span><h3>Your favorites, one simple sign-in</h3>
+      <p>Connect with Google, copy a short code, and your music likes and owned playlists appear in Audarr. Google-verified read-only access is built in. No Google Cloud setup. No browser cookies.</p>
+      <p>Browse and filter songs, match artists, and decide what belongs in your library. Connecting or refreshing never starts downloads. <a href="https://github.com/apristel/audarr/blob/main/docs/song-selection-youtube-preview.md">Connection guide and API limitations</a></p></div>
+    <div class="img"><img src="screenshots/youtube-library.jpg" width="921" height="1089" alt="Browsing YouTube Music liked songs and playlists in Audarr" loading="lazy"></div>
+  </div>
+  <div class="feature flip">
+    <div class="txt"><span class="tag">Connect with Google</span><h3>A code, a click, connected</h3>
+      <p>Finish sign-in on Google's own page. Audarr never sees your Google password. Your server reads library metadata directly from Google, and you can log out while keeping saved collections.</p>
+      <p>Optional custom Google app credentials remain under Advanced for people who want to use their own registration.</p></div>
+    <div class="img"><img src="screenshots/google-signin.jpg" width="931" height="948" alt="Audarr's built-in Google sign-in dialog explaining read-only access" loading="lazy"></div>
+  </div>
+  <div class="feature" id="buddies">
+    <div class="txt"><span class="tag">Audarr Buddies</span><h3>Good music travels.</h3>
+      <p>Link up with a trusted friend. Browse the music they share and manually copy an artist, an album, or selected songs into your library.</p>
+      <p>Connections travel outward through an encrypted relay, so neither instance needs to be open to the internet. Interrupted copies reconnect and resume automatically. Enable Buddies in Settings to reveal the tab. <a href="https://github.com/apristel/audarr/blob/main/docs/buddies.md">Meet Audarr Buddies</a></p></div>
+    <div class="img"><img src="screenshots/buddies.jpg" width="921" height="1402" alt="Audarr Buddies with an encrypted connection and shared artist library" loading="lazy"></div>
+  </div>
+  <div class="feature flip">
+    <div class="txt"><span class="tag">Your library, your choice</span><h3>Share everything. Or just a few favorites.</h3>
+      <p>Choose a separate sharing policy for each buddy: your entire library, selected artists, or nothing yet. Both people approve the connection, and copies are always manual.</p>
+      <p>Change sharing whenever you like. Your buddy cannot change your settings or delete your music.</p></div>
+    <div class="img"><img src="screenshots/buddy-sharing.jpg" width="931" height="948" alt="Selecting which artists a buddy can browse and copy" loading="lazy"></div>
+  </div>
+  <div class="grid" style="margin-bottom:70px">
+    <article class="card"><span class="tag">Discover</span><h3>Your next favorite artist</h3><p>Find similar artists, explore something different, or start from saved playlists. Shape recommendations with custom inspirations. Works without YouTube sign-in.</p></article>
+    <article class="card"><span class="tag">Listen</span><h3>Press play, keep browsing</h3><p>Play an album or an individual library track right in Audarr. A persistent player keeps your queue, seek and volume controls nearby. Browser format support applies.</p></article>
+    <article class="card"><span class="tag">Always current</span><h3>Leave the refresh button alone</h3><p>Activity badges, album progress and background views update as work happens. A Check now button makes checking for new releases easy.</p></article>
+  </div>
   <div class="feature">
     <div class="txt"><span class="tag">Interactive search</span><h3>Search that explains itself</h3>
       <p>Every release gets a score, a quality and — when it's rejected — the reason in plain English: a TV episode named like the album, a single, a VA compilation, another album by the same band, password-protected junk.</p>

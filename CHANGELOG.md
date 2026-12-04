@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.9] — Unreleased
+## [0.9.9] — 2026-12-04
 
 - Play library albums and individual songs directly in the web UI. A persistent player keeps music playing while browsing, with seek, volume, previous/next and an album queue. Streaming uses the existing login and supports byte-range seeking; original files remain unchanged. Browser-supported formats play directly without transcoding.
 - Artist search retries now finish within the web request budget and explain whether public MusicBrainz or a custom search service is unavailable. A retry button preserves the search; local metadata lookups remain independent.
@@ -21,8 +21,7 @@
 - Adding an artist defaults to all albums, with choices to pick albums or individual songs from an album.
   Album and song pickers wait for the discography and do not start searches until the user makes a choice.
 
-- Shared Google sign-in defaults for new installations; custom Google app registration moves under Advanced.
-  Public release is gated on deploying the sign-in service and completing Google's public-access requirements.
+- **Google-verified sign-in, built in.** Connect YouTube Music without creating a Google Cloud project, registering an app, copying browser cookies, or supplying a client secret. The shared service is deployed and Google has verified read-only data access. Custom Google app registration remains optional under Advanced.
 - A prominent **Check now** button appears beside the Updates heading, with checking feedback and error handling.
 - Updates refreshes older cached release information after an upgrade and no longer labels old notes as this release.
 - Removed the outdated “New in 0.9.1” label from the website and added the integration privacy policy.
@@ -263,7 +262,9 @@ First public release.
 - Remote CD ripping with AccurateRip.
 - PWA with a phone layout, REST API, NZBGet/SABnzbd, Newznab/Prowlarr, backups.
 
-[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.4...main
+[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.9...main
+[0.9.9]: https://github.com/apristel/audarr/compare/v0.9.8...v0.9.9
+[0.9.8]: https://github.com/apristel/audarr/releases/tag/v0.9.8
 [0.9.4]: https://github.com/apristel/audarr/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/apristel/audarr/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/apristel/audarr/compare/v0.9.1...v0.9.2
