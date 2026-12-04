@@ -5,6 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "nsDialogs.nsh"
 !include "WinMessages.nsh"
+!include "FileFunc.nsh"
 
 !ifndef VERSION
   !define VERSION "0.0.0"
@@ -53,6 +54,7 @@ Var Mode            ; "service" | "signin"
 Var RadLocal
 Var RadNas
 Var BoldFont
+Var CommandLineArgs
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -69,6 +71,22 @@ Function .onInit
     ${ElseIf} ${FileExists} "$SMSTARTUP\Audarr.lnk"
       StrCpy $Mode "signin"
     ${EndIf}
+  ${EndIf}
+  ${GetParameters} $CommandLineArgs
+  ClearErrors
+  ${GetOptions} $CommandLineArgs "/MODE=" $1
+  ${IfNot} ${Errors}
+    ${If} $1 != "service"
+    ${AndIf} $1 != "signin"
+      SetErrorLevel 1
+      Abort "Invalid /MODE. Use /MODE=service or /MODE=signin."
+    ${EndIf}
+    StrCpy $Mode $1
+  ${EndIf}
+  ${If} ${Silent}
+  ${AndIf} $Mode == ""
+    SetErrorLevel 1
+    Abort "A fresh silent installation requires /MODE=service or /MODE=signin."
   ${EndIf}
 FunctionEnd
 
@@ -138,13 +156,14 @@ Function OpenAudarr
 FunctionEnd
 
 Function StopRunning
-  ; upgrade: stop a running service or sign-in copy before replacing files
-  IfFileExists "$INSTDIR\AudarrService.exe" 0 +3
-    nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" stop'
-    Sleep 1500
-  ; backtick-delimited so PowerShell keeps its own quotes; stops any Audarr python started from this install
-  nsExec::ExecToLog `powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -like '$INSTDIR\*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"`
-  Sleep 1500
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\installer-control.ps1 "installer-control.ps1"
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-control.ps1" -Action Stop -InstallDir "$INSTDIR" -DataDir "$APPDATA\Audarr" -Version "${VERSION}"'
+  Pop $0
+  ${If} $0 != 0
+    SetErrorLevel 1
+    Abort "Audarr could not stop safely. No program files were replaced. See C:\ProgramData\Audarr\logs\installer.log."
+  ${EndIf}
 FunctionEnd
 
 Section "-Audarr" SecCore
@@ -198,18 +217,33 @@ Section "-service" SecService
   Delete "$SMSTARTUP\Audarr.lnk"
   SetShellVarContext all
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" stop'
-  nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" uninstall'
-  nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" install'
+  ; Preserve the service identity and permissions on upgrade.
+  nsExec::ExecToLog '"$SYSDIR\sc.exe" query Audarr'
   Pop $0
   ${If} $0 != 0
-    SetErrorLevel 1
-    Abort "Audarr could not register its Windows service. Run the installer as administrator and retry."
+    nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" install'
+    Pop $0
+    ${If} $0 != 0
+      SetErrorLevel 1
+      Abort "Audarr could not register its Windows service. Run the installer as administrator and retry."
+    ${EndIf}
   ${EndIf}
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" start'
   Pop $0
   ${If} $0 != 0
     SetErrorLevel 1
     Abort "Audarr could not start its Windows service. Check the Audarr logs and Windows Services."
+  ${EndIf}
+SectionEnd
+
+Section "-verify" SecVerify
+  ${If} $Mode == "service"
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-control.ps1" -Action Verify -InstallDir "$INSTDIR" -DataDir "$APPDATA\Audarr" -Version "${VERSION}"'
+    Pop $0
+    ${If} $0 != 0
+      SetErrorLevel 1
+      Abort "Audarr was installed but did not start correctly. See C:\ProgramData\Audarr\logs\installer.log."
+    ${EndIf}
   ${EndIf}
 SectionEnd
 
