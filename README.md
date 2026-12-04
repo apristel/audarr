@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Audarr: library, artist, album files and a verified CD rip" width="100%">
+  <img src="docs/demo.gif" alt="Audarr 0.9.9 feature tour: library, song selection, Discover, verified Google sign-in, YouTube Music, Buddies and browser playback" width="100%">
 </p>
 
 ---
