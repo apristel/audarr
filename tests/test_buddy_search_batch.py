@@ -78,6 +78,17 @@ class SearchAndBatch(unittest.TestCase):
         report=buddy_batch._report(result['report_id'])
         self.assertEqual(report['failed'],1);self.assertEqual(report['owned'],1);self.assertEqual(len(report['artists']),2)
 
+    def test_selecting_the_same_album_from_two_buddies_queues_one_copy(self):
+        other={key:value for key,value in self.buddy.items() if key!='id'};other['room']='b'*64
+        second=db.insert('buddies',other)
+        def annotate(record):
+            for track in record['tracks']:track.update(owned=False,edition_mismatch=False)
+            return record
+        with mock.patch.object(buddies,'request',side_effect=lambda bid,method,args:buddies.serve_request(buddies.get(bid),method,args)),mock.patch.object(buddies,'annotate_album',side_effect=annotate):
+            message=buddy_batch.run([{'buddy_id':self.bid,'artist_id':self.artist},{'buddy_id':second,'artist_id':self.artist}],self.settings)
+        self.assertEqual(len(db.q('SELECT * FROM buddy_transfers')),1);self.assertIn('1 already queued',message)
+        with self.assertRaises(ValueError):buddy_batch._report('../config')
+
     def test_usenet_fallback_is_blocked_in_library_mode_and_never_leaks_download_urls(self):
         config.get('host')['library_only']=True
         with mock.patch.object(usenet_search,'http') as http:

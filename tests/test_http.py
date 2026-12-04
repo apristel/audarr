@@ -62,6 +62,16 @@ class Http(unittest.TestCase):
                 self.assertEqual(self.call('GET','/api/v1/discover')[0],200);recommendations.assert_called_once()
             self.assertEqual(self.call('GET','/api/v1/library/search?term=unknown')[0],200)
 
+    def test_copy_report_surfaces_a_failed_background_command(self):
+        from audarr import buddy_batch
+        report_id='a'*32
+        buddy_batch._report(report_id,{'state':'queued','artists':[]})
+        cid=db.insert('commands',{'name':'BuddyArtistCopy','body':json.dumps({'report_id':report_id}),'status':'failed','queued':db.now(),'message':'Root folder is unavailable'})
+        try:
+            code,body,_=self.call('GET','/api/v1/buddies/copy-report/'+report_id)
+            self.assertEqual(code,200);self.assertEqual(json.loads(body)['state'],'failed');self.assertIn('Root folder',json.loads(body)['message'])
+        finally:db.x('DELETE FROM commands WHERE id=?',(cid,))
+
     def test_artist_add_choices_wait_for_selection_but_default_searches_all(self):
         from audarr import metadata
         root = db.insert('root_folders', {'path': tempfile.mkdtemp(prefix='audarr-picks-')})

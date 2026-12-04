@@ -46,8 +46,10 @@ def wire():
 
 
 def enabled():
-    if not config.get('buddies')['enabled'] or not config.feature_enabled('buddies'):
+    if not config.get('buddies')['enabled']:
         raise ValueError('Enable Audarr Buddies in Settings first')
+    if not config.feature_enabled('buddies'):
+        raise ValueError('Buddies is off in Settings > Library Only')
 
 
 def validate_relay(url):
