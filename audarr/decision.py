@@ -58,6 +58,20 @@ def _contains_seq(hay, needle):
     return -1
 
 
+def _album_segment(title, artist_words, artist_position):
+    """Text after a clear separator following the artist we actually matched.
+
+    Checking the matched name before the separator avoids splitting Run-DMC
+    at its internal hyphen. Extra collaborators on that side are credits,
+    whereas 'Alabama 3 - Blues' names the album Blues, not Alabama's #3.
+    """
+    if not artist_words or artist_position is None or artist_position < 0: return None
+    for boundary in re.finditer(r'[-\u2013\u2014]', title):
+        if _contains_seq(tokens(title[:boundary.start()]), artist_words) == artist_position:
+            return tokens(title[boundary.end():])
+    return None
+
+
 def evaluate(release, artist, album, profile, other_titles=(), have_quality=None, blocklist=(), settings=None,
              expected_tracks=0):
     """release: {title,size,indexer,guid,grabs,age_days,...}. Returns a Decision."""
@@ -183,6 +197,16 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
         joined = ''.join(words)
         if hit < need and not (len(joined) >= 4 and joined in ''.join(rest if not self_titled else tl)):     # "E=MC²" vs "EMC2"
             d.reject('Album title not found')
+        segment = _album_segment(title, atoks, ap)
+        if segment is not None and not self_titled:
+            hits = sum(1 for word in core if word in set(segment))
+            if hits < need and not (len(joined) >= 4 and joined in ''.join(segment)):
+                d.reject('Album title not found after the artist credit')
+            position = _contains_seq(segment, words)
+            if position > 0:
+                allowed_prefix = NOISE | STOP | set(atoks) | set(tokens(album.get('artist_credit')))
+                extra = [word for word in segment[:position] if word not in allowed_prefix and not re.fullmatch(r'(?:19|20)\d{2}|\d+(?:st|nd|rd|th)|\d+(?:bit|khz|kbps)', word)]
+                if extra: d.reject('Additional album title before "%s"' % album.get('title'))
     alt = [w for w in words if w not in atoks]
     aq = next((i for i, w in enumerate(tl) if w in alt), None)
     if ap is not None and ap >= 0 and aq is not None and ap > aq and core and _contains_seq(rest, words) < 0:

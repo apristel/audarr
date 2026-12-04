@@ -150,6 +150,23 @@ class AlbumCredits(unittest.TestCase):
         self.assertEqual(details['rejected_releases'][0]['title'],d.release['title'])
         self.assertNotIn('private-api-key',json.dumps(details));self.assertNotIn('secret-guid',json.dumps(details))
 
+    def test_numeric_album_title_cannot_be_taken_from_a_different_artists_name(self):
+        for title in ('Alabama 3 - Blues (2016) FLAC','Alabama 3 - Step 13 (Deluxe) (2021) FLAC','Alabama 3 - The 12 Step Plan (2009) FLAC'):
+            self.assertFalse(self.check(title,'Alabama','#3','Alabama').approved,title)
+        self.assertTrue(self.check('Alabama - #3 - 1979 - FLAC','Alabama','#3','Alabama').approved)
+
+    def test_a_contained_title_is_not_the_christmas_album_with_a_longer_title(self):
+        wrong=self.check('Frank Sinatra-Christmas Songs By Sinatra-24BIT-192KHZ-WEB-FLAC-1994-OBZEN','Frank Sinatra','Songs by Sinatra','Frank Sinatra')
+        self.assertFalse(wrong.approved)
+        for title in ('Frank Sinatra-Songs By Sinatra-FLAC','Frank Sinatra-1947-Remastered-Songs By Sinatra-FLAC','Frank Sinatra-20th Anniversary Edition-Songs By Sinatra-FLAC'):
+            result=self.check(title,'Frank Sinatra','Songs by Sinatra','Frank Sinatra')
+            self.assertTrue(result.approved,(title,result.rejections))
+
+    def test_artist_hyphens_and_collaborators_remain_valid_at_the_separator(self):
+        for title,artist,album in [('Run-DMC-Raising Hell-1986-FLAC','Run-DMC','Raising Hell'),('Ryan Bingham And The Dead Horses-Junky Star-2010-FLAC','Ryan Bingham','Junky Star')]:
+            result=self.check(title,artist,album,artist)
+            self.assertTrue(result.approved,(title,result.rejections))
+
 
 class AlbumSearchFlow(unittest.TestCase):
     def setUp(self):

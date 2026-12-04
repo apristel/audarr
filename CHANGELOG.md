@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.15] — 2026-12-04
+
+- Tighten the album/artist separator check after reviewing previously blocked misgrabs. Do not mistake **Alabama 3 — Blues** for **Alabama — #3** by taking the album number from the artist’s name.
+- Reject a longer, different album title such as **Christmas Songs by Sinatra** when looking for **Songs by Sinatra**. Continue allowing dates and edition labels before the actual title, artist names containing hyphens, and collaborative artist credits.
+- Includes the 0.9.14 fixes for older indexer pages, collaborative album searches, detailed search history, request-limit cooldowns and retry scheduling. No database migration; existing monitoring, profiles, files and buddy connections are retained.
+
 ## [0.9.14] — 2026-12-04
 
 - Fix missed albums beyond the first 100 indexer results. Search both structured music and plain text forms when no usable release has been found, then follow older pages with bounded requests, deduplication and detection of indexers that ignore paging. Stop early on a release that passes the actual album decisions.
@@ -377,3 +383,4 @@ First public release.
 
 [0.9.13]: https://github.com/apristel/audarr/compare/v0.9.12...v0.9.13
 [0.9.14]: https://github.com/apristel/audarr/compare/v0.9.13...v0.9.14
+[0.9.15]: https://github.com/apristel/audarr/compare/v0.9.14...v0.9.15
