@@ -1,13 +1,11 @@
 # Changelog
 
-## [0.9.13] — Unreleased
-
-Public release is gated on final UI and companion checks.
+## [0.9.13] — 2026-12-04
 
 - Add an instance-wide buddy avatar under **Manage → Buddies → Your buddy image**. Upload or paste a JPEG, PNG or WebP, or load a public image URL; drag and zoom the circular crop before saving. Images are resized to 256 × 256, stripped of uploaded metadata, and included in normal database backups.
 - Share avatar updates and removals with approved buddies over the existing encrypted connection. Profiles refresh automatically on changes and reconnects. Invalid peer images are ignored without interrupting transfers; revoked buddies lose avatar access. Older peers retain their default icon until updated.
 - Extend the dashboard summary with safe buddy connection metadata, avatar revisions and Library Only feature flags. The companion Home Assistant integration can display avatars and live connection sensors without exposing Audarr credentials.
-- Home Assistant integration 0.1.8 adds combined/per-buddy library browsing, artist selection, album and individual-song copies with folder/profile review, saved preparation reports, progress, retry/resume and confirmed cancellation. These workflows stay entirely in HA. See [the companion integration](https://github.com/apristel/ha-audarr).
+- Home Assistant integration 0.1.8 adds combined/per-buddy library browsing, artist selection, album and individual-song copies with folder/profile review, saved preparation reports, progress, retry/resume and confirmed cancellation. These workflows stay entirely in HA. The integration also includes Audarr brand icons for the HA Marketplace. See [the companion integration](https://github.com/apristel/ha-audarr).
 - Fix search result icons overlapping section headings. Correct legacy buddy artist-search fallback for the error actually sent over older encrypted connections.
 - Feature Home Assistant prominently on the redesigned website, with new enlargable card screenshots. Animate the decorative record while honoring reduced-motion preferences.
 
