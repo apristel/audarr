@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 SCHEMA = [
     # ---- v1
@@ -156,6 +156,10 @@ SCHEMA = [
         total INTEGER DEFAULT 0, artist_id INTEGER, album_id INTEGER, title TEXT,
         created REAL, updated REAL);
     CREATE INDEX IF NOT EXISTS ix_buddy_transfer_status ON buddy_transfers(status);
+    """,
+    # ---- v14: local buddy nicknames, independent of the peer's instance name
+    """
+    ALTER TABLE buddies ADD COLUMN nickname TEXT NOT NULL DEFAULT '';
     """,
 ]
 

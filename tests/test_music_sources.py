@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from audarr import config, db, importer, music_sources, search, youtube_oauth
+from audarr import api, config, db, importer, metadata, music_sources, search, youtube_oauth
 from audarr.__main__ import seed
 
 
@@ -126,6 +126,60 @@ class MusicFeatures(unittest.TestCase):
         self.assertEqual(tracks[0]['matches'][0]['id'], self.track_ids[0])
         self.assertFalse(tracks[1]['matches'])
         self.assertNotIn('secret', db.q1('SELECT tracks FROM music_collections')['tracks'])
+
+    def test_aliases_album_credits_and_version_labels_match_without_auto_selecting_proposals(self):
+        db.update('artists', self.artist, {'aliases':json.dumps(['Former Name']), 'extra_names':json.dumps(['Stage Name'])})
+        db.update('albums', self.album, {'artist_credit':'Artist & Friends'})
+        music_sources.import_collections([{'id':'LM','tracks':[
+            {'title':'Dawn','artists':['Former Name']},
+            {'title':'Noon','artists':['Artist & Friends']},
+            {'title':'Dusk (Official Music Video)','artists':['Stage Name']},
+            {'title':'Dusk (Live)','artists':['Stage Name']},
+        ]}])
+        item = music_sources.collection(music_sources.collections()[0]['id'])
+        self.assertEqual(item['tracks'][0]['matches'][0]['id'], self.track_ids[0])
+        self.assertEqual(item['tracks'][1]['matches'][0]['id'], self.track_ids[1])
+        self.assertFalse(item['tracks'][2]['matches'])
+        self.assertEqual(item['tracks'][2]['suggested_matches'][0]['id'], self.track_ids[2])
+        self.assertNotIn('suggested_matches', item['tracks'][3])
+        self.assertIn({'credit':'Former Name','id':self.artist,'name':'Test Artist'}, item['artist_matches'])
+
+    def test_known_artist_alias_lookup_works_without_remote_musicbrainz(self):
+        db.update('artists', self.artist, {'aliases':json.dumps(['Former Name'])})
+        with mock.patch.object(metadata, 'search_artist', side_effect=AssertionError('must stay local')):
+            rows = api.artist_lookup(None, {'term':'Former Name', 'preferLocal':'true'}, None)
+        self.assertEqual(rows[0]['in_library'], self.artist)
+        self.assertEqual(rows[0]['name'], 'Test Artist')
+
+    def test_album_art_prefers_local_png_and_does_not_query_external_sources(self):
+        import base64
+        folder = Path(config.path('library', 'Test Artist', 'First Album'));folder.mkdir(parents=True)
+        image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nWQAAAAASUVORK5CYII=')
+        (folder/'cover.png').write_bytes(image)
+        with mock.patch('audarr.api.library.album_folder_on_disk', return_value=str(folder)), \
+             mock.patch('audarr.api.http') as http:
+            result = api.cover_album(None, {}, None, self.album)
+        self.assertEqual(result[:2], (image, 'image/png'));http.assert_not_called()
+
+    def test_release_art_fallback_does_not_fetch_unneeded_deezer_art(self):
+        from audarr.util import HttpError
+        image = b'\xff\xd8\xff' + b'x'*600
+        with mock.patch('audarr.api.http', side_effect=[HttpError('not found',404), (image,'image/jpeg')]) as http, \
+             mock.patch.object(metadata, 'deezer_album_cover') as deezer:
+            result = api.cover_album(None, {}, None, self.album)
+        self.assertEqual(result[0], image)
+        self.assertIn('/release-group/test-album/', http.call_args_list[0].args[0])
+        self.assertIn('/release/edition/', http.call_args_list[1].args[0])
+        deezer.assert_not_called()
+
+    def test_deezer_art_requires_matching_artist_and_album(self):
+        response = {'data':[
+            {'artist':{'name':'Wrong Artist'},'title':'First Album','cover_xl':'wrong-artist'},
+            {'artist':{'name':'Former Name'},'title':'First Album Live','cover_xl':'wrong-album'},
+            {'artist':{'name':'Former Name'},'title':'First Album','cover_xl':'right-cover'},
+        ]}
+        with mock.patch.object(metadata,'http',return_value=response):
+            self.assertEqual(metadata.deezer_album_cover(['Test Artist','Former Name'],'First Album'),'right-cover')
 
     def test_refresh_failure_preserves_snapshot(self):
         music_sources.import_collections([{'id': 'LM', 'title': 'Old likes', 'tracks': []}])

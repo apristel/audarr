@@ -94,9 +94,20 @@ def policy(body):
     return {'share_all': int(body.get('share_all') is True), 'artist_ids': db.json_dumps(ids)}
 
 
+def display_name(buddy):
+    return buddy.get('nickname') or buddy['name']
+
+
+def nickname(value):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 100 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise ValueError('Enter a buddy name between 1 and 100 characters, without control characters')
+    return value.strip()
+
+
 def public(buddy):
     connection = _connections.get(buddy['id'])
     return {**{k: buddy[k] for k in ('id', 'name', 'status', 'share_all', 'expires', 'created', 'last_seen')},
+            'name': display_name(buddy), 'peer_name': buddy['name'], 'nickname': buddy.get('nickname') or '',
             'artist_ids': db.jload(buddy['artist_ids'], []),
             'online': bool(connection and connection.online and buddy.get('last_seen') and time.time()-buddy['last_seen'] < 70),
             'connection_message': connection.connection_message if connection else 'Connecting securely',
@@ -112,13 +123,14 @@ def state():
 
 def invite(body):
     enabled()
+    local_name = nickname(body['name']) if 'name' in body else ''
     if db.q1("SELECT COUNT(*) n FROM buddies WHERE status!='revoked'")['n'] >= 20:
         raise ValueError('Twenty buddy connections is the current limit. Remove an old invitation first.')
     private, pub = wire().keypair()
     row = {'room': secrets.token_hex(32), 'role': 0, 'relay_url': validate_relay(config.get('buddies')['relay_url']),
            'relay_token': secrets.token_urlsafe(32), 'guest_token': secrets.token_urlsafe(32),
            'invite_secret': wire().encode(os.urandom(32)), 'private_key': private,
-           'name': 'Waiting for your buddy', 'status': 'inviting', 'created': db.now(),
+           'name': 'Waiting for your buddy', 'nickname': local_name, 'status': 'inviting', 'created': db.now(),
            'expires': db.now() + 86400, **policy(body)}
     relay_call(row, 'register')
     bid = db.insert('buddies', row)
@@ -131,6 +143,7 @@ def invite(body):
 
 def join(body):
     enabled()
+    local_name = nickname(body['name']) if 'name' in body else ''
     try:
         code = str(body['code']).strip()
         if not code.startswith('audarr-buddy-v1.') or len(code) > 4096:
@@ -158,7 +171,7 @@ def join(body):
     bid = db.insert('buddies', {'room': data['room'], 'role': 1, 'relay_url': relay,
                              'relay_token': data['token'], 'invite_secret': data['secret'],
                              'private_key': private, 'peer_public': data['public'],
-                             'name': str(data.get('name') or 'Your buddy')[:100], 'status': 'waiting',
+                             'name': str(data.get('name') or 'Your buddy')[:100], 'nickname': local_name, 'status': 'waiting',
                              'expires': float(data['expires']), 'created': db.now(), **policy(body)})
     start()
     return public(get(bid))
@@ -178,6 +191,12 @@ def approve(bid):
 def update_policy(bid, body):
     enabled(); buddy = get(bid)
     db.update('buddies', buddy['id'], policy(body))
+    return public(get(bid))
+
+
+def rename(bid, body):
+    enabled(); buddy = get(bid)
+    db.update('buddies', buddy['id'], {'nickname': nickname(body.get('name'))})
     return public(get(bid))
 
 
@@ -780,7 +799,7 @@ def run_transfer(transfer_id):
                 raise importer.ImportBlocked('Song verification failed. Resume to fetch a clean copy.')
         _check_transfer(tid)
         db.update('buddy_transfers', tid, {'status': 'importing', 'message': 'Verified. Importing selected songs', 'updated': db.now()})
-        result = importer.import_album(al['id'], stage, release_title='Audarr Buddies · '+get(row['buddy_id'])['name'],
+        result = importer.import_album(al['id'], stage, release_title='Audarr Buddies · '+display_name(get(row['buddy_id'])),
                                        mode='copy', selected_tracks=selected)
         db.update('buddy_transfers', tid, {'status': 'completed', 'message': '%d song%s imported' % (result['imported'], '' if result['imported'] == 1 else 's'), 'done': total, 'updated': db.now()})
         shutil.rmtree(stage)
@@ -797,7 +816,7 @@ def run_transfer(transfer_id):
 
 
 def activity():
-    rows = db.q("SELECT t.*,b.name buddy_name,ar.name artist_name,al.title album_title FROM buddy_transfers t JOIN buddies b ON b.id=t.buddy_id LEFT JOIN artists ar ON ar.id=t.artist_id LEFT JOIN albums al ON al.id=t.album_id WHERE t.status IN ('queued','downloading','waiting','importing','blocked') ORDER BY t.id DESC")
+    rows = db.q("SELECT t.*,COALESCE(NULLIF(b.nickname,''),b.name) buddy_name,ar.name artist_name,al.title album_title FROM buddy_transfers t JOIN buddies b ON b.id=t.buddy_id LEFT JOIN artists ar ON ar.id=t.artist_id LEFT JOIN albums al ON al.id=t.album_id WHERE t.status IN ('queued','downloading','waiting','importing','blocked') ORDER BY t.id DESC")
     for row in rows:
         row.update(id='buddy-'+str(row['id']), buddy_transfer=True, indexer='Audarr Buddies',
                    progress=round(100*row['done']/row['total'], 1) if row['total'] else 0,

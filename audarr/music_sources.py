@@ -1,9 +1,10 @@
 """A browse-only YouTube Music snapshot. Importing or refreshing never schedules downloads."""
 import json
 import os
+import re
 import threading
 
-from . import config, db, youtube_oauth
+from . import config, db, library, youtube_oauth
 from .util import norm
 
 _sync_lock = threading.Lock()
@@ -55,29 +56,62 @@ def collections():
                    FROM music_collections ORDER BY title COLLATE NOCASE''')
 
 
+def artist_credit_names(artist, album_credit=None):
+    names = library.artist_names(artist, album_credit)
+    if artist.get('mbid') == '164f0d73-1234-4e2c-8743-d77bf2191051':
+        names.extend(['Kanye West', 'Kayne West'])
+    return {norm(name) for name in names}
+
+
+def song_base_title(title):
+    """Only strip well-known YouTube qualifiers for proposals a user confirms."""
+    title = re.sub(r'\s*[\[(](?:official (?:music )?video|official audio|lyrics?(?: video)?|'
+                   r'(?:full[- ]length )?clean(?: version)?|(?:feat\.?|ft\.?|featuring) .+)[\])]\s*$',
+                   '', title, flags=re.I)
+    return re.sub(r'\s+(?:feat\.?|ft\.?|featuring)\s+\S.+$', '', title, flags=re.I).strip()
+
+
 def collection(cid):
     item = db.q1('SELECT * FROM music_collections WHERE id=?', (cid,))
     if not item:
         return None
     item['tracks'] = db.jload(item['tracks'], [])
     # Exact normalized title + artist matches only. Ambiguous editions stay a user choice.
-    by_title = {}
-    for row in db.q('''SELECT t.id,t.title,t.album_id,t.track_file_id,al.title album,a.id artist_id,a.name artist,
-                       a.aliases,a.extra_names FROM tracks t JOIN albums al ON al.id=t.album_id
-                       JOIN artists a ON a.id=al.artist_id'''):
-        names = [row['artist']] + db.jload(row.pop('aliases'), []) + db.jload(row.pop('extra_names'), [])
-        row['_names'] = {norm(n) for n in names if isinstance(n, str)}
+    by_title, credentials, album_names = {}, {}, {}
+    artists = {row['id']: row for row in db.q('SELECT id, mbid, name, aliases, extra_names FROM artists')}
+    for artist in artists.values():
+        for name in artist_credit_names(artist):
+            credentials.setdefault(name, []).append(artist)
+    for row in db.q('''SELECT t.id,t.title,t.album_id,t.track_file_id,al.title album,al.artist_id,
+                       al.artist_credit FROM tracks t JOIN albums al ON al.id=t.album_id'''):
+        artist = artists[row['artist_id']]
+        if row['album_id'] not in album_names:
+            album_names[row['album_id']] = artist_credit_names(artist, row['artist_credit'])
+        row.pop('artist_credit')
+        row.update(artist=artist['name'], _names=album_names[row['album_id']])
         by_title.setdefault(norm(row['title']), []).append(row)
-    for track in item['tracks']:
-        artists = {norm(a) for a in track['artists'] if a}
-        candidates = [dict(r) for r in by_title.get(norm(track['title']), []) if artists & r['_names']]
-        for row in candidates:
-            row.pop('_names', None)
+
+    def candidates(title, track, names):
+        found = [row for row in by_title.get(title, []) if names & row['_names']]
         if track['album']:
-            same_album = [r for r in candidates if norm(r['album']) == norm(track['album'])]
-            if same_album:
-                candidates = same_album
-        track['matches'] = candidates
+            same_album = [row for row in found if norm(row['album']) == norm(track['album'])]
+            found = same_album or found
+        return [{k: v for k, v in row.items() if k != '_names'} for row in found]
+
+    matched_artists = {}
+    for track in item['tracks']:
+        names = {norm(name) for name in track['artists'] if name}
+        for credit in track['artists']:
+            matches = credentials.get(norm(credit), [])
+            if len(matches) == 1:
+                matched_artists[credit] = {'id':matches[0]['id'], 'name':matches[0]['name']}
+        title = norm(track['title'])
+        track['matches'] = candidates(title, track, names)
+        if not track['matches']:
+            base = norm(song_base_title(track['title']))
+            if base and base != title:
+                track['suggested_matches'] = candidates(base, track, names)
+    item['artist_matches'] = [{'credit':credit, **artist} for credit,artist in matched_artists.items()]
     return item
 
 

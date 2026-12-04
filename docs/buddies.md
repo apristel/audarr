@@ -10,9 +10,15 @@ the Buddies navigation tab is hidden while it is off. Your friend needs a build 
 includes Buddies too. Both instances need outbound HTTPS/WebSocket access on port 443.
 Neither instance needs a public address, port forwarding, a VPN account, or router changes.
 
+## Buddy names
+
+Choose a **Buddy name** when creating or joining an invitation. It is your private label for that connection; it does not rename your friend's server or change their label for you.
+
+On an existing connection, choose **Rename**, enter a name, and save. The card and any open shared-library heading update immediately. Names survive reconnects and restarts. Approval fingerprints, sharing permissions and unfinished copies stay attached to the same connection. Existing connections keep their original instance names until you rename them.
+
 ## Connect privately
 
-1. In **Buddies**, choose **Invite a buddy**.
+1. In **Buddies**, choose **Invite a buddy** and enter a name you will recognize, such as **Sam’s NAS**.
 2. Choose what this person can browse: **Nothing yet**, **Selected artists**, or
    **My entire library**. Selected artists include their current and future library files.
 3. Send the invitation code privately. It expires after 24 hours.

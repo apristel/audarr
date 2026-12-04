@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.10] — 2026-12-04
+
+- **Name your buddies.** Creating or joining a buddy connection asks for a recognizable, private name. Rename existing connections in place without reconnecting, changing sharing choices, or interrupting copies. Names persist through approval, reconnects and restarts, and appear on connection cards, library headings and the Activity queue.
+- **YouTube artists, individually or together.** Switch between Songs and Artists in a saved collection, select artists, review their matches and add them without monitoring albums or starting downloads. Known artist aliases are grouped together, and artists already in Audarr are recognized locally.
+- **Better song matching.** Artist aliases and album credits are respected. Recognized YouTube version labels produce possible matches for the user to confirm; different live recordings are not silently treated as the studio track.
+- **More reliable artwork.** Prefer cover files already beside an album, fall back from release-group art to the selected release, and match Deezer artist/album names strictly. Concurrent image requests use separate temporary files, and missing covers can be searched on Google Images.
+- Existing buddy connections upgrade automatically and retain their current names until renamed. Older buddy clients remain compatible; private nicknames are never sent to the other instance.
+
+### Upgrade
+
+Docker: pull `ghcr.io/apristel/audarr:0.9.10` (or `:latest`) and recreate the container with the same mounts. Windows: run `AudarrSetup-0.9.10.exe` over your installation, or use **System → Updates**. Your library, connections and sharing settings are preserved.
+
 ## [0.9.9] — 2026-12-04
 
 - Play library albums and individual songs directly in the web UI. A persistent player keeps music playing while browsing, with seek, volume, previous/next and an album queue. Streaming uses the existing login and supports byte-range seeking; original files remain unchanged. Browser-supported formats play directly without transcoding.
@@ -274,7 +286,8 @@ First public release.
 - Remote CD ripping with AccurateRip.
 - PWA with a phone layout, REST API, NZBGet/SABnzbd, Newznab/Prowlarr, backups.
 
-[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.9...main
+[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.10...main
+[0.9.10]: https://github.com/apristel/audarr/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/apristel/audarr/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/apristel/audarr/releases/tag/v0.9.8
 [0.9.4]: https://github.com/apristel/audarr/compare/v0.9.3...v0.9.4

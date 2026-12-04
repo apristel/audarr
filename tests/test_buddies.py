@@ -59,6 +59,56 @@ class BuddyTests(unittest.TestCase):
         for method in ('ping','catalog','album','chunk','cover','manifest','filesystem'):
             with self.assertRaises(ValueError): buddies.serve_request(self.buddy,method,{})
 
+    def test_local_name_survives_handshake_without_changing_connection_or_sharing(self):
+        db.update('buddies', self.bid, {'role':1})
+        before = buddies.get(self.bid)
+        renamed = buddies.rename(self.bid, {'name': '  Office laptop  '})
+        self.assertEqual(renamed['name'], 'Office laptop')
+        connection = buddies.Connection(self.bid)
+        connection.receive(wire.seal({**self.peer, 'role':0}, {'kind':'approved', 'name':'Same remote instance'}))
+        after = buddies.get(self.bid)
+        for key in ('room', 'private_key', 'peer_public', 'relay_token', 'status', 'share_all', 'artist_ids'):
+            self.assertEqual(before[key], after[key], key)
+        self.assertEqual(buddies.public(after)['name'], 'Office laptop')
+        self.assertEqual(buddies.public(after)['nickname'], 'Office laptop')
+        self.assertEqual(buddies.public(after)['peer_name'], 'Same remote instance')
+
+    def test_names_are_local_to_each_connection_and_invalid_names_never_save(self):
+        other = {k:v for k,v in self.buddy.items() if k != 'id'}
+        other['room'] = 'b' * 64
+        other_id = db.insert('buddies', other)
+        buddies.rename(self.bid, {'name': '<Sam & office>'})
+        self.assertEqual(buddies.public(buddies.get(other_id))['name'], 'My buddy')
+        for value in ('', '   ', 'a'*101, 'bad\nname', '\x00', None, 23):
+            with self.assertRaises(ValueError): buddies.rename(self.bid, {'name':value})
+        self.assertEqual(buddies.public(buddies.get(self.bid))['name'], '<Sam & office>')
+
+    def test_invite_and_join_save_own_names_without_putting_them_in_invitation(self):
+        with mock.patch.object(buddies, 'relay_call', return_value={'ok':True}):
+            result = buddies.invite({'name':'My friend', 'share_all':False})
+        self.assertEqual(result['buddy']['name'], 'My friend')
+        data = json.loads(wire.decode(result['code'].split('.',1)[1]))
+        self.assertEqual(data['name'], config.get('host')['instance_name'])
+        self.assertNotIn('nickname', data)
+        db.x('DELETE FROM buddies WHERE id=?', (result['buddy']['id'],))
+        joined = buddies.join({'code':result['code'], 'name':'Friend’s NAS'})
+        self.assertEqual(joined['name'], 'Friend’s NAS')
+
+    def test_upgrade_keeps_existing_connections_and_defaults_to_the_old_name(self):
+        import sqlite3
+        path = config.path('old-buddies.db')
+        connection = sqlite3.connect(path)
+        for schema in db.SCHEMA[:13]: connection.executescript(schema)
+        connection.execute("INSERT INTO meta(key,value) VALUES('schema','13')")
+        row = {k:v for k,v in self.buddy.items() if k != 'nickname'}
+        connection.execute('INSERT INTO buddies ('+','.join(row)+') VALUES ('+','.join('?' for _ in row)+')', list(row.values()))
+        connection.commit(); connection.close()
+        db.init(path)
+        migrated = buddies.get(self.bid)
+        self.assertEqual(migrated['nickname'], '')
+        self.assertEqual(buddies.public(migrated)['name'], 'My buddy')
+        self.assertEqual(migrated['private_key'], self.buddy['private_key'])
+
     def test_buddy_jobs_have_their_own_lane_so_long_copies_cannot_block_download_imports(self):
         copy_id=jobs.enqueue('BuddyTransfer',{'transfer_id':1})
         check_id=jobs.enqueue('CheckDownloads')

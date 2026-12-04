@@ -705,7 +705,13 @@ async function albumModal(id, tab, trackIds, options) {
 }
 function albumTracks(m, al) {
   const media = [...new Set(al.tracks.map(t => t.medium))];
-  $('#altab', m).innerHTML = '<div class="row" style="align-items:flex-start;gap:22px"><img src="' + B + '/api/v1/mediacover/album/' + al.id + '" style="width:180px;height:180px;border-radius:8px;object-fit:cover;background:var(--panel2);flex:none" onerror="this.style.visibility=\'hidden\'" class="hide-sm">' +
+  const imageSearch = 'https://www.google.com/search?tbm=isch&q=' +
+    encodeURIComponent((al.artist_credit || al.artist_name) + ' ' + al.title + ' album cover');
+  $('#altab', m).innerHTML = '<div class="row" style="align-items:flex-start;gap:22px">' +
+    '<div style="width:180px;flex:none"><img data-album-cover src="' + B + '/api/v1/mediacover/album/' + al.id +
+    '" style="width:180px;height:180px;border-radius:8px;object-fit:cover;background:var(--panel2)" alt=""' +
+    ' onerror="this.hidden=true;this.nextElementSibling.hidden=false">' +
+    '<a class="btn sm" href="' + imageSearch + '" target="_blank" rel="noopener noreferrer" hidden>Find cover on Google Images</a></div>' +
     '<div style="flex:1;min-width:0">' + (al.tracks.some(t=>t.track_file_id) ? '<p style="margin:0 0 14px"><button class="btn primary" data-act="play-album" data-id="' + al.id + '">' + icon('play',16) + ' Play album</button><span class="muted small"> Plays songs already in your library</span></p>' : '') + '<div class="kv small" style="margin-bottom:12px"><div>Released</div><div>' + (fdate(al.release_date) || '—') + '</div><div>Type</div><div>' + esc(al.album_type) + (al.secondary_types.length ? ' · ' + esc(al.secondary_types.join(', ')) : '') + '</div>' +
     '<div>Status</div><div>' + spill(al.download_status || al.status) + ' ' + qpill(al.quality, al.quality_title) + '</div><div>Tracks</div><div>' + al.tracks_have + ' of ' + al.track_count + ' · ' + size(al.size_on_disk) + '</div>' +
     '<div>MusicBrainz</div><div><a href="https://musicbrainz.org/release-group/' + al.mbid + '" target="_blank" rel="noopener">release group</a>' + (al.release_mbid ? ' · <a href="https://musicbrainz.org/release/' + al.release_mbid + '" target="_blank" rel="noopener">tracklist release</a>' : '') + '</div></div>' +

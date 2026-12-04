@@ -240,8 +240,9 @@ def tracklist(release_mbid):
 
 
 # ------------------------------------------------------------------ images + overview
-def cover_url(rg_mbid, size=500):
-    return 'https://coverartarchive.org/release-group/%s/front-%d' % (rg_mbid, size)
+def cover_url(mbid, size=500, release=False):
+    kind = 'release' if release else 'release-group'
+    return 'https://coverartarchive.org/%s/%s/front-%d' % (kind, mbid, size)
 
 
 def deezer_artist_image(name):
@@ -262,15 +263,22 @@ def deezer_artist_image(name):
     return None
 
 
-def deezer_album_cover(artist_name, title):
-    try:
-        r = http('https://api.deezer.com/search/album?q=%s&limit=5' % urllib.parse.quote('%s %s' % (artist_name, title)),
-                 timeout=10) or {}
-        for a in r.get('data') or []:
-            if similarity((a.get('artist') or {}).get('name'), artist_name) >= 0.6 and similarity(a.get('title'), title) >= 0.6:
-                return a.get('cover_xl') or a.get('cover_big')
-    except HttpError:
-        pass
+def deezer_album_cover(names, title):
+    artist_names = {norm(name) for name in names}
+    title_key = norm(title)
+    for name in list(names)[:3]:
+        try:
+            r = http('https://api.deezer.com/search/album?q=%s&limit=5' % urllib.parse.quote('%s %s' % (name, title)),
+                     timeout=5) or {}
+        except HttpError:
+            continue
+        for album in r.get('data') or []:
+            if norm((album.get('artist') or {}).get('name')) not in artist_names:
+                continue
+            if norm(album.get('title')) == title_key:
+                cover = album.get('cover_xl') or album.get('cover_big')
+                if cover:
+                    return cover
     return None
 
 

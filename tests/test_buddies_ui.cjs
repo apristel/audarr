@@ -28,7 +28,9 @@ function fixture(){
     PUT:async(url,body)=>{requests.push(['PUT',url,body]);if(ctx.fail)throw Error('Offline');return {id:1};},
     DEL:async()=>({ok:true}),
     modal:(title,html,opts)=>{
-      const m=element();m.title=title;m.innerHTML=html;m.options=opts;m.nodes={};modals.push(m);ctx.modalStack.push(m);return m;
+      const m=element();m.title=title;m.innerHTML=html;m.options=opts;m.nodes={};
+      if(html.includes('id="buddy-name"'))m.nodes['#buddy-name']={...element(),value:'My friend'};
+      modals.push(m);ctx.modalStack.push(m);return m;
     },
     closeModal:m=>{m.isConnected=false;ctx.modalStack=ctx.modalStack.filter(x=>x!==m);},
     advanceModal:(m,next)=>{ctx.closeModal(m);return next();}
@@ -86,4 +88,40 @@ test('connection status retries after a temporary error and stops polling after 
 test('rendering an empty connected page never starts a transfer or shares any music',async()=>{
   const f=fixture();f.ctx.S.config.buddies.enabled=true;await f.render();
   assert.ok(f.requests.every(r=>r[0]==='GET'));assert.match(f.nodes['#main'].innerHTML,/Copies are always manual/);
+});
+
+test('creating and joining require a private buddy name before submitting',async()=>{
+  for(const joining of [false,true]){
+    const f=fixture();await f.ctx.buddyPolicy(null,joining);const m=f.modals[0];
+    m.nodes['#buddy-name'].value='  ';m.nodes['#buddy-scope'].value='none';
+    await m.nodes['#buddy-policy-save'].onclick({currentTarget:{}});
+    assert.ok(!f.requests.some(r=>r[0]==='POST'));
+    assert.match(m.nodes['#buddy-policy-message'].innerHTML,/Enter a buddy name/);
+    m.nodes['#buddy-name'].value='  Office laptop  ';
+    if(joining)m.nodes['#buddy-invite-code']={value:'invitation'};
+    await m.nodes['#buddy-policy-save'].onclick({currentTarget:{}});
+    const request=f.requests.find(r=>r[0]==='POST');
+    assert.equal(request[1],joining?'/buddies/join':'/buddies/invite');
+    assert.equal(request[2].name,'Office laptop');
+  }
+});
+
+test('rename changes only the selected connection name and updates immediately',async()=>{
+  const f=fixture();let saved;
+  f.ctx.PUT=async(url,body)=>{f.requests.push(['PUT',url,body]);return {id:7,name:body.name};};
+  f.ctx.buddyRename({id:7,name:'Old name'},result=>saved=result);
+  const m=f.modals[0];m.nodes['#buddy-name'].value='  Sam’s NAS  ';
+  await m.nodes['#buddy-name-save'].onclick();
+  assert.equal(f.requests[0][1],'/buddies/7/name');
+  assert.deepEqual(Object.keys(f.requests[0][2]),['name']);
+  assert.equal(saved.name,'Sam’s NAS');assert.equal(m.isConnected,false);
+});
+
+test('failed renames keep the name and dialog ready for retry',async()=>{
+  const f=fixture();f.ctx.buddyRename({id:7,name:'Old name'});const m=f.modals[0];
+  m.nodes['#buddy-name'].value='Living room';f.ctx.fail=true;
+  await m.nodes['#buddy-name-save'].onclick();
+  assert.equal(m.isConnected,true);assert.equal(m.nodes['#buddy-name'].value,'Living room');
+  assert.equal(m.nodes['#buddy-name-save'].disabled,false);
+  assert.match(m.nodes['#buddy-name-message'].textContent,/Offline/);
 });

@@ -21,6 +21,12 @@ moving any files. A changed tracklist or missing song blocks import for review. 
 song selection into an album import. Failed song downloads do not trigger the normal automatic whole-album retry.
 Other ordinary album downloads retain their existing behavior.
 
+## Artist review and artwork in 0.9.10
+
+Each saved collection has **Songs** and **Artists** views. Add an artist on its own, or select several artists and review the matches before adding them. Already-known aliases resolve to the existing library artist, and newly added artists start unmonitored.
+
+Song matching respects saved aliases and album artist credits. Recognized YouTube title qualifiers can produce suggested matches; you confirm the recording and album edition before using them. Album covers prefer local artwork, then release-group and selected-release artwork, with a strict artist/album fallback.
+
 ## Import and browse YouTube Music
 
 Open **YouTube Music** in the sidebar.

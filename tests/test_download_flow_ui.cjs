@@ -7,7 +7,7 @@ const path=require('node:path');
 function fixture() {
   const requests=[], releases=[], finished=[];
   const ctx=vm.createContext({ACT:{},page(){},store:()=>({}),window:{},B:'',esc:String,icon:()=>'',
-    size:()=>'',qpill:()=>'',toast(){},refreshPage:()=>finished.push('refresh'),modalStack:[],
+    size:()=>'',qpill:()=>'',albumImg:()=>'<img alt="">',toast(){},refreshPage:()=>finished.push('refresh'),modalStack:[],
     setTimeout,clearTimeout,document:{addEventListener(){}},
     GET:async url=>url.startsWith('/album/') ? {id:+url.split('/').pop(),title:'Album',artist_name:'Artist',tracks:[],extra_files:[],history:[]} :
       {releases:[{title:'Test release',approved:true,size:100,quality:'flac',score:100,rejections:[],download_url:'https://example.test/nzb'}],errors:[]},
@@ -213,4 +213,35 @@ test('leaving release review retains unsent playlist choices and clears only que
   assert.match(f.ctx.$('#yt-selected',el).textContent,/2 selected/);
   options.queued.add(10);options.onDone();
   assert.match(f.ctx.$('#yt-selected',el).textContent,/1 selected/);
+});
+
+
+test('playlist artist groups collapse known aliases without double-counting a song',()=>{
+  const f=fixture();
+  const groups=f.ctx.youtubeArtistGroups([
+    {artists:['Ye','Kanye West']},{artists:['Kanye West']}
+  ],new Map([['kanye west',{id:7,name:'Ye'}]]));
+  assert.equal(groups.length,1);assert.equal(groups[0].name,'Ye');assert.equal(groups[0].tracks,2);
+});
+
+test('batch artist review requires a click and adds duplicate artist matches only once',async()=>{
+  const f=fixture(),added=[],matched=[];f.ctx.S={artists:[]};
+  f.ctx.GET=async url=>[{name:'Example',matched_alias:decodeURIComponent(url.split('term=')[1]),mbid:'same-artist'}];
+  f.ctx.youtubeAddArtist=async artist=>{added.push(artist.mbid);return {id:7,name:artist.name};};
+  f.ctx.youtubeReviewArtists(['Example','Former Example'],(credit,artist)=>matched.push({credit,artist}),()=>true);
+  await settle();await settle();
+  assert.equal(added.length,0);
+  const button=f.ctx.$('#yt-batch-add',f.top());assert.equal(button.disabled,false);
+  await button.onclick();
+  assert.deepEqual(added,['same-artist']);assert.equal(matched.length,2);
+  assert.equal(f.requests.length,0);
+});
+
+test('closing batch review during lookup cannot add artists',async()=>{
+  const f=fixture();let finish;const added=[];
+  f.ctx.GET=()=>new Promise(resolve=>finish=resolve);
+  f.ctx.youtubeAddArtist=artist=>added.push(artist);
+  f.ctx.youtubeReviewArtists(['Example'],()=>{},()=>true);
+  const m=f.top();f.ctx.closeModal(m);finish([{name:'Example',mbid:'artist'}]);await settle();
+  await f.ctx.$('#yt-batch-add',m).onclick();assert.equal(added.length,0);
 });

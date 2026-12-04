@@ -16,11 +16,11 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.9-9a7be6?style=flat-square" alt="v0.9.9">
+  <img src="https://img.shields.io/badge/version-0.9.10-9a7be6?style=flat-square" alt="v0.9.10">
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Audarr 0.9.9 feature tour: library, song selection, Discover, verified Google sign-in, YouTube Music, Buddies and browser playback" width="100%">
+  <img src="docs/demo.gif" alt="Audarr feature tour: library, song selection, Discover, verified Google sign-in, YouTube Music, Buddies and browser playback" width="100%">
 </p>
 
 ---
@@ -87,6 +87,12 @@ The rest follows from getting the artist right:
 
 ## Features
 
+### New in 0.9.10
+
+- **Buddy names:** name a connection during setup and rename it any time. Names are private to your instance, survive reconnects, and identify whose shared library you are browsing.
+- **YouTube artist review:** browse Songs or Artists, add artists individually or in a reviewed batch, recognize aliases already in your library, and confirm suggested song matches.
+- **Artwork fixes:** prefer local covers, try release artwork when group artwork is missing, and avoid covers from the wrong artist or album.
+
 ### New in 0.9.9
 
 - **In-app music player:** play library albums or individual tracks, with a persistent player, queue, seeking, volume, and previous/next controls.
@@ -106,7 +112,7 @@ Uses your existing Audarr login and streams original files; browser format suppo
 
 **Audarr Buddies** — invite someone you trust, share your entire library or selected artists,
 and browse and manually copy artists, albums or individual songs. Outbound encrypted relay connections need no
-public Audarr address or router changes. Off by default, with the tab hidden until enabled in Settings → General.
+public Audarr address or router changes. Name each buddy during setup and rename existing connections in place. Names are private to your instance. Off by default, with the tab hidden until enabled in Settings → General.
 See the [Buddies guide](docs/buddies.md).
 
 **Discover** — personalized artist suggestions, artists from saved playlists, and more adventurous

@@ -11,15 +11,24 @@ function buddyStatus(b) {
   if (b.expires < Date.now()/1000) return '<span class="pill warn">Invitation expired</span>';
   return '<span class="pill blue">' + ({inviting:'Invitation ready',pending:'Needs your approval',waiting:'Waiting for approval'}[b.status] || esc(b.status)) + '</span>';
 }
-function buddyConnections(el, state, select) {
+function buddyConnections(el, state, select, renamed = () => {}) {
   const box = $('#buddy-connections', el); if (!box) return;
   box.innerHTML = state.buddies.map(b => '<article class="buddy-connection"><div class="buddy-avatar">' + icon('user',24) + '</div><div class="grow"><h3>' + esc(b.name) + '</h3>' + buddyStatus(b) +
+    (b.nickname && b.status !== 'inviting' && b.peer_name && b.peer_name !== b.name ? '<p class="small muted">Instance: ' + esc(b.peer_name) + '</p>' : '') +
     '<p class="small muted">You share: ' + (b.share_all ? 'your entire library' : b.artist_ids.length ? b.artist_ids.length + ' selected artist(s)' : 'nothing yet') + '</p></div><div class="btns">' +
     (b.status === 'active' ? '<button class="btn primary" data-buddy-browse="' + b.id + '">Browse library</button>' : b.status === 'pending' ? '<button class="btn primary" data-buddy-approve="' + b.id + '">Review connection</button>' : '') +
-    '<button class="btn" data-buddy-policy="' + b.id + '">Sharing</button><button class="iconbtn" data-buddy-remove="' + b.id + '" title="Remove buddy">' + icon('x') + '</button></div>' +
+    '<button class="btn" data-buddy-rename="' + b.id + '" aria-label="Rename ' + esc(b.name) + '">Rename</button><button class="btn" data-buddy-policy="' + b.id + '">Sharing</button><button class="iconbtn" data-buddy-remove="' + b.id + '" title="Remove buddy">' + icon('x') + '</button></div>' +
     (b.fingerprint && b.status !== 'active' ? '<p class="buddy-fingerprint small muted">Connection fingerprint: <span class="mono">' + esc(b.fingerprint) + '</span></p>' : '') + '</article>').join('') ||
     '<div class="buddy-welcome"><div>' + icon('heart',32) + '</div><h2>Great collections deserve good company.</h2><p>Invite someone you trust, choose what you share, and explore each other’s music.</p><p class="muted small">Nothing is shared until you choose it. Nothing copies automatically.</p></div>';
   $$('[data-buddy-browse]', box).forEach(b => b.onclick = () => select(+b.dataset.buddyBrowse));
+  $$('[data-buddy-rename]', box).forEach(button => button.onclick = () => {
+    const buddy = state.buddies.find(b => b.id === +button.dataset.buddyRename);
+    buddyRename(buddy, result => {
+      Object.assign(buddy, result);
+      buddyConnections(el, state, select, renamed);
+      renamed(result);
+    });
+  });
   $$('[data-buddy-policy]', box).forEach(button => button.onclick = buddyAction(() => buddyPolicy(state.buddies.find(b => b.id === +button.dataset.buddyPolicy))));
   $$('[data-buddy-approve]', box).forEach(button => button.onclick = buddyAction(async () => {
     const b = state.buddies.find(b => b.id === +button.dataset.buddyApprove);
@@ -37,7 +46,7 @@ page(/^\/buddies$/, async (_m, el, refresh) => {
   if (!buddiesEnabled()) {
     el.innerHTML = '<div class="page"><div class="empty">' + icon('user',40) + '<h1>Audarr Buddies is off</h1><p>Enable it in Settings → General when you want to share with someone you trust.</p><a class="btn" href="#/settings/general">Open settings</a></div></div>'; return;
   }
-  const view = el._buddyView = {selected:null, request:0, stopped:false};
+  const view = el._buddyView = {selected:null, request:0, stopped:false, names:new Map()};
   const active = () => el.isConnected && el._buddyView === view && location.hash === '#/buddies';
   el.innerHTML = '<div class="page buddy-page"><section class="buddy-hero"><div><span class="eyebrow">AUDARR BUDDIES · PRIVATE SHARING</span><h1>Good music<br><em>travels.</em></h1><p>A friend’s collection. Your next favorite.<br>Share what you choose. Copy what you love.</p><div class="btns"><button class="btn primary" id="buddy-invite">' + icon('add',16) + ' Invite a buddy</button><button class="btn" id="buddy-join">I have an invitation</button></div></div><div class="buddy-orbit" aria-hidden="true"><span>♪</span><i></i><b>↔</b><i></i><span>♫</span></div></section>' +
     '<div class="buddy-assurances"><span>' + icon('ok',16) + ' Encrypted between instances</span><span>' + icon('check',16) + ' Your sharing choices</span><span>' + icon('download',16) + ' Copies are always manual</span></div>' +
@@ -46,7 +55,7 @@ page(/^\/buddies$/, async (_m, el, refresh) => {
   $('#buddy-join',el).onclick = buddyAction(() => buddyPolicy(null, true));
   const select = async bid => {
     view.selected = bid; const request = ++view.request; const box = $('#buddy-library',el);
-    box.innerHTML = '<section class="section"><div class="row"><h2 class="grow">Your buddy’s library</h2><button class="btn sm" id="buddy-library-refresh">Refresh</button></div><div class="row"><input id="buddy-search" type="search" placeholder="Search shared artists…" aria-label="Search shared artists"><button class="btn" id="buddy-find">Search</button></div><div id="buddy-catalog"><div class="loading">Opening shared library</div></div></section>';
+    box.innerHTML = '<section class="section"><div class="row"><h2 class="grow" id="buddy-library-title">Library shared by ' + esc(view.names.get(bid) || 'your buddy') + '</h2><button class="btn sm" id="buddy-library-refresh">Refresh</button></div><div class="row"><input id="buddy-search" type="search" placeholder="Search shared artists…" aria-label="Search shared artists"><button class="btn" id="buddy-find">Search</button></div><div id="buddy-catalog"><div class="loading">Opening shared library</div></div></section>';
     let page = 1, term = '', lookup = 0;
     const catalog = async () => {
       const seq = ++lookup, content = $('#buddy-catalog',box);
@@ -65,6 +74,12 @@ page(/^\/buddies$/, async (_m, el, refresh) => {
     $('#buddy-library-refresh',box).onclick = catalog;
     await catalog();
   };
+  const renamed = buddy => {
+    if (!active()) return;
+    view.names.set(buddy.id, buddy.name);
+    const title = $('#buddy-library-title', el);
+    if (view.selected === buddy.id && title) title.textContent = 'Library shared by ' + buddy.name;
+  };
   let snapshot = '';
   const tick = async () => {
     try {
@@ -73,7 +88,7 @@ page(/^\/buddies$/, async (_m, el, refresh) => {
         const state = await GET('/buddies'); if (!active() || modalStack.length) return;
         const next = JSON.stringify(state);
         if (next !== snapshot) {
-          snapshot = next; buddyConnections(el,state,select); buddyTransfers($('#buddy-transfers',el),state.transfers);
+          snapshot = next; state.buddies.forEach(renamed); buddyConnections(el,state,select,renamed); buddyTransfers($('#buddy-transfers',el),state.transfers);
           if (view.selected && !state.buddies.some(b => b.id===view.selected && b.status==='active')) {view.selected=null;view.request++;$('#buddy-library',el).innerHTML='';}
         }
       }
@@ -82,6 +97,25 @@ page(/^\/buddies$/, async (_m, el, refresh) => {
   };
   await tick();
 });
+
+function buddyRename(buddy, saved = () => {}) {
+  const m = modal('Rename buddy', '<label for="buddy-name">Buddy name</label><input id="buddy-name" type="text" maxlength="100" required value="' + esc(buddy.name) + '" placeholder="e.g. Sam’s music server">' +
+    '<p class="muted small">This name is private to your instance. Renaming keeps the same connection, sharing choices and transfers.</p><div id="buddy-name-message" role="status"></div>',
+    {footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="buddy-name-save">Save name</button>'});
+  const input = $('#buddy-name', m), button = $('#buddy-name-save', m);
+  button.onclick = async () => {
+    const name = input.value.trim();
+    if (!name || name.length > 100) { $('#buddy-name-message', m).textContent = 'Enter a buddy name between 1 and 100 characters.'; input.focus(); return; }
+    button.disabled = true;
+    try {
+      const result = await PUT('/buddies/' + buddy.id + '/name', {name});
+      if (!m.isConnected) return;
+      closeModal(m); saved(result); toast('Buddy renamed');
+    } catch (error) { if (m.isConnected) $('#buddy-name-message', m).textContent = error.message; }
+    finally { if (m.isConnected) button.disabled = false; }
+  };
+  input.onkeydown = e => { if (e.key === 'Enter' && !button.disabled) button.onclick(); };
+}
 
 function buddyTransfers(el, rows) {
   if (!rows.length) {el.innerHTML='';return;}
@@ -96,6 +130,7 @@ async function buddyPolicy(buddy, joining) {
   if(!page.isConnected)return;
   const mode=buddy?(buddy.share_all?'all':buddy.artist_ids.length?'artists':'none'):'none';
   const m=modal(buddy?'Sharing with '+esc(buddy.name):joining?'Connect with a buddy':'Invite a buddy',
+    (!buddy?'<label for="buddy-name">Buddy name</label><input id="buddy-name" type="text" maxlength="100" required placeholder="e.g. Sam’s music server"><p class="muted small">Choose a name you’ll recognize. Only you see this name.</p>':'')+
     (joining?'<label for="buddy-invite-code">Invitation code</label><textarea id="buddy-invite-code" rows="4" placeholder="Paste your buddy’s invitation code"></textarea>':'')+
     '<p>Choose what <b>this buddy</b> can browse and copy. You can change this any time.</p><label for="buddy-scope">Share with this buddy</label><select id="buddy-scope"><option value="none" '+(mode==='none'?'selected':'')+'>Nothing yet</option><option value="artists" '+(mode==='artists'?'selected':'')+'>Selected artists</option><option value="all" '+(mode==='all'?'selected':'')+'>My entire library</option></select>'+
     '<div id="buddy-artist-picker"><input id="buddy-policy-filter" type="search" placeholder="Filter artists…" aria-label="Filter artists to share"><div class="buddy-artist-picker">'+artists.map(a=>'<label class="chk" data-buddy-name="'+esc(a.name.toLowerCase())+'"><input type="checkbox" data-buddy-share="'+a.id+'" '+(buddy&&buddy.artist_ids.includes(a.id)?'checked':'')+'> '+esc(a.name)+'</label>').join('')+'</div></div>'+
@@ -108,6 +143,7 @@ async function buddyPolicy(buddy, joining) {
     const button=e.currentTarget;button.disabled=true;
     try {
       const body={share_all:scope.value==='all',artist_ids:scope.value==='artists'?$$('[data-buddy-share]:checked',m).map(x=>+x.dataset.buddyShare):[]};
+      if(!buddy){body.name=$('#buddy-name',m).value.trim();if(!body.name||body.name.length>100)throw Error('Enter a buddy name between 1 and 100 characters.');}
       if(scope.value==='artists'&&!body.artist_ids.length)throw Error('Choose at least one artist, or select Nothing yet.');
       const result=buddy?await PUT('/buddies/'+buddy.id,body):await POST(joining?'/buddies/join':'/buddies/invite',Object.assign(body,joining?{code:$('#buddy-invite-code',m).value.trim()}:{}));
       if(!m.isConnected)return;

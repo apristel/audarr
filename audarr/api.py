@@ -12,6 +12,7 @@ import sqlite3
 import sys
 import time
 import traceback
+from tempfile import NamedTemporaryFile
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -631,11 +632,27 @@ def artists(h, q, b):
 
 @route('GET', '/artist/lookup')
 def artist_lookup(h, q, b):
-    res = metadata.search_artist(q.get('term', ''))
-    have = {r['mbid']: r['id'] for r in db.q('SELECT id, mbid FROM artists')}
-    for r in res:
-        r['in_library'] = have.get(r['mbid'])
-    return res
+    term = q.get('term', '')
+    local = db.q('SELECT id,mbid,name,sort_name,disambiguation,artist_type,country,aliases,extra_names FROM artists')
+    have = {row['mbid']: row['id'] for row in local}
+    term_key = norm(term)
+    exact = [row for row in local if term_key in music_sources.artist_credit_names(row)]
+    candidates = [{key: row[key] for key in ('mbid','name','sort_name','disambiguation','country')} |
+                  {'in_library':row['id'],'type':row['artist_type'],'score':100,'matched_alias':term}
+                  for row in exact]
+    if len(exact) == 1 and q.get('preferLocal') == 'true':
+        return candidates
+    try:
+        remote = metadata.search_artist(term)
+    except HttpError:
+        if exact:
+            return candidates
+        raise
+    local_ids = {row['mbid'] for row in exact}
+    for row in remote:
+        if row['mbid'] not in local_ids:
+            candidates.append({**row, 'in_library':have.get(row['mbid'])})
+    return candidates
 
 
 @route('GET', '/artist/{aid}')
@@ -1020,6 +1037,11 @@ def buddy_join(h, q, b):
 @route('POST', '/buddies/{bid}/approve')
 def buddy_approve(h, q, b, bid):
     return buddies.approve(bid)
+
+
+@route('PUT', '/buddies/{bid}/name')
+def buddy_rename(h, q, b, bid):
+    return buddies.rename(bid, b)
 
 
 @route('PUT', '/buddies/{bid}')
@@ -1597,24 +1619,30 @@ def filesystem(h, q, b):
 
 
 # ================================================================== media covers (cached on disk)
-def _cover_cache(kind, ident, urls):
+def _cover_cache(kind, ident, urls, miss_suffix=".miss", miss_days=7, timeout=20):
     d = config.path('MediaCover', kind)
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, '%s.jpg' % re.sub(r'[^0-9A-Za-z_-]', '', str(ident)))
-    miss = p + '.miss'
+    miss = p + miss_suffix
     if os.path.exists(p):
         return p
-    if os.path.exists(miss) and time.time() - os.path.getmtime(miss) < 7 * 86400:
+    if os.path.exists(miss) and time.time() - os.path.getmtime(miss) < miss_days * 86400:
         return None
     for u in urls:
         if not u:
             continue
         try:
-            data, ctype = http(u, timeout=20, raw=True, headers={'Accept': 'image/*'})
+            data, ctype = http(u, timeout=timeout, raw=True, headers={'Accept': 'image/*'})
             if data and len(data) > 500 and ('image' in ctype or data[:3] == b'\xff\xd8\xff' or data[:4] == b'\x89PNG'):
-                with open(p + '.tmp', 'wb') as f:
-                    f.write(data)
-                os.replace(p + '.tmp', p)
+                with NamedTemporaryFile(dir=d, prefix='.cover-', delete=False) as f:
+                    temporary = f.name
+                    try:
+                        f.write(data)
+                        f.close()
+                        os.replace(temporary, p)
+                    finally:
+                        if os.path.exists(temporary):
+                            os.unlink(temporary)
                 return p
         except HttpError:
             continue
@@ -1638,17 +1666,36 @@ def cover_artist(h, q, b, aid):
 
 @route('GET', '/mediacover/album/{alid}')
 def cover_album(h, q, b, alid):
-    al = db.q1('SELECT al.*, ar.name artist_name FROM albums al JOIN artists ar ON ar.id=al.artist_id WHERE al.id=?',
-               (_int(alid),))
+    al = db.q1('SELECT * FROM albums WHERE id=?', (_int(alid),))
     if not al:
         raise ApiError(404, 'album not found')
-    p = _cover_cache('album', al['mbid'], [metadata.cover_url(al['mbid'], 500)])
-    if not p:
-        miss = config.path('MediaCover', 'album', '%s.jpg.miss' % al['mbid'])
-        if os.path.exists(miss):
-            os.remove(miss)
-        p = _cover_cache('album', al['mbid'], [metadata.deezer_album_cover(al['artist_name'], al['title'])])
-    return _img(p)
+    artist = library.get_artist(al['artist_id'])
+    folder = library.album_folder_on_disk(al['id'])
+    if folder and artist and inside(os.path.realpath(folder), os.path.realpath(artist['path'])):
+        for filename in ('cover.jpg', 'folder.jpg', 'cover.png', 'folder.png'):
+            local = os.path.join(folder, filename)
+            if not inside(os.path.realpath(local), os.path.realpath(folder)):
+                continue
+            try:
+                if os.path.isfile(local) and os.path.getsize(local) <= 12 * 1024 * 1024:
+                    with open(local, 'rb') as f:
+                        if f.read(8).startswith((b'\xff\xd8\xff', b'\x89PNG\r\n\x1a\n')):
+                            return _img(local)
+            except OSError:
+                continue
+
+    def urls():
+        yield metadata.cover_url(al['mbid'])
+        if al['release_mbid']:
+            yield metadata.cover_url(al['release_mbid'], release=True)
+        credit = al.get('artist_credit')
+        names = library.artist_names(artist, credit) if artist else []
+        if credit and norm(credit) not in library.VA_NAMES:
+            names = [credit] + [name for name in names if norm(name) != norm(credit)]
+        if names:
+            yield metadata.deezer_album_cover(names, al['title'])
+
+    return _img(_cover_cache('album', al['mbid'], urls(), miss_suffix='.cover-v2.miss', miss_days=1, timeout=6))
 
 
 @route('GET', '/mediacover/lookup')
@@ -1663,7 +1710,9 @@ def _img(p):
     if not p:
         raise ApiError(404, 'no image')
     with open(p, 'rb') as f:
-        return (f.read(), 'image/jpeg', {'Cache-Control': 'public, max-age=604800'})
+        data = f.read()
+        mime = 'image/png' if data.startswith(b'\x89PNG\r\n\x1a\n') else 'image/jpeg'
+        return (data, mime, {'Cache-Control': 'public, max-age=604800'})
 
 
 # ================================================================== server
