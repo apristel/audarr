@@ -87,7 +87,7 @@ def http(url, data=None, headers=None, timeout=30, method=None, raw=False):
             detail = e.read().decode('utf-8', 'replace')[:300]
         except Exception:
             detail = ''
-        raise HttpError(('HTTP %s from %s %s' % (e.code, urllib.parse.urlsplit(url).netloc, detail)).strip(), e.code, e.headers.get('Retry-After'))
+        raise HttpError(('HTTP %s from %s %s' % (e.code, urllib.parse.urlsplit(url).netloc, detail)).strip(), e.code, (e.headers or {}).get('Retry-After'))
     except urllib.error.URLError as e:
         raise HttpError('cannot reach %s (%s)' % (urllib.parse.urlsplit(url).netloc, e.reason))
     except (TimeoutError, OSError) as e:

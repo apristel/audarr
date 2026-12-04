@@ -1,11 +1,13 @@
 """Regressions reproduced from actual rejected albums, with no live services."""
 import json
+import io
 import unittest
+import urllib.error
 import urllib.parse
 from unittest import mock
 from xml.sax.saxutils import escape
 from audarr import config, decision, indexers, library, search
-from audarr.util import HttpError, credit_names
+from audarr.util import HttpError, credit_names, http
 
 PROFILE={'name':'Any','items':['mp3-vbr','mp3-320','flac','flac-24'],'cutoff':'flac'}
 IX={'id':1,'name':'Test indexer','settings':{'url':'https://indexer.test','api_key':'never-store-this'}}
@@ -99,6 +101,14 @@ class IndexerPaging(unittest.TestCase):
             raise HttpError('Too many requests',429)
         with mock.patch.object(indexers,'http',side_effect=fetch):rows=indexers.search(IX,'Artist','Album',diagnostics=attempts)
         self.assertEqual(len(rows),1);self.assertTrue(attempts[-1]['rate_limited'])
+
+    def test_http_rate_limit_preserves_retry_after_without_exposing_the_request_key(self):
+        url='https://indexer.test/api?apikey=private-key'
+        failure=urllib.error.HTTPError(url,429,'Too many requests',{'Retry-After':'120'},io.BytesIO(b'limit reached'))
+        with mock.patch('audarr.util.urllib.request.urlopen',side_effect=failure):
+            with self.assertRaises(HttpError) as caught:http(url)
+        self.assertEqual(caught.exception.retry_after,'120')
+        self.assertNotIn('private-key',str(caught.exception));self.assertEqual(caught.exception.status,429)
 
 class AlbumCredits(unittest.TestCase):
     def check(self,title,artist,album,credit):
