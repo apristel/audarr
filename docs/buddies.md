@@ -1,5 +1,8 @@
 # Audarr Buddies
 
+Buddies lets two people browse the music they choose to share and automagically copy artists,
+albums, or selected songs into their own Audarr libraries.
+
 ## Your buddy image
 
 Open **Manage → Buddies → Your buddy image → Change image**. Upload a JPEG, PNG or WebP, paste an image from your clipboard, or load a public image URL. Drag the preview or use the position and zoom sliders to crop your circular avatar, then choose **Save buddy image**.
@@ -11,9 +14,6 @@ Use **Remove image** to return to the default icon. The profile and cached buddy
 ## Home Assistant
 
 The [Audarr integration](https://github.com/apristel/ha-audarr) shows buddy avatars, connection sensors and a combined or per-buddy library browser. Select artists, albums or songs, review destination and profile choices, and start copies entirely inside its card. Follow preparation reports, progress, retries and cancellation in **Copy activity**. Copy-management actions require an HA administrator. No Audarr window is needed for these workflows.
-
-Buddies lets two people browse the music they choose to share and manually copy artists,
-albums, or selected songs into their own Audarr libraries.
 
 ## Turn it on
 
