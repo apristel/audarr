@@ -87,7 +87,20 @@ The rest follows from getting the artist right:
 
 ## Features
 
-**Listen in your browser** — play an album in order or an individual library song, with a persistent player,
+### New in 0.9.9
+
+- **In-app music player:** play library albums or individual tracks, with a persistent player, queue, seeking, volume, and previous/next controls.
+- **Audarr Buddies:** optional private sharing, whole-library or selected-artist access, manual artist/album/song copies, encrypted outbound connections, and automatic reconnect/resume.
+- **Simple Google sign-in:** verified read-only access without creating a Google Cloud project, registering an app, or copying cookies.
+- **YouTube Music browsing:** import likes and owned playlists, filter songs, and match missing artists without leaving the playlist. Nothing downloads automatically.
+- **Discover:** recommendations from your library and saved playlists, custom inspirations, and reversible dismissals; works without YouTube sign-in.
+- **Artist and album choices:** adding an artist defaults to all albums, with options to choose albums or individual songs. Clear whole-album automatic and interactive search actions.
+- **Live progress:** Activity badges, downloads, album statuses, library totals and other background views update without reloading.
+- **Clearer updates and recovery:** a Check now button, correct release notes after upgrades, search retry feedback, and clickable import-attention notices.
+
+### Library and everyday tools
+
+**In-app music player** — play an album in order or an individual library song, with a persistent player,
 seek and volume controls, previous/next and a play queue. Playback continues as you browse Audarr.
 Uses your existing Audarr login and streams original files; browser format support applies (no transcoding).
 
