@@ -462,6 +462,11 @@ class Connection:
             from . import buddy_avatar
             try: buddy_avatar.receive(self.bid, body)
             except ValueError: L.info('Buddy %d sent an invalid profile image; keeping the current avatar', self.bid)
+        elif kind == 'profile_request':
+            # The other socket may have joined after our initial profile was
+            # sent. Each reconnect requests a fresh copy in both directions.
+            from . import buddy_avatar
+            self.send(buddy_avatar.packet())
         self.connection_message = 'Connected and encrypted'
         db.update('buddies', self.bid, {'last_seen': db.now()})
         if kind == 'response':
@@ -502,6 +507,8 @@ class Connection:
                                 from . import buddy_avatar
                                 profile = buddy_avatar.packet()
                                 if profile['avatar_hash'] != sent_profile:
+                                    if sent_profile is None:
+                                        self.send({'kind': 'profile_request'})
                                     self.send(profile); sent_profile = profile['avatar_hash']
                                 self.send({'kind': 'request', 'id': secrets.token_hex(16), 'method': 'ping', 'args': {}})
                             last_hello = time.monotonic()

@@ -53,6 +53,16 @@ class BuddyAvatars(unittest.TestCase):
                 with self.assertRaises(ValueError):buddy_avatar.receive(self.bid,body)
         self.assertIsNone(buddy_avatar.image(self.bid))
 
+    def test_peer_reconnect_requests_profile_even_when_our_socket_did_not_reconnect(self):
+        buddy_avatar.save({'image':png()})
+        connection=buddies.Connection(self.bid);self.addCleanup(connection.pool.shutdown,wait=False)
+        with mock.patch.object(connection,'send') as send:
+            connection.receive(buddy_wire.seal(self.peer,{'kind':'profile_request'}))
+            send.assert_called_once_with(buddy_avatar.packet())
+            send.reset_mock();db.update('buddies',self.bid,{'status':'pending'})
+            connection.receive(buddy_wire.seal(self.peer,{'kind':'profile_request'}))
+            send.assert_not_called()
+
     def test_revoke_denies_avatar_api_even_if_the_image_was_cached(self):
         buddy_avatar.save({'image':png()});buddy_avatar.receive(self.bid,buddy_avatar.packet())
         self.assertEqual(api.buddy_avatar_peer(None,{},None,str(self.bid))[1],'image/jpeg')
