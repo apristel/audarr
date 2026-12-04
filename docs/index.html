@@ -1,249 +1,41 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Audarr — your music, sorted</title>
-<meta name="description" content="Audarr is a self-hosted music collection manager for Usenet: one entry per artist, each real album once, individual song selection, read-only YouTube Music library import, CD ripping, and a one-click move from Lidarr.">
-<meta property="og:title" content="Audarr — your music, sorted">
-<meta property="og:description" content="Self-hosted music manager for Usenet. Lidarr, but working. Choose songs, browse music likes and playlists. Docker, Unraid and Windows.">
-<meta property="og:image" content="https://apristel.github.io/audarr/banner.png">
-<meta name="theme-color" content="#0f1114">
-<link rel="icon" href="logo.svg">
-<style>
-  :root { --bg: #0f1114; --panel: #181b20; --panel2: #1e2228; --line: rgba(255,255,255,.08); --text: #e9edf2; --muted: #9aa3b1;
-    --dim: #6c7686; --accent: #19b37a; --accent2: #2be09a; --blue: #3c8fdc; --purple: #9a7be6; }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
-  a { color: var(--accent2); text-decoration: none; } a:hover { text-decoration: underline; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
-  code { font: 13.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel2); padding: 2px 6px; border-radius: 5px; }
-  pre { background: #0a0c0f; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; overflow-x: auto; margin: 0; }
-  pre code { background: none; padding: 0; font-size: 13px; line-height: 1.55; color: #cfd6df; }
-
-  /* nav */
-  nav { position: sticky; top: 0; z-index: 10; background: rgba(15,17,20,.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
-  nav .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
-  nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); }
-  nav .brand img { width: 30px; height: 30px; }
-  nav .links { display: flex; gap: 20px; margin-left: auto; font-size: 14.5px; }
-  nav .links a { color: var(--muted); } nav .links a:hover { color: var(--text); text-decoration: none; }
-  @media (max-width: 720px) { nav .links a.opt { display: none; } }
-
-  /* hero */
-  .hero { position: relative; overflow: hidden; padding: 84px 0 40px; text-align: center; }
-  .hero::before { content: ""; position: absolute; inset: -30% -10% auto; height: 760px; z-index: -1; filter: blur(80px); opacity: .5;
-    background: radial-gradient(35% 40% at 30% 40%, rgba(25,179,122,.55), transparent 70%), radial-gradient(30% 35% at 72% 55%, rgba(60,143,220,.35), transparent 70%), radial-gradient(25% 30% at 55% 20%, rgba(154,123,230,.25), transparent 70%); }
-  .hero img.logo { width: 84px; height: 84px; filter: drop-shadow(0 10px 30px rgba(25,179,122,.5)); }
-  .hero h1 { font-size: clamp(38px, 6vw, 64px); line-height: 1.05; margin: 18px 0 12px; letter-spacing: -.02em; }
-  .hero h1 span { background: linear-gradient(135deg, var(--accent2), var(--accent) 50%, var(--blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .hero p.lead { font-size: clamp(17px, 2.2vw, 20px); color: var(--muted); max-width: 720px; margin: 0 auto 30px; }
-  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .btn { display: inline-flex; align-items: center; gap: 9px; padding: 13px 22px; border-radius: 12px; font-weight: 650; font-size: 15.5px; border: 1px solid var(--line); color: var(--text); background: var(--panel2); }
-  .btn:hover { text-decoration: none; border-color: rgba(255,255,255,.2); }
-  .btn.primary { background: linear-gradient(135deg, var(--accent2), var(--accent) 55%, #12916a); border: 0; color: #fff; box-shadow: 0 10px 28px rgba(25,179,122,.35); }
-  .btn svg { width: 18px; height: 18px; }
-  .meta { margin-top: 18px; color: var(--dim); font-size: 13.5px; }
-  .shot { margin: 46px auto 0; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 100px rgba(0,0,0,.6); max-width: 1080px; }
-  .shot img, .shot video { display: block; width: 100%; height: auto; }
-
-  /* sections */
-  section { padding: 70px 0; scroll-margin-top: 80px; }
-  section h2 { font-size: clamp(28px, 4vw, 38px); margin: 0 0 10px; letter-spacing: -.01em; text-align: center; }
-  section p.sub { color: var(--muted); text-align: center; max-width: 680px; margin: 0 auto 40px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
-  .card h3 { margin: 10px 0 6px; font-size: 17.5px; } .card p { margin: 0; color: var(--muted); font-size: 15px; }
-  .card .ic { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: rgba(25,179,122,.14); color: var(--accent2); }
-  .card .ic svg { width: 22px; height: 22px; }
-  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-  .vs div { padding: 16px 20px; border-bottom: 1px solid var(--line); font-size: 15px; }
-  .vs div:nth-child(odd) { color: var(--muted); background: var(--panel); } .vs div:nth-child(even) { background: var(--panel2); }
-  .vs .h { font-weight: 700; color: var(--text) !important; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
-  .vs b { color: var(--text); }
-  @media (max-width: 720px) { .vs { grid-template-columns: 1fr; } .vs .h:nth-child(2) { display: none; } .vs div:nth-child(odd):not(.h) { border-bottom: 0; padding-bottom: 4px; font-size: 13.5px; } }
-
-  .feature { display: grid; grid-template-columns: 1fr 1.25fr; gap: 40px; align-items: center; margin-bottom: 70px; }
-  .feature.flip { grid-template-columns: 1.25fr 1fr; } .feature.flip .txt { order: 2; }
-  .feature h3 { font-size: 26px; margin: 0 0 10px; } .feature p { color: var(--muted); margin: 0 0 12px; }
-  .feature ul { color: var(--muted); padding-left: 20px; margin: 0; } .feature li { margin: 4px 0; } .feature li b { color: var(--text); }
-  .feature .img { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0,0,0,.5); }
-  .feature .img img { display: block; width: 100%; height: auto; }
-  .tag { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent2); margin-bottom: 8px; }
-  @media (max-width: 860px) { .feature, .feature.flip { grid-template-columns: 1fr; gap: 20px; } .feature.flip .txt { order: 0; } }
-
-  .phones { text-align: center; } .phones img { width: 100%; max-width: 1080px; height: auto; border-radius: 16px; }
-
-  /* install tabs */
-  .tabs { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 18px; }
-  .tabs button { font: inherit; font-size: 14.5px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 16px; cursor: pointer; }
-  .tabs button.on { color: #fff; background: var(--accent); border-color: var(--accent); }
-  .pane { display: none; max-width: 860px; margin: 0 auto; } .pane.on { display: block; }
-  .pane p { color: var(--muted); } .pane ol { color: var(--muted); } .pane li b { color: var(--text); }
-
-  footer { border-top: 1px solid var(--line); padding: 30px 0 50px; color: var(--dim); font-size: 14px; }
-  footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
-</style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audarr — Make yourself a music library.</title>
+<meta name="description" content="Give your music a home. Organize and play your collection, browse YouTube Music favorites, share with Audarr Buddies, rip CDs, and manage optional Usenet downloads. Free, self-hosted, and yours.">
+<meta property="og:title" content="Audarr — Make yourself a music library."><meta property="og:description" content="The collection you own. The favorites you find. The music your friends love. Bring it together with Audarr."><meta property="og:image" content="https://apristel.github.io/audarr/banner.png"><meta name="theme-color" content="#101713">
+<link rel="icon" href="logo.svg"><link rel="stylesheet" href="site.css"><script src="site.js" defer></script>
 </head>
 <body>
-<nav><div class="wrap">
-  <a class="brand" href="#"><img src="logo.svg" alt="">Audarr</a>
-  <div class="links">
-    <a class="opt" href="#why">Why</a><a class="opt" href="#features">Features</a><a class="opt" href="#home-assistant">Home Assistant</a><a href="#install">Install</a>
-    <a href="https://github.com/apristel/audarr">GitHub</a>
-  </div>
-</div></nav>
-
-<header class="hero"><div class="wrap">
-  <img class="logo" src="logo.svg" alt="Audarr">
-  <h1>Your music, <span>sorted.</span></h1>
-  <p class="lead">A self-hosted home for your music. Organize your collection, play albums in your browser, bring in YouTube favorites and explore with friends. Use Library Only mode, or add Usenet download management when you want it.</p>
-  <div class="cta">
-    <a class="btn primary" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Get Audarr</a>
-    <a class="btn" href="https://github.com/apristel/audarr"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>View on GitHub</a>
-  </div>
-  <div class="meta">Free &amp; open source (GPL-3.0) · Docker · Unraid · Windows · version 0.9.12</div>
-  <div class="shot"><video id="feature-tour" autoplay muted loop playsinline controls preload="metadata" poster="screenshots/tour-library.jpg" width="1440" height="900" aria-label="Audarr feature tour: library, song selection, Discover, Google sign-in, YouTube Music, Buddies and browser playback"><source src="demo.mp4" type="video/mp4"><img src="demo.gif" alt="Audarr animated feature tour"></video></div>
-  <p class="meta">Explore Audarr’s features · <a href="demo.mp4">Watch the feature tour</a></p>
-</div></header>
-
-<section id="why"><div class="wrap">
-  <h2>Built around getting it right</h2>
-  <p class="sub">Audarr started with one frustration: adding an artist in Lidarr. The same artist came back several times with nothing to tell the entries apart, and the wrong pick brought the wrong discography. In Audarr, finding the right artist is the easy part, and everything else follows from it.</p>
-  <div class="vs">
-    <div class="h">The usual problem</div><div class="h">What Audarr does</div>
-    <div>Adding an artist: the same name listed several times, no way to tell which one you want</div><div><b>One result per real artist</b>, each with a photo, MusicBrainz's description (“Brighton UK two piece rock band”), type, country and start year, and <b>In library</b> when you have them. Renamed artists (Ye, formerly Kanye West) are found under every name.</div>
-    <div>An artist becomes hundreds of entries: editions, reissues, bootlegs, singles</div><div><b>One entry per artist</b>, and under it <b>each real album once</b> — every edition folded in, filtered by a metadata profile — studio albums only, or add EPs, live, soundtracks.</div>
-    <div>It grabs the wrong thing</div><div>A <b>decision engine</b> with ~25 rules, each with a plain-English reason you can read in interactive search.</div>
-    <div>A single track gets imported as “the album”</div><div>Imports only when the files <b>match the album's tracklist</b> — otherwise it waits, with the reason and <i>Import anyway</i>.</div>
-    <div>A broken release is retried forever</div><div>Failed downloads are <b>blocklisted by name and size</b>, the next-best release is grabbed, and it stops after repeated failures.</div>
-    <div>Your existing library is a mess</div><div><b>Library Import</b>, <b>Organize</b> and <b>Wrong Files › Reconcile</b> work out what you have and clean it up.</div>
-    <div>You're on Lidarr already</div><div><b>Import from Lidarr</b> — from a running Lidarr or a backup zip — artists, monitoring, profiles, indexers and clients.</div>
-  </div>
-</div></section>
-
-<section id="features" style="padding-top:20px"><div class="wrap">
-  <h2>Your library, your way</h2>
-  <p class="sub">Start with guided setup, choose the features you use, and make Audarr feel like yours.</p>
-  <div class="grid" style="margin-bottom:24px">
-    <article class="card"><span class="tag">Setup wizard</span><h3>A hand getting settled</h3><p>Optional help with Lidarr migration, security, music folders, tested connections and your existing library. Skip, pause and resume whenever you like.</p></article>
-    <article class="card"><span class="tag">Library Only</span><h3>Enjoy what you already own</h3><p>Organize, import and play your music without indexer or download-client nags. Keep CD ripping, YouTube browsing and Buddies; download management stays optional.</p></article>
-    <article class="card"><span class="tag">Make it yours</span><h3>A calmer, personal sidebar</h3><p>Collapse groups, move and reorder items, rename groups, or hide what you do not use. Search your collection by artist, album or song.</p></article>
-    <article class="card"><span class="tag">Album artwork</span><h3>Find it. Preview it. Keep it.</h3><p>Upload a cover or paste its image URL, then save it to the album. Optionally embed artwork into supported track files, with clear progress and per-file results.</p></article>
-    <article class="card"><span class="tag">Buddy Browser</span><h3>Everyone together, or one friend</h3><p>Browse shared artists across all buddies or choose one connection. Select several artists and copy their music in the background, with saved results. Album and song choices stay available.</p></article>
-    <article class="card"><span class="tag">Clear next steps</span><h3>Fixes one click away</h3><p>Health messages open the relevant settings. Restart Audarr from the interface, and follow Windows update progress through restarts.</p></article>
-  </div>
-  <p class="sub"><a href="https://github.com/apristel/audarr/blob/main/docs/getting-started.md">Getting started and feature guide</a></p>
-  <div class="grid" style="margin-bottom:40px">
-    <article class="card"><span class="tag">Song selection</span><h3>One song, or a whole shortlist</h3><p>Open an artist or album, filter its songs, select one or several, then review Usenet releases before downloading. Only the selected songs enter your library. Packed NZBs may still require the full release download.</p></article>
-    <article class="card"><span class="tag">YouTube Music</span><h3>Your favorites, ready to browse</h3><p>Import liked-song and playlist exports, or connect with Google to browse music likes and playlists you own. Filter, find artists, and choose what to download. Importing and refreshing never start downloads.</p></article>
-    <article class="card"><span class="tag">Read-only access</span><h3>A code, a click, connected</h3><p>Copy a short code, finish sign-in at Google, and Audarr refreshes automatically. No cookie copying. Log out whenever you want and keep your imported library. Google-verified sign-in is built in. No Google Cloud project, app registration, or client secret needed.</p></article>
-  </div>
-  <p class="sub">Google's read-only API includes liked music videos and owned playlists. Some playlists saved from other creators and song details need file import. <a href="https://github.com/apristel/audarr/blob/main/docs/song-selection-youtube-preview.md">Setup and limitations</a> · <a href="https://github.com/apristel/audarr/releases/tag/v0.9.12">What's new in 0.9.12</a></p>
-  <div class="feature" id="youtube-music">
-    <div class="txt"><span class="tag">YouTube Music</span><h3>Your favorites, one simple sign-in</h3>
-      <p>Connect with Google, copy a short code, and your music likes and owned playlists appear in Audarr. Google-verified read-only access is built in. No Google Cloud setup. No browser cookies.</p>
-      <p>Browse and filter songs, match artists, and decide what belongs in your library. Connecting or refreshing never starts downloads. <a href="https://github.com/apristel/audarr/blob/main/docs/song-selection-youtube-preview.md">Connection guide and API limitations</a></p></div>
-    <div class="img"><img src="screenshots/youtube-library.jpg" width="1910" height="1064" alt="Browsing YouTube Music liked songs and playlists in Audarr" loading="lazy"></div>
-  </div>
-  <div class="feature flip">
-    <div class="txt"><span class="tag">Connect with Google</span><h3>A code, a click, connected</h3>
-      <p>Finish sign-in on Google's own page. Audarr never sees your Google password. Your server reads library metadata directly from Google, and you can log out while keeping saved collections.</p>
-      <p>Optional custom Google app credentials remain under Advanced for people who want to use their own registration.</p></div>
-    <div class="img"><img src="screenshots/google-signin.jpg" width="931" height="948" alt="Audarr's built-in Google sign-in dialog explaining read-only access" loading="lazy"></div>
-  </div>
-  <div class="feature" id="buddies">
-    <div class="txt"><span class="tag">Audarr Buddies</span><h3>Good music travels.</h3>
-      <p>Link up with a trusted friend. Browse the music they share and manually copy an artist, an album, or selected songs into your library.</p>
-      <p>Open Explore → Buddy Browser to see shared artists immediately, then browse full artist pages, albums and tracks. Manage → Buddies holds names, connections and sharing choices. Connections travel outward through an encrypted relay, so neither instance needs to be open to the internet. Interrupted copies reconnect and resume automatically. Enable Buddies in Settings to reveal both menus. <a href="https://github.com/apristel/audarr/blob/main/docs/buddies.md">Meet Audarr Buddies</a></p></div>
-    <div class="img"><img src="screenshots/buddies.jpg" width="1919" height="1032" alt="Audarr Buddy Browser with named connections and combined shared libraries" loading="lazy"></div>
-  </div>
-  <div class="feature flip">
-    <div class="txt"><span class="tag">Your library, your choice</span><h3>Share everything. Or just a few favorites.</h3>
-      <p>Name each connection during setup and rename it whenever you like. Your labels stay private to your instance. Choose a separate sharing policy for each buddy: your entire library, selected artists, or nothing yet. Both people approve the connection, and copies are always manual.</p>
-      <p>Change sharing whenever you like. Your buddy cannot change your settings or delete your music.</p></div>
-    <div class="img"><img src="screenshots/buddy-sharing.jpg" width="931" height="948" alt="Selecting which artists a buddy can browse and copy" loading="lazy"></div>
-  </div>
-  <div class="grid" style="margin-bottom:70px">
-    <article class="card"><span class="tag">Discover</span><h3>Your next favorite artist</h3><p>Find similar artists, explore something different, or start from saved playlists. Shape recommendations with custom inspirations. Works without YouTube sign-in.</p></article>
-    <article class="card"><span class="tag">In-app music player</span><h3>Press play, keep browsing</h3><p>Play an album or individual library track right in Audarr. A persistent player follows you as you browse, with a play queue, seek, volume and previous/next controls. Browser format support applies.</p></article>
-    <article class="card"><span class="tag">Live progress</span><h3>Your library keeps up</h3><p>Activity badges, album progress, queue, history, library totals and background views update as work happens. Follow downloads and imports without reloading.</p></article>
-    <article class="card"><span class="tag">Artist and album choices</span><h3>All albums. A few albums. A few songs.</h3><p>Adding an artist defaults to all albums, with options to pick albums or individual songs. Automatic and interactive search clearly identify whole-album actions.</p></article>
-    <article class="card"><span class="tag">Guided playlist matching</span><h3>Stay in your playlist</h3><p>Browse Songs or Artists, review several artists together, and recognize aliases already in your library. Confirm suggested song matches and choose albums and tracks while keeping your selections.</p></article>
-    <article class="card"><span class="tag">Updates and recovery</span><h3>Less hunting, clearer next steps</h3><p>Check now for a new version from System → Updates. Release notes stay current after upgrades, artist searches offer retry feedback, and import-attention notices link directly to the queue.</p></article>
-  </div>
-  <div class="feature">
-    <div class="txt"><span class="tag">Interactive search</span><h3>Search that explains itself</h3>
-      <p>Every release gets a score, a quality and — when it's rejected — the reason in plain English: a TV episode named like the album, a single, a VA compilation, another album by the same band, password-protected junk.</p>
-      <p>Disagree? Grab it anyway.</p></div>
-    <div class="img"><img src="screenshots/interactive-search.jpg" alt="Interactive search with rejection reasons" loading="lazy"></div>
-  </div>
-  <div class="feature flip">
-    <div class="txt"><span class="tag">Your Audarr</span><h3>Settle in at your own pace</h3>
-      <p>The optional setup wizard helps with moving from Lidarr, security, music folders and connections. Choose Library Only to organize and play your collection without indexers or download clients. Its settings page lets you enable optional features individually; search stays within local and enabled buddy libraries. Pause and resume whenever you like.</p></div>
-    <div class="img"><img src="screenshots/setup-wizard.jpg" alt="Audarr setup wizard with Library Only and Library and downloads choices" loading="lazy"></div>
-  </div>
-  <div class="feature flip">
-    <div class="txt"><span class="tag">CD ripping</span><h3>Rip CDs on any PC — straight into the library</h3>
-      <p>Your server has no CD drive. Your laptop does.</p>
-      <ul><li>Exact pressing found by its <b>MusicBrainz Disc ID</b></li><li>Drive <b>read offset</b> corrected</li><li>Every track checked against <b>AccurateRip</b>, re-read if it doesn't verify</li><li>Encoded to <b>FLAC</b>, tagged, cover art, imported</li></ul></div>
-    <div class="img"><img src="screenshots/rip-cd.jpg" alt="Remote CD ripping with AccurateRip verification" loading="lazy"></div>
-  </div>
-  <div class="feature">
-    <div class="txt"><span class="tag">Library import</span><h3>Move over from Lidarr in a minute</h3>
-      <p>Point Audarr at your Lidarr — or drop in a Lidarr backup zip — and it brings over artists with each album's monitored state, quality and metadata profiles, indexers, download clients and path mappings. Lidarr is only read, so you can run both side by side.</p></div>
-    <div class="img"><img src="screenshots/lidarr-import.jpg" alt="Import from Lidarr" loading="lazy"></div>
-  </div>
-  <div class="feature flip">
-    <div class="txt"><span class="tag">Your albums</span><h3>Music first. Details when you need them.</h3>
-      <p>Play albums and tracks, choose songs and explore file details in one clear view. Upload a cover or preview an image URL, then save it to the album and optionally embed it in your existing track files, with a result for each file.</p></div>
-    <div class="img"><img src="screenshots/album-details.jpg" alt="Audarr album details with cover art, playback, tracks and artwork controls" loading="lazy"></div>
-  </div>
-
-  <div class="phones">
-    <h2>On your phone, too</h2>
-    <p class="sub">A real mobile layout for every page, installable as an app from your browser.</p>
-    <img src="screenshots/phones-0.9.1.png" alt="Rip CD, mass editor and restore on a phone" loading="lazy">
-  </div>
-
-  <div class="feature" id="home-assistant" style="margin-top:80px">
-    <div class="txt"><span class="tag">Home Assistant</span><h3>Your library on your Home Assistant dashboard</h3>
-      <p>The <a href="https://github.com/apristel/ha-audarr">Audarr integration</a> adds sensors, buttons, a release calendar, a wanted-albums to-do list and live events for automations (announce new albums, flash the lights when a rip finishes). Its card lets you browse every artist, their albums and each album's tracks, and shows what you have and what's missing.</p>
-      <p><b>Install:</b> add <code>https://github.com/apristel/ha-audarr</code> in <b>Settings › Marketplace › Add from link</b> (or HACS › Custom repositories), type <b>Integration</b>. Download, restart, then <b>Add integration › Audarr</b> with your Audarr address and API key. Needs Audarr 0.9.5+.</p></div>
-    <div class="img"><img src="screenshots/ha/browse-artist.jpg" alt="Browsing an artist's albums in the Home Assistant card" loading="lazy"></div>
-  </div>
-  <div class="feature flip">
-    <div class="txt"><span class="tag">Home Assistant</span><h3>Tap any album for its tracks</h3>
-      <p>Every track with its length and file quality, a ✓ for what you have, and <i>Search now</i> for what you don't. On a phone it slides up as a bottom sheet.</p></div>
-    <div class="img"><img src="screenshots/ha/album.jpg" alt="An album's track list in the Home Assistant card" loading="lazy"></div>
-  </div>
-
-  <h2 style="margin-top:80px">Everything you expect from an *arr</h2>
-  <p class="sub">A standard-library core, with Google sign-in included in Docker and Windows.</p>
-  <div class="grid">
-    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><h3>Getting music</h3><p>Automatic, RSS and scheduled searches · quality profiles with cutoff &amp; upgrades · Newznab indexers (Prowlarr import) · NZBGet &amp; SABnzbd · remote path mappings</p></div>
-    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg></div><h3>Importing</h3><p>Tracklist matching from tags and file names · edition picker · zip/rar/7z · rename tokens · move, copy or hardlink · recycle bin · cover art</p></div>
-    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l4 1-3 14-4-1z"/></svg></div><h3>Library</h3><p>Posters &amp; tables · mass editor · Library Import · Organize · Wrong Files › Reconcile · calendar · wanted &amp; cutoff lists</p></div>
-    <div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg></div><h3>Safe to run</h3><p>Durable job queue that survives restarts · scheduled backups with one-click restore · health checks · logs · login + API key · locked to your network until a password is set</p></div>
-  </div>
-</div></section>
-
-<section id="install" style="background:linear-gradient(180deg,transparent,rgba(25,179,122,.05))"><div class="wrap">
-  <h2>Install</h2>
-  <p class="sub">Pick your platform, then open <code>http://your-server:8690</code>. The optional setup wizard can guide you, including moving from Lidarr. Library Only mode needs no indexers or download client.</p>
-  <p class="sub"><strong>Windows users running 0.9.10 or earlier:</strong> manually run the 0.9.12 installer over your existing installation once. Keep your existing folders and settings. Use in-app updates from 0.9.11 onward. <a href="https://github.com/apristel/audarr/blob/main/docs/getting-started.md#windows-upgrade-from-0910-or-earlier">Upgrade instructions</a></p>
-  <div class="tabs">
-    <button class="on" data-t="docker">Docker</button><button data-t="compose">Compose</button><button data-t="unraid">Unraid</button><button data-t="windows">Windows</button>
-  </div>
-  <div class="pane on" id="p-docker"><pre><code>docker run -d --name audarr -p 8690:8690 \
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header"><nav class="wrap nav" aria-label="Main navigation"><a class="brand" href="#" aria-label="Audarr home"><img src="logo.svg" width="34" height="34" alt="">audarr<span class="brand-dot" aria-hidden="true">♪</span></a><div class="nav-links"><a href="#explore">Explore</a><a href="#buddies">Buddies</a><a href="#details">Features</a><a class="nav-github" href="https://github.com/apristel/audarr">GitHub ↗</a></div><a class="button small" href="#install">Get Audarr <span aria-hidden="true">↗</span></a></nav></header>
+<main id="main">
+<section class="hero wrap" aria-labelledby="hero-title"><div class="hero-copy"><p class="eyebrow"><span class="status-dot"></span> SELF-HOSTED. OPEN SOURCE. ALL YOURS.</p><h1 id="hero-title">Make yourself<br>a <em>music library.</em></h1><p class="hero-intro">The albums you grew up with. That song you just liked. The band your friend won’t stop talking about.</p><p class="hero-support">Give them a home with Audarr. Organize your music, press play, and make room for your next favorite.</p><div class="actions"><a class="button" href="#install">Find your setup <span aria-hidden="true">↗</span></a><button class="text-button" data-video>Watch the tour <span class="play-circle" aria-hidden="true">▶</span></button></div><p class="hero-meta">Free forever <span>·</span> Docker / Unraid / Windows <span>·</span> v0.9.12</p></div><div class="hero-art"><div class="record" aria-hidden="true"><div class="record-label"><img src="logo.svg" alt=""><span>SIDE A<br>YOUR COLLECTION</span></div></div><span class="art-note" aria-hidden="true">GOOD MUSIC.<br>GREAT COMPANY.</span><a class="hero-screen screenshot" href="screenshots/refresh/library.png" data-caption="Your collection, together. Browse artists, see what you own, and keep an eye on what’s missing."><span class="window-bar"><span class="window-dots" aria-hidden="true">● ● ●</span><span>YOUR MUSIC, SORTED.</span><span aria-hidden="true">↗</span></span><img src="screenshots/refresh/library.png" width="1919" height="975" alt="Audarr 0.9.12 library with artist artwork, album counts and collection progress" fetchpriority="high"><span class="image-hint">A real collection. Take a closer look <span aria-hidden="true">↗</span></span></a><span class="edition-stamp" aria-hidden="true">INDEPENDENT<br>MUSIC SOFTWARE<br><b>EST. 2026</b></span></div></section>
+<div class="manifesto"><div class="wrap"><span>Less managing.</span><span>More listening.</span><span class="manifesto-end">Built for people who care about their music.</span></div></div>
+<section class="wrap starting" id="why" aria-labelledby="starting-title"><div class="section-heading"><p class="eyebrow">START WITH WHAT YOU LOVE</p><h2 id="starting-title">There’s more than one<br>way to build a collection.</h2><p>You don’t have to use every feature. Start where your music is.</p></div><div class="path-grid">
+<a class="path-card" href="#explore" data-open-feature="organize"><span class="path-number">01 / THE COLLECTOR</span><h3>“I already have <br>a lot of music.”</h3><p>Point Audarr at your folders. Put names, artwork and albums in order, then listen right from your browser.</p><span class="path-link">Meet Library Only mode <span aria-hidden="true">↗</span></span></a>
+<a class="path-card" href="#explore" data-open-feature="youtube"><span class="path-number">02 / THE PLAYLIST PERSON</span><h3>“All my favorites <br>are on YouTube.”</h3><p>Bring your music likes and owned playlists into one view. See what you already own and decide what to add next.</p><span class="path-link">Bring your favorites along <span aria-hidden="true">↗</span></span></a>
+<a class="path-card" href="#buddies"><span class="path-number">03 / THE FRIEND WITH GOOD TASTE</span><h3>“You need to <br>hear this band.”</h3><p>Connect two Audarr libraries. Browse a friend’s shared collection and copy the artists, albums or songs you choose.</p><span class="path-link">Meet Audarr Buddies <span aria-hidden="true">↗</span></span></a></div></section>
+<section class="explore-section" id="explore" aria-labelledby="explore-title"><div class="wrap"><div class="section-heading heading-row"><div><p class="eyebrow">TAKE A LOOK AROUND</p><h2 id="explore-title">Your music. In good hands.</h2></div><p>Real screens. Real uses.<br>Pick a feature, then open the image to explore.</p></div><div class="feature-tabs" role="tablist" aria-label="Explore Audarr features"><button id="tab-organize" role="tab" aria-controls="feature-panel" aria-selected="true" data-feature="organize">Organize</button><button id="tab-listen" role="tab" aria-controls="feature-panel" aria-selected="false" tabindex="-1" data-feature="listen">Listen</button><button id="tab-youtube" role="tab" aria-controls="feature-panel" aria-selected="false" tabindex="-1" data-feature="youtube">YouTube Music</button><button id="tab-discover" role="tab" aria-controls="feature-panel" aria-selected="false" tabindex="-1" data-feature="discover">Discover</button><button id="tab-collect" role="tab" aria-controls="feature-panel" aria-selected="false" tabindex="-1" data-feature="collect">Build a collection</button><button id="tab-cd" role="tab" aria-controls="feature-panel" aria-selected="false" tabindex="-1" data-feature="cd">Rip CDs</button></div>
+<div class="feature-panel" id="feature-panel" role="tabpanel" aria-labelledby="tab-organize"><div class="feature-copy"><span class="chapter">01 / A HOME FOR YOUR COLLECTION</span><h3>Turn a folder full of files<br>into <em>your library.</em></h3><p>Maybe you’ve spent years collecting FLACs, ripping CDs, and moving folders between drives. Audarr helps you see what’s there, fix the names, and fill in the artwork.</p><ul><li>Import existing music and browse by artist or album.</li><li>Rename and organize files with your own naming rules.</li><li>Save album covers and embed artwork into supported tracks.</li></ul><p class="feature-footnote">Just organizing? Library Only mode keeps download tools out of your way. Switch optional features on when you want them.</p><a class="inline-link" href="https://github.com/apristel/audarr/blob/main/docs/library-only.md">Explore Library Only mode ↗</a></div><figure><a class="screenshot screen-frame" href="screenshots/refresh/artist.png" data-caption="An artist’s collection: albums, editions, audio quality, file sizes and completion at a glance."><img src="screenshots/refresh/artist.png" width="1919" height="975" alt="Boston artist page showing six albums, audio quality and library completion" loading="lazy"><span class="image-hint">Explore the artist view <span aria-hidden="true">⤢</span></span></a><figcaption>One artist. Their albums. A clear view of what you have.</figcaption></figure></div><noscript><p>Browse more screenshots: <a href="screenshots/refresh/album.png">Albums and playback</a> · <a href="screenshots/refresh/youtube.png">YouTube Music</a> · <a href="screenshots/refresh/discover.png">Discover</a> · <a href="screenshots/tour-songs.jpg">Song selection</a> · <a href="screenshots/rip-cd.jpg">CD ripping</a>. Enable JavaScript to use the interactive tour.</p></noscript></div></section>
+<section class="wrap buddy-section" id="buddies" aria-labelledby="buddy-title"><div class="buddy-heading"><div><p class="eyebrow">AUDARR BUDDIES</p><h2 id="buddy-title">Good music<br><em>travels.</em></h2></div><p>Your friend has a brilliant collection. You have one too. Connect your Audarr instances and give each other a window into the music you choose to share.</p></div><div class="buddy-layout"><figure><a class="screenshot screen-frame" href="screenshots/refresh/buddies.png" data-caption="Browse every connected buddy together, or choose one library. Select artists to copy, or open an artist and choose albums and songs."><img src="screenshots/refresh/buddies.png" width="1919" height="975" alt="Audarr 0.9.12 Buddy Browser with named connections and artist selection for copying" loading="lazy"><span class="image-hint">Open the Buddy Browser <span aria-hidden="true">⤢</span></span></a><figcaption>Browse first. Choose what you love. Audarr handles the copy.</figcaption></figure><div class="buddy-steps"><article><span>01</span><div><h3>Make a connection.</h3><p>Exchange an invitation, name your buddy, and both approve. Share your entire library or selected artists with each person.</p></div></article><article><span>02</span><div><h3>Have a proper browse.</h3><p>See all buddies together or explore one friend’s collection. Open artists, albums and tracks to find something worth keeping.</p></div></article><article><span>03</span><div><h3>Bring your favorites home.</h3><p>Select artists, albums or songs and choose Copy. Audarr transfers and imports them into your library. Interrupted copies reconnect and resume.</p></div></article><a class="inline-link" href="https://github.com/apristel/audarr/blob/main/docs/buddies.md">Meet your new music connection ↗</a></div></div><div class="buddy-assurances"><p><b>No open ports required.</b> Both instances connect outward through an encrypted relay.</p><p><b>You set the boundaries.</b> Buddies can browse shared music, not change settings or delete files.</p><p><b>Always your choice.</b> Connecting doesn’t copy anything. You choose what comes over.</p></div></section>
+<section class="details-section" id="details"><div class="wrap details-layout"><div class="section-heading"><p class="eyebrow">THE DETAILS MATTER, TOO</p><h2>Big collection.<br><em>Small chores.</em></h2><p>There’s plenty under the hood. Open a section for the practical details.</p><button class="text-button" data-video>See Audarr in motion <span aria-hidden="true">↗</span></button></div><div class="feature-details">
+<details open><summary>Make your existing music feel at home <span>+</span></summary><div><p>Import folders you already own, rename files with tokens you choose, and organize artist and album folders. Use the mass editor for changes across your collection.</p><p>Check files that don’t match their albums, reconcile mistakes, inspect editions and tags, and choose album covers. Embed artwork into supported track files with progress and per-file results.</p><a class="inline-link screenshot" href="screenshots/refresh/album.png" data-caption="Album details bring together playback, artwork, track quality and file management.">Open the album view ↗</a></div></details>
+<details><summary>Keep the download decisions understandable <span>+</span></summary><div><p>Use Newznab indexers, import settings from Prowlarr, and connect NZBGet or SABnzbd. Monitor the albums you want and set quality preferences, cutoffs and upgrades.</p><p>Automatic, scheduled and RSS searches work in the background. Interactive search explains why a release is accepted or rejected. Tracklist checks help prevent the wrong files being imported; failed releases can be blocklisted before trying another.</p><a class="inline-link screenshot" href="screenshots/interactive-search.jpg" data-caption="Review release quality, scores and rejection reasons before choosing a download.">See interactive search ↗</a></div></details>
+<details><summary>Settle in without starting from scratch <span>+</span></summary><div><p>The optional setup wizard walks through security, root folders, indexers and download clients, then helps import an existing collection. Skip, pause or restart it from Settings.</p><p>Coming from Lidarr? Import from a running instance or a backup ZIP to bring over artists, monitoring, profiles, indexers, clients and path mappings. Audarr reads Lidarr without changing it.</p><a class="inline-link screenshot" href="screenshots/setup-wizard.jpg" data-caption="The optional setup wizard helps choose your mode and walks through initial configuration.">See guided setup ↗</a></div></details>
+<details><summary>Make the interface fit the way you listen <span>+</span></summary><div><p>Reorder the sidebar, move items between groups, rename groups and hide features you don’t use. Library Only has its own optional-feature settings, with calendar, Discover, YouTube Music and ripping off by default.</p><p>Search your library by artist, album or song, then enabled buddy libraries. In download mode, an explicit Usenet search is offered when libraries have no match. Library Only keeps top-bar search within your libraries.</p><a class="inline-link screenshot" href="screenshots/refresh/library-mode.png" data-caption="Library Only settings keep organization and playback available while optional features can be enabled individually.">See Library Only controls ↗</a></div></details>
+<details><summary>Stay in the loop without refreshing <span>+</span></summary><div><p>Follow queue activity, imports, album progress and badges as background work happens. Health messages link to the settings or queue that need attention.</p><p>A durable job queue survives restarts. Scheduled backups and restore help with recovery. Check for updates and restart from the interface; Docker updates are applied through your container manager.</p></div></details>
+<details id="home-assistant"><summary>Bring your library into Home Assistant <span>+</span></summary><div><p>Browse artists, albums and track lists from a Home Assistant card. Use sensors, buttons, a release calendar, wanted-album tasks and events to build automations—like an announcement when an album arrives.</p><p>Install the separate Audarr integration through HACS, then connect it with your server address and API key.</p><a class="inline-link" href="https://github.com/apristel/ha-audarr">Get the integration ↗</a> · <a class="inline-link screenshot" href="screenshots/ha/browse-artist.jpg" data-caption="The separate Home Assistant integration brings artist and album browsing to your dashboard.">See the dashboard ↗</a></div></details>
+</div></div></section>
+<section class="wrap install-section" id="install" aria-labelledby="install-title"><div class="section-heading"><p class="eyebrow">GIVE YOUR MUSIC A HOME</p><h2 id="install-title">Your server.<br>Your laptop. <em>Your call.</em></h2><p>Run Audarr where your music lives. Open it in your browser, then let the optional setup wizard help you settle in.</p></div><div class="install-box"><div class="platform-tabs" role="tablist" aria-label="Installation platform"><button id="install-tab-docker" role="tab" aria-controls="install-docker" aria-selected="true" data-platform="docker">Docker</button><button id="install-tab-compose" role="tab" aria-controls="install-compose" aria-selected="false" tabindex="-1" data-platform="compose">Compose</button><button id="install-tab-unraid" role="tab" aria-controls="install-unraid" aria-selected="false" tabindex="-1" data-platform="unraid">Unraid</button><button id="install-tab-windows" role="tab" aria-controls="install-windows" aria-selected="false" tabindex="-1" data-platform="windows">Windows</button></div>
+<div class="install-pane" id="install-docker" role="tabpanel" aria-labelledby="install-tab-docker"><div class="pane-heading"><div><h3>A home on your server.</h3><p>Set your own folder paths, user IDs and time zone.</p></div><button class="copy-button" data-copy="docker-command">Copy command</button></div><pre><code id="docker-command">docker run -d --name audarr -p 8690:8690 \
   -e PUID=1000 -e PGID=1000 -e TZ=America/Chicago \
   -v /path/to/audarr-config:/config \
   -v /path/to/downloads:/data/downloads \
   -v /path/to/music:/data/media/Audio \
-  --restart unless-stopped ghcr.io/apristel/audarr:latest</code></pre>
-  <p>Map <code>/data/downloads</code> to the <b>same</b> path your download client uses.</p></div>
-  <div class="pane" id="p-compose"><pre><code>services:
+  --restart unless-stopped ghcr.io/apristel/audarr:latest</code></pre><p class="install-note">Using downloads? Match the download folder path to your NZB client. Library Only needs no indexer or download client.</p></div>
+<div class="install-pane" id="install-compose" role="tabpanel" aria-labelledby="install-tab-compose" hidden><div class="pane-heading"><div><h3>Part of your stack.</h3><p>Save as compose.yaml and adjust your folder paths.</p></div><button class="copy-button" data-copy="compose-command">Copy configuration</button></div><pre><code id="compose-command">services:
   audarr:
     image: ghcr.io/apristel/audarr:latest
     container_name: audarr
@@ -258,30 +50,13 @@
     ports:
       - "8690:8690"
     restart: unless-stopped</code></pre></div>
-  <div class="pane" id="p-unraid"><ol>
-    <li>Docker → <b>Add Container</b> → <b>Template repositories</b>, add <code>https://github.com/apristel/audarr</code></li>
-    <li>Pick <b>Audarr</b> from the template list</li>
-    <li>Map <b>Downloads</b> to the same share your download client uses, and <b>Music</b> to your library</li></ol></div>
-  <div class="pane" id="p-windows">
-    <p>Download <b>AudarrSetup.exe</b> from the <a href="https://github.com/apristel/audarr/releases/latest">latest release</a> and run it. Python, FLAC and 7-Zip are included. The installer asks one question:</p>
-    <ol><li><b>Start when I sign in</b> — if your music is on a NAS or network share</li><li><b>Windows service</b> — runs before anyone signs in, local disks only</li></ol>
-    <p>The PC's own CD drive is ready to rip as the <b>This PC</b> ripping station.</p>
-    <p style="text-align:center;margin-top:22px"><a class="btn primary" href="https://github.com/apristel/audarr/releases/latest">Download for Windows</a></p></div>
-  <p class="sub" style="margin-top:26px;margin-bottom:0">Big library? <a href="https://github.com/apristel/audarr/blob/main/docs/musicbrainz-mirror.md">Run your own MusicBrainz mirror</a> for instant, unlimited lookups. A script sets it up and asks before downloading anything.</p>
-</div></section>
-
-<footer><div class="wrap">
-  <span>Audarr · made by <a href="https://github.com/apristel">apristel</a> · free software under the GPL-3.0</span>
-  <span><a href="https://github.com/apristel/audarr">GitHub</a> · <a href="https://github.com/apristel/audarr/releases">Releases</a> · <a href="https://github.com/apristel/audarr/blob/main/CHANGELOG.md">Changelog</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/apristel/audarr/issues">Issues</a></span>
-</div></footer>
-
-<script>
-const tour = document.querySelector('#feature-tour');
-if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { tour.autoplay = false; tour.pause(); }
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t));
-});
-</script>
-</body>
-</html>
+<div class="install-pane" id="install-unraid" role="tabpanel" aria-labelledby="install-tab-unraid" hidden><h3>Right at home on Unraid.</h3><ol><li>In Docker → Add Container → Template repositories, add <code>https://github.com/apristel/audarr</code>.</li><li>Choose Audarr from the template list.</li><li>Map your music share and, if used, the download share your client uses.</li></ol><a class="inline-link" href="https://github.com/apristel/audarr/blob/main/docs/getting-started.md">Open the setup guide ↗</a></div>
+<div class="install-pane" id="install-windows" role="tabpanel" aria-labelledby="install-tab-windows" hidden><h3>Your music PC is ready.</h3><p>The installer includes Python, FLAC and 7-Zip, plus shortcuts to launch Audarr. Choose how it starts:</p><ul><li><b>When you sign in:</b> suitable for music on a NAS or network share.</li><li><b>As a Windows service:</b> runs before sign-in, for local disks.</li></ul><p>Your PC’s CD drive is available as the “This PC” ripping station.</p><a class="button" href="https://github.com/apristel/audarr/releases/latest">Download for Windows ↗</a><p class="upgrade-note"><b>Upgrading from 0.9.10 or earlier?</b> Run the latest installer over your existing installation once, keeping your folders and settings. In-app updates are supported from 0.9.11 onward. <a href="https://github.com/apristel/audarr/blob/main/docs/getting-started.md#windows-upgrade-from-0910-or-earlier">Upgrade instructions ↗</a></p></div>
+<div class="install-bottom"><span>Then open <code>http://your-server:8690</code></span><a href="https://github.com/apristel/audarr/blob/main/docs/getting-started.md">Full setup guide ↗</a></div></div><p class="release-note">Current release <a href="https://github.com/apristel/audarr/releases/tag/v0.9.12">0.9.12</a><span> / </span>Free software under GPL-3.0<span> / </span><a href="https://github.com/apristel/audarr/blob/main/CHANGELOG.md">What’s new ↗</a></p></section>
+<section class="wrap questions" aria-labelledby="questions-title"><div class="section-heading"><p class="eyebrow">A FEW GOOD QUESTIONS</p><h2 id="questions-title">Before you press play.</h2></div><div class="faq-grid"><article><h3>Do I have to use it for downloads?</h3><p>No. Choose Library Only to organize, rename, tag and play an existing collection. Buddies can stay on; other optional features are yours to enable.</p></article><article><h3>Does Google sign-in need setup?</h3><p>No app registration or Google Cloud project. Use the built-in sign-in and approve read-only access on Google’s own page. Audarr never sees your Google password.</p></article><article><h3>Is there a mobile app?</h3><p>Audarr has a responsive web interface you can install to your home screen from a supported browser. To use it away from home, arrange secure access to your server.</p></article><article><h3>What about a big collection?</h3><p>You can use your own MusicBrainz mirror for artist searches and metadata. <a href="https://github.com/apristel/audarr/blob/main/docs/musicbrainz-mirror.md">The mirror guide</a> walks through setup.</p></article></div></section>
+<section class="closing"><div class="wrap"><span class="eyebrow">KEEP THE MUSIC. LOSE THE MESS.</span><h2>A good collection<br>deserves <em>a good home.</em></h2><a class="button" href="#install">Make it yours <span aria-hidden="true">↗</span></a><span class="closing-mark" aria-hidden="true">a.</span></div></section>
+</main>
+<footer class="wrap footer"><a class="brand" href="#"><img src="logo.svg" width="28" height="28" alt="">audarr</a><p>Made by <a href="https://github.com/apristel">apristel</a>. Built for the love of music.</p><div><a href="https://github.com/apristel/audarr">Source</a><a href="https://github.com/apristel/audarr/releases">Releases</a><a href="https://github.com/apristel/audarr/issues">Support</a><a href="privacy.html">Privacy</a></div></footer>
+<dialog class="lightbox" id="image-dialog" aria-labelledby="image-caption"><div class="lightbox-toolbar"><span id="image-count"></span><div><a id="image-original" href="#" target="_blank" rel="noopener">Open original ↗</a><button id="image-zoom" aria-pressed="false">Actual size</button><button class="dialog-close" data-close="image-dialog" aria-label="Close screenshot">×</button></div></div><div class="lightbox-stage" id="image-stage"><img id="image-large" alt=""></div><div class="lightbox-bottom"><button id="image-prev" aria-label="Previous screenshot">←</button><p id="image-caption"></p><button id="image-next" aria-label="Next screenshot">→</button></div></dialog>
+<dialog class="video-dialog" id="video-dialog" aria-label="Audarr feature tour"><div class="lightbox-toolbar"><span>A LOOK INSIDE AUDARR</span><button class="dialog-close" data-close="video-dialog" aria-label="Close video">×</button></div><video id="feature-tour" controls playsinline preload="none" poster="screenshots/refresh/library.png" width="1440" height="900"><source src="demo.mp4" type="video/mp4"></video><p class="video-caption">A tour of the library, song selection, Discover, YouTube Music, Buddies and playback.</p></dialog><p id="site-status" class="sr-only" role="status"></p>
+</body></html>
