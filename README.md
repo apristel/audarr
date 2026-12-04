@@ -225,7 +225,9 @@ newer installer. The CD drive in that PC works straight away as the **This PC** 
 `https://raw.githubusercontent.com/apristel/audarr/main/unraid/audarr.xml`. Map *Downloads* to the same share your
 download client uses.
 
-Open `http://your-server:8690` and:
+Open `http://your-server:8690`. The optional setup wizard guides you through security, folders, existing-library import and connections. Choose **Library Only** if you do not want download services. You can pause or reopen the wizard from Settings.
+
+For manual setup:
 
 1. **Settings › Media Management** — add your music root folder (one sub-folder per artist).
 2. **Settings › Indexers** — add Newznab indexers, or *Import from Prowlarr*.
