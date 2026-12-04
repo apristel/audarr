@@ -107,6 +107,7 @@ def nickname(value):
 
 
 def public(buddy):
+    from . import buddy_avatar
     connection = _connections.get(buddy['id'])
     return {**{k: buddy[k] for k in ('id', 'name', 'status', 'share_all', 'expires', 'created', 'last_seen')},
             'name': display_name(buddy), 'peer_name': buddy['name'], 'nickname': buddy.get('nickname') or '',
@@ -114,12 +115,13 @@ def public(buddy):
             'online': bool(connection and connection.online and buddy.get('last_seen') and time.time()-buddy['last_seen'] < 70),
             'connection_message': connection.connection_message if connection else 'Connecting securely',
             'fingerprint': wire().fingerprint(buddy['private_key'], buddy['peer_public']) if buddy['peer_public'] else None,
-            'transport': 'Encrypted relay'}
+            'transport': 'Encrypted relay', 'avatar_hash': buddy_avatar.digest(buddy['id'])}
 
 
 def state():
+    from . import buddy_avatar
     enabled(); start()
-    return {'buddies': [public(b) for b in db.q("SELECT * FROM buddies WHERE status!='revoked' ORDER BY created")],
+    return {'profile': buddy_avatar.profile(), 'buddies': [public(b) for b in db.q("SELECT * FROM buddies WHERE status!='revoked' ORDER BY created")],
             'transfers': db.q('SELECT id,buddy_id,status,message,done,total,title,created,updated,artist_id,album_id FROM buddy_transfers ORDER BY id DESC LIMIT 50')}
 
 
@@ -203,7 +205,9 @@ def rename(bid, body):
 
 
 def revoke(bid):
+    from . import buddy_avatar
     buddy = get(bid)
+    buddy_avatar.remove(buddy['id'])
     db.update('buddies', buddy['id'], {'status': 'revoked'})
     transfers = db.q("SELECT id FROM buddy_transfers WHERE buddy_id=? AND status IN ('queued','downloading','waiting','blocked')", (buddy['id'],))
     db.x("UPDATE buddy_transfers SET status='cancelled',message='Buddy connection removed',updated=? WHERE buddy_id=? AND status IN ('queued','downloading','waiting','blocked')", (db.now(), buddy['id']))
@@ -454,6 +458,10 @@ class Connection:
             return
         if buddy['status'] != 'active':
             return
+        if kind == 'profile':
+            from . import buddy_avatar
+            try: buddy_avatar.receive(self.bid, body)
+            except ValueError: L.info('Buddy %d sent an invalid profile image; keeping the current avatar', self.bid)
         self.connection_message = 'Connected and encrypted'
         db.update('buddies', self.bid, {'last_seen': db.now()})
         if kind == 'response':
@@ -477,7 +485,7 @@ class Connection:
                     self.socket = websocket.create_connection(url+'/v1/rooms/'+buddy['room']+'/'+str(buddy['role']),
                         header={'Authorization': 'Bearer '+buddy['relay_token'], 'User-Agent': USER_AGENT}, timeout=10,
                         suppress_origin=True, redirect_limit=0, enable_multithread=True)
-                    self.online = True; backoff = 1; last_hello = 0
+                    self.online = True; backoff = 1; last_hello = 0; sent_profile = None
                     self.last_packet = time.monotonic()
                     self.connection_message = 'Connected to relay; waiting for your buddy'
                     while not self.stop.is_set() and config.get('buddies')['enabled']:
@@ -491,6 +499,10 @@ class Connection:
                                 self.send({'kind': 'hello', 'public': wire().public(buddy['private_key']),
                                            'name': str(config.get('host')['instance_name'])[:100]}, pairing=True)
                             if buddy['status'] == 'active':
+                                from . import buddy_avatar
+                                profile = buddy_avatar.packet()
+                                if profile['avatar_hash'] != sent_profile:
+                                    self.send(profile); sent_profile = profile['avatar_hash']
                                 self.send({'kind': 'request', 'id': secrets.token_hex(16), 'method': 'ping', 'args': {}})
                             last_hello = time.monotonic()
                         try:

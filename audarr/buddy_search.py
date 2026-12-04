@@ -44,7 +44,9 @@ def connected(term):
             try:data=buddies.request(item['id'],'search',{'term':term},timeout=5)
             except buddies.BuddyUnavailable as error:
                 message=str(error).lower()
-                if 'unknown' not in message and 'not allowed' not in message and message!='this operation is not available to buddies':raise
+                legacy = message in ('this operation is not available to buddies',
+                    'this item is unavailable, changed, or no longer shared. refresh the library and try again.')
+                if 'unknown' not in message and 'not allowed' not in message and not legacy:raise
                 old=buddies.request(item['id'],'catalog',{'search':term,'page':1},timeout=5)
                 data={'artists':old['records'][:8],'albums':[],'songs':[]}
                 item['limited']='This buddy needs an update to search albums and songs.'

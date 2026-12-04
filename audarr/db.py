@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 SCHEMA = [
     # ---- v1
@@ -166,6 +166,10 @@ SCHEMA = [
     ALTER TABLE albums ADD COLUMN artwork_version INTEGER NOT NULL DEFAULT 0;
     """,
 
+    # ---- v16: small buddy profile images, included in normal database backups
+    """
+    CREATE TABLE buddy_avatars (buddy_id INTEGER PRIMARY KEY, digest TEXT NOT NULL, image BLOB NOT NULL);
+    """,
 ]
 
 

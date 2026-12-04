@@ -46,6 +46,13 @@ class SearchAndBatch(unittest.TestCase):
             self.assertTrue(buddy_search.connected('Artist')['disabled']);remote.assert_not_called()
         with self.assertRaises(ValueError):buddies.enabled()
 
+    def test_legacy_wire_masks_unknown_search_errors_but_catalog_still_works(self):
+        unavailable='This item is unavailable, changed, or no longer shared. Refresh the library and try again.'
+        with mock.patch.object(buddies,'public',return_value={'name':'X1','online':True}),mock.patch.object(buddies,'request',side_effect=[buddies.BuddyUnavailable(unavailable),{'records':[{'id':1,'name':'Legacy artist'}]}]):
+            result=buddy_search.connected('Legacy')['buddies'][0]
+        self.assertEqual(result['artists'][0]['name'],'Legacy artist');self.assertEqual(result['error'],'')
+        self.assertIn('update',result['limited'])
+
     def test_0911_operation_response_falls_back_but_other_errors_do_not(self):
         legacy=mock.Mock(side_effect=[buddies.BuddyUnavailable('This operation is not available to buddies'),
                                      {'records':[{'id':1,'name':'Legacy artist'}],'total':1}])

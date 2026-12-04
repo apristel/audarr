@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.9.13] — Unreleased
+
+Public release is gated on final UI and companion checks.
+
+- Add an instance-wide buddy avatar under **Manage → Buddies → Your buddy image**. Upload or paste a JPEG, PNG or WebP, or load a public image URL; drag and zoom the circular crop before saving. Images are resized to 256 × 256, stripped of uploaded metadata, and included in normal database backups.
+- Share avatar updates and removals with approved buddies over the existing encrypted connection. Profiles refresh automatically on changes and reconnects. Invalid peer images are ignored without interrupting transfers; revoked buddies lose avatar access. Older peers retain their default icon until updated.
+- Extend the dashboard summary with safe buddy connection metadata, avatar revisions and Library Only feature flags. The companion Home Assistant integration can display avatars and live connection sensors without exposing Audarr credentials.
+- Home Assistant integration 0.1.8 adds combined/per-buddy library browsing, artist selection, album and individual-song copies with folder/profile review, saved preparation reports, progress, retry/resume and confirmed cancellation. These workflows stay entirely in HA. See [the companion integration](https://github.com/apristel/ha-audarr).
+- Fix search result icons overlapping section headings. Correct legacy buddy artist-search fallback for the error actually sent over older encrypted connections.
+- Feature Home Assistant prominently on the redesigned website, with new enlargable card screenshots. Animate the decorative record while honoring reduced-motion preferences.
+
+### Upgrade
+
+Update both buddies to 0.9.13 for profile images. Existing sharing policies, names, identities and transfers are retained. The database migrates to schema 16 to store small profile images; take a normal backup before updating.
+
+Windows 0.9.11 and newer: use **System → Updates**. Windows 0.9.10 or earlier: run the latest installer over the existing installation once, keeping the same folders. Docker: pull `ghcr.io/apristel/audarr:0.9.13` or `:latest` and recreate using the existing mounts. Home Assistant integration updates are installed separately.
+
 ## [0.9.12] — 2026-12-04
 
 - Select up to 100 shared artists in Buddy Browser, including selections across buddies, filters and loaded pages, then explicitly copy their available music. Preparation runs on the durable command queue; existing songs and already queued albums are skipped, per-artist errors are reported, and the latest report can be reopened. Album and individual-song copy controls remain available.
@@ -345,3 +362,5 @@ First public release.
 [0.9.2]: https://github.com/apristel/audarr/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/apristel/audarr/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/apristel/audarr/releases/tag/v0.9.0
+
+[0.9.13]: https://github.com/apristel/audarr/compare/v0.9.12...v0.9.13

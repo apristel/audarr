@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.12-9a7be6?style=flat-square" alt="v0.9.12">
+  <img src="https://img.shields.io/badge/version-0.9.13-9a7be6?style=flat-square" alt="v0.9.13">
 </p>
 
 <p align="center">
@@ -87,7 +87,15 @@ The rest follows from getting the artist right:
 
 ## Features
 
-### New in 0.9.12
+### New in 0.9.13
+
+Give your instance a **buddy avatar**: upload or paste a picture, crop it, and share it automatically with approved buddies. Images travel over the existing encrypted connection and are included in database backups.
+
+The updated [Home Assistant integration](https://github.com/apristel/ha-audarr) adds buddy avatars and connection sensors, library browsing, artist/album/song copy choices, destination/profile review and copy activity with retry/cancel controls. The full buddy workflow stays inside HA.
+
+Search result icons no longer overlap headings, and artist search handles older buddies correctly. The [website](https://apristel.github.io/audarr/) now features the HA card and its buddy workflow.
+
+### Included in 0.9.12
 
 - Select multiple buddy artists and copy their available music in the background, with saved copy reports.
 - Search local artists, albums and songs first, then buddy libraries, with source labels and Copy actions. Download mode offers an explicit Usenet fallback when there are no library matches.
@@ -108,7 +116,7 @@ The rest follows from getting the artist right:
 
 ### Windows upgrade notice: 0.9.10 and earlier
 
-**Manually run [AudarrSetup-0.9.12.exe](https://github.com/apristel/audarr/releases/download/v0.9.12/AudarrSetup-0.9.12.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
+**Manually run [AudarrSetup-0.9.13.exe](https://github.com/apristel/audarr/releases/download/v0.9.13/AudarrSetup-0.9.13.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
 
 If the old updater is stuck at “already installing,” press **Win + R**, enter **services.msc**, find **Audarr**, and choose **Restart**, then run the downloaded installer. Restarting alone does not install the update. Sign-in mode users can sign out and back into Windows first.
 
@@ -278,6 +286,11 @@ on the computer with the drive and run it (Windows 10/11; it uses the .NET Frame
 The ripper is new and unsigned, so Windows SmartScreen may ask once (*More info → Run anyway*).
 
 ## Home Assistant
+
+**Buddy status, profile avatars and copies—entirely inside HA.** Browse all shared libraries or one buddy, pick artists/albums/songs, review destination and profiles, then follow progress, retry or cancel in the card.
+
+[![Home Assistant buddy card](docs/screenshots/ha/buddy-status.png)](https://github.com/apristel/ha-audarr)
+
 
 <p align="center"><img src="docs/screenshots/ha/card.jpg" alt="The Audarr card in Home Assistant" width="70%"></p>
 

@@ -2,7 +2,7 @@
 
 ## Windows upgrade from 0.9.10 or earlier
 
-Manually run [AudarrSetup-0.9.12.exe](https://github.com/apristel/audarr/releases/download/v0.9.12/AudarrSetup-0.9.12.exe) over your existing installation once. Keep the existing installation and data folders. The installer preserves your library, settings and connections. Use in-app updates from 0.9.11 onward.
+Manually run [AudarrSetup-0.9.13.exe](https://github.com/apristel/audarr/releases/download/v0.9.13/AudarrSetup-0.9.13.exe) over your existing installation once. Keep the existing installation and data folders. The installer preserves your library, settings and connections. Use in-app updates from 0.9.11 onward.
 
 If the old updater is stuck at “already installing,” open Windows Services (`Win + R`, `services.msc`) and restart **Audarr**, then run the downloaded installer. Restarting clears the old state; it does not install an update. For sign-in mode, sign out and back into Windows first.
 

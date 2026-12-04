@@ -7,6 +7,7 @@ function fixture(){
   $:(s)=>nodes[s]||(nodes[s]=node()),$$:()=>[],
   GET:async url=>{requests.push(url);if(ctx.get)return ctx.get(url);const id=+url.split('/')[2];return {total:1,records:[{id:7,name:'Shared artist '+id}]};}
  });
+ vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../web/buddy-avatar.js'),'utf8'),ctx);
  vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../web/buddies.js'),'utf8'),ctx);
  ctx.buddyArtist=(bid,id)=>opened.push([bid,id]);
  const view={names:new Map([[1,'Sam'],[2,'Alex']])};

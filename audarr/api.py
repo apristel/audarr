@@ -423,7 +423,11 @@ def summary(h, q, b):
                                               / len(t)) if t else None)(a['jobs'][0]['tracks'] if a['jobs'] else {})}
                 for a in rip['agents']]
     hl = health(h, q, b)
+    sharing = bool(config.get('buddies')['enabled'] and config.feature_enabled('buddies'))
+    peers = [buddies.public(row) for row in db.q("SELECT * FROM buddies WHERE status!='revoked' ORDER BY created")] if sharing else []
     return {'version': config.VERSION, 'instance': config.get('host')['instance_name'],
+            'features': {'library_only': config.library_only(), **{key:config.feature_enabled(key) for key in ('calendar','rip','youtube','discover')}},
+            'buddies': {'enabled': sharing, 'connections': [{k: row[k] for k in ('id','name','peer_name','status','online','last_seen','connection_message','avatar_hash')} for row in peers]},
             'health': hl, 'healthy': not any(x['type'] in ('error', 'warning') for x in hl),
             'library': dict(stats_, cutoff_unmet=cutoff, wrong_files=mism),
             'queue': q_, 'downloading': sum(1 for d in q_ if d['status'] in ('queued', 'downloading')),
@@ -1095,6 +1099,48 @@ def buddy_state(h, q, b):
 @route('POST', '/buddies/invite')
 def buddy_invite(h, q, b):
     return buddies.invite(b)
+
+
+@route('GET', '/buddies/profile')
+def buddy_profile(h, q, b):
+    from . import buddy_avatar
+    return buddy_avatar.profile()
+
+
+@route('POST', '/buddies/profile/avatar/preview')
+def buddy_avatar_preview(h, q, b):
+    from . import buddy_avatar
+    return buddy_avatar.preview(b)
+
+
+@route('POST', '/buddies/profile/avatar')
+def buddy_avatar_save(h, q, b):
+    from . import buddy_avatar
+    return buddy_avatar.save(b)
+
+
+@route('DELETE', '/buddies/profile/avatar')
+def buddy_avatar_remove(h, q, b):
+    from . import buddy_avatar
+    return buddy_avatar.remove()
+
+
+@route('GET', '/buddies/profile/avatar')
+def buddy_avatar_self(h, q, b):
+    return _buddy_avatar_image(0)
+
+
+@route('GET', '/buddies/{bid}/avatar')
+def buddy_avatar_peer(h, q, b, bid):
+    buddies.enabled(); buddies.get(bid)
+    return _buddy_avatar_image(int(bid))
+
+
+def _buddy_avatar_image(bid):
+    from . import buddy_avatar
+    raw = buddy_avatar.image(bid)
+    if not raw: raise ApiError(404, 'No buddy avatar')
+    return raw, 'image/jpeg', {'Cache-Control': 'private, no-cache'}
 
 
 @route('POST', '/buddies/copy-artists')
