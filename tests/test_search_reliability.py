@@ -1,12 +1,14 @@
 """Regressions reproduced from actual rejected albums, with no live services."""
 import json
 import io
+import tempfile
 import unittest
 import urllib.error
 import urllib.parse
 from unittest import mock
 from xml.sax.saxutils import escape
-from audarr import config, decision, indexers, library, search
+from audarr import config, db, decision, indexers, library, search
+from audarr.__main__ import seed
 from audarr.util import HttpError, credit_names, http
 
 PROFILE={'name':'Any','items':['mp3-vbr','mp3-320','flac','flac-24'],'cutoff':'flac'}
@@ -147,5 +149,67 @@ class AlbumCredits(unittest.TestCase):
         self.assertGreaterEqual(len(details['rejection_counts']),2)
         self.assertEqual(details['rejected_releases'][0]['title'],d.release['title'])
         self.assertNotIn('private-api-key',json.dumps(details));self.assertNotIn('secret-guid',json.dumps(details))
+
+
+class AlbumSearchFlow(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(prefix='audarr-search-regression-')
+        config.CONFIG_DIR=self.temp.name;config.load();db.init(config.path('audarr.db'));seed()
+        indexers._cooldowns.clear()
+        self.artist=db.insert('artists',{'mbid':'search-artist','name':'Aerosmith','path':self.temp.name,
+            'quality_profile_id':1,'metadata_profile_id':1,'aliases':'["Old Aerosmith", "Another Aerosmith"]'})
+        self.album=db.insert('albums',{'artist_id':self.artist,'mbid':'search-album','title':'Aerosmith','album_type':'Album','track_count':10,'monitored':1})
+        self.ix=db.insert('indexers',{'name':IX['name'],'kind':'newznab','enabled':1,'search':1,'rss':1,'settings':json.dumps(IX['settings'])})
+
+    def tearDown(self):
+        db.conn().close();db._local.c=None;self.temp.cleanup();indexers._cooldowns.clear()
+
+    def test_automatic_search_uses_album_decisions_then_grabs_the_later_page_match(self):
+        def fetch(url,**kwargs):
+            q=urllib.parse.parse_qs(urllib.parse.urlsplit(url).query);offset=int(q['offset'][0])
+            return feed(['Aerosmith-Wrong Album %d-FLAC'%i for i in range(100)],101,0) if not offset else feed(['Aerosmith-Aerosmith-1973-FLAC'],101,100)
+        with mock.patch.object(indexers,'http',side_effect=fetch),mock.patch.object(search,'grab') as grab:
+            result=search.search_album(self.album)
+        self.assertTrue(result['grabbed']);grab.assert_called_once()
+        self.assertEqual(grab.call_args.args[1]['title'],'Aerosmith-Aerosmith-1973-FLAC')
+        self.assertFalse(db.q('SELECT * FROM history'))
+
+    def test_unsuccessful_search_saves_real_rejection_evidence(self):
+        with mock.patch.object(indexers,'http',return_value=feed(['Other Artist-Another Album-FLAC'])),mock.patch.object(search,'grab') as grab:
+            result=search.search_album(self.album)
+        self.assertFalse(result['grabbed']);grab.assert_not_called()
+        history=db.jload(db.q1("SELECT data FROM history WHERE event='searchFailed'")['data'])
+        self.assertEqual(history['results'],1)
+        self.assertEqual(history['rejected_releases'][0]['title'],'Other Artist-Another Album-FLAC')
+        self.assertIn('Artist name not found (or only as "feat.")',history['rejected_releases'][0]['rejections'])
+        self.assertNotIn('never-store-this',json.dumps(history));self.assertNotIn('download.test',json.dumps(history))
+
+    def test_rate_limited_indexer_is_not_retried_under_every_artist_alias(self):
+        with mock.patch.object(indexers,'http',side_effect=HttpError('Request limit reached',429)) as http,mock.patch.object(search,'grab') as grab:
+            result=search.search_album(self.album,interactive=True)
+        self.assertEqual(http.call_count,1);grab.assert_not_called()
+        self.assertTrue(result['limited']);self.assertTrue(result['errors'])
+        self.assertEqual(result['releases'],[])
+        self.assertIsNone(db.q1('SELECT last_search FROM albums WHERE id=?',(self.album,))['last_search'])
+
+    def test_all_indexers_limited_pauses_bulk_search_without_marking_other_albums_searched(self):
+        with mock.patch.object(library,'wanted_missing',return_value=([{'id':self.album,'last_search':0},{'id':999,'last_search':0}],2)),mock.patch.object(library,'wanted_cutoff',return_value=([],0)),mock.patch.object(search,'search_album',return_value={'grabbed':False,'rate_limited':True}) as find:
+            result=search.search_missing()
+        self.assertTrue(result['rate_limited']);self.assertEqual(result['searched'],1);find.assert_called_once_with(self.album)
+
+    def test_unavailable_indexer_does_not_postpone_the_next_automatic_search_for_twelve_hours(self):
+        with mock.patch.object(indexers,'http',side_effect=HttpError('cannot reach indexer')):
+            result=search.search_album(self.album)
+        self.assertTrue(result['incomplete']);self.assertFalse(result['rate_limited'])
+        self.assertIsNone(db.q1('SELECT last_search FROM albums WHERE id=?',(self.album,))['last_search'])
+
+    def test_one_rate_limited_indexer_does_not_hide_a_match_from_another(self):
+        db.insert('indexers',{'name':'Other indexer','kind':'newznab','enabled':1,'search':1,'settings':json.dumps({'url':'https://other.test'})})
+        def fetch(url,**kwargs):
+            if urllib.parse.urlsplit(url).hostname=='indexer.test':raise HttpError('Request limit reached',429)
+            return feed(['Aerosmith-Aerosmith-1973-FLAC'])
+        with mock.patch.object(indexers,'http',side_effect=fetch),mock.patch.object(search,'grab') as grab:
+            result=search.search_album(self.album,interactive=True)
+        self.assertTrue(any(r['approved'] for r in result['releases']));self.assertTrue(result['errors']);grab.assert_not_called()
 
 if __name__=='__main__':unittest.main()

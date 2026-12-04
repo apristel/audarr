@@ -1,8 +1,6 @@
 # Changelog
 
-## [0.9.14] — Unreleased
-
-Public release is gated on final search audit and package checks.
+## [0.9.14] — 2026-12-04
 
 - Fix missed albums beyond the first 100 indexer results. Search both structured music and plain text forms when no usable release has been found, then follow older pages with bounded requests, deduplication and detection of indexers that ignore paging. Stop early on a release that passes the actual album decisions.
 - Recognize an album’s credited lead before a long “with” or “featuring” lineup, without treating those names as global aliases. This fixes legitimate collaborative releases such as *Soul Junction* under John Coltrane. Keep suffixes such as Jr./Sr. intact and continue rejecting unrelated featured appearances.
@@ -10,6 +8,7 @@ Public release is gated on final search audit and package checks.
 - Distinguish **Nothing found**, **No suitable release** and **Search incomplete** in History. New unsuccessful searches save sample rejected titles, every rejection reason, and the queries/pages checked; private download links and indexer API keys are excluded. Older history remains intact and is clearly marked as a previously reported reason.
 - Keep partial results and show a warning when paging or a request fails. Bound album searches to a shared time budget to avoid running beyond common reverse-proxy timeouts.
 - Respect indexer request limits: stop alternate queries after HTTP 429 or a Newznab request-limit response, share a cooldown with RSS, and honor `Retry-After` when provided. Report these searches as incomplete rather than claiming the album is unavailable.
+- Do not postpone incomplete searches for another 12 hours. When every indexer is rate-limited, pause the bulk search rather than logging failures for all remaining albums.
 
 ### Upgrade
 

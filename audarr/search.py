@@ -83,6 +83,7 @@ def search_album(album_id, interactive=False):
     results, errors, seen, attempts = [], [], set(), []
     deadline = time.monotonic() + SEARCH_BUDGET_SECONDS
     limited_indexers = set()
+    checked_indexers = set()
     # Search under the name the album came out under first ("Kanye West" for The College Dropout, now that he is Ye),
     # then the current name, then a former name. The next name is only tried when nothing usable turned up, so most
     # artists still cost one search per indexer.
@@ -90,6 +91,7 @@ def search_album(album_id, interactive=False):
     ranked = []
     for i, name in enumerate(names):
         for ix in indexers.enabled('search'):
+            checked_indexers.add(ix['id'])
             if ix['id'] in limited_indexers: continue
             try:
                 attempt_start = len(attempts)
@@ -106,22 +108,29 @@ def search_album(album_id, interactive=False):
         ranked = evaluate_releases(album_id, results)
         if any(d.approved for d in ranked) or time.monotonic() >= deadline:
             break
-    db.x('UPDATE albums SET last_search=? WHERE id=?', (db.now(), album_id))
     for attempt in attempts:
         if attempt.get('error') and not attempt.get('fallback'):
             error = attempt['indexer'] + ': ' + attempt['error']
             if error not in errors: errors.append(error)
+    incomplete = bool(errors) or any(a.get('limited') or a.get('paging_unavailable') for a in attempts)
+    all_rate_limited = bool(checked_indexers) and checked_indexers <= limited_indexers
+    # A request limit or outage is not a completed search. Otherwise the
+    # scheduled search would skip this unsearched album for another 12 hours.
+    if any(d.approved for d in ranked) or not incomplete:
+        db.x('UPDATE albums SET last_search=? WHERE id=?', (db.now(), album_id))
     if interactive:
         return {'releases': [d.to_dict() for d in ranked], 'errors': errors, 'attempts': attempts,
                 'limited': any(a.get('limited') or a.get('paging_unavailable') for a in attempts)}
     best = next((d for d in ranked if d.approved), None)
     if not best:
         details = failed_search_details(ranked, errors, attempts)
+        details['rate_limited'] = all_rate_limited
         reason = details['reason']
         db.insert('history', {'date': db.now(), 'event': 'searchFailed', 'artist_id': ar['id'], 'album_id': album_id,
                               'source_title': '', 'quality': None,
                               'data': db.json_dumps(details)})
-        return {'grabbed': False, 'results': len(results), 'reason': reason}
+        return {'grabbed': False, 'results': len(results), 'reason': reason,
+                'incomplete': incomplete, 'rate_limited': all_rate_limited}
     # grab the best release; if its NZB can't be fetched, try the next-best (up to 3) — a broken link is not a reason to
     # give up on the album. A client that refuses everything is reported, not retried forever.
     problems = []
@@ -218,6 +227,8 @@ def search_missing(limit=None, cutoff=True):
         try:
             r = search_album(al['id'])
             grabbed += 1 if r.get('grabbed') else 0
+            if r.get('rate_limited'):
+                return {'searched': searched, 'grabbed': grabbed, 'rate_limited': True}
         except Exception as e:
             L.warning('search for %s failed: %s', al['title'], e)
     return {'searched': searched, 'grabbed': grabbed}
