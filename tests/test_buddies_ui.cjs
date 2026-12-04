@@ -11,7 +11,7 @@ function fixture(){
   nodes['#main']=element();nodes['#side']=element();
   const ctx=vm.createContext({console:{info(){}},B:'',ACT:{},PAGES:[],location:{hash:'#/buddies'},
     S:{config:{buddies:{enabled:false}},roots:[{id:1,path:'/music'}],profiles:[{id:1,name:'Any'}],mprofiles:[{id:1,name:'Albums'}]},
-    window:{},document:{hidden:false},navigator:{clipboard:{writeText:async()=>{}}},modalStack:[],
+    window:{},document:{hidden:false,documentElement:{dataset:{}}},navigator:{clipboard:{writeText:async()=>{}}},modalStack:[],
     esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
     icon:()=>'',initials:s=>s.slice(0,1),size:String,store:()=>null,
     $:(s,el)=>el?(el.nodes||(el.nodes={}))[s]||((el.nodes||(el.nodes={}))[s]=element()):nodes[s],

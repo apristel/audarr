@@ -7,7 +7,7 @@ import os
 import secrets
 import threading
 
-VERSION = '0.9.10'
+VERSION = '0.9.11'
 WINDOWS = os.name == 'nt'
 WINDOWS_SERVICE = WINDOWS and os.environ.get('AUDARR_SERVICE') == '1'    # set by AudarrService.xml
 CONFIG_DIR = os.environ.get('AUDARR_CONFIG') or (
@@ -23,6 +23,7 @@ DEFAULTS = {
         'username': '', 'password_hash': '', 'session_secret': '',
         'instance_name': 'Audarr', 'log_level': 'info',
         'public_url': '',                     # learned: the https address Audarr is reached at (for 'Install app')
+        'library_only': False,                # organize/play local media without indexers or download clients
         'update_check': True,                 # once a day, ask GitHub (anonymously) whether a newer Audarr is out
     },
     'media': {
@@ -65,7 +66,7 @@ DEFAULTS = {
         'use_deezer_images': True, 'use_wikipedia_overview': True, 'fanart_api_key': '',
         'refresh_interval_h': 24,
     },
-    'ui': {'theme': 'dark', 'first_day_of_week': 0, 'show_relative_dates': True, 'date_format': 'MMM D YYYY'},
+    'ui': {'sidebar_layout': '', 'theme': 'dark', 'first_day_of_week': 0, 'show_relative_dates': True, 'date_format': 'MMM D YYYY'},
     'backup': {'interval_days': 7, 'retention_days': 28},
     'buddies': {'enabled': False, 'relay_url': 'https://audarr-buddies.asecomputerrepair.com'},
     'rip': {
@@ -133,6 +134,8 @@ def update(section, values):
     """Validate + store one section. Unknown keys are dropped; types are coerced to the default's type."""
     with _lock:
         cur = get(section)
+        if section == 'ui' and 'sidebar_layout' in (values or {}):
+            validate_sidebar(values['sidebar_layout'])
         for k, v in (values or {}).items():
             if k not in DEFAULTS[section] or k in ('password_hash', 'session_secret'):
                 continue
@@ -175,3 +178,36 @@ def public(section=None):
     c['host'].pop('session_secret', None)
     c['host']['password_set'] = bool(get('host').get('password_hash'))
     return c[section] if section else c
+
+
+def library_only():
+    return bool(get('host').get('library_only', False))
+
+
+def validate_sidebar(value):
+    if value == '':
+        return
+    if not isinstance(value, str) or len(value) > 20000:
+        raise ValueError('Invalid sidebar layout')
+    try:
+        groups = json.loads(value)
+        if not isinstance(groups, list) or not 1 <= len(groups) <= 12:
+            raise ValueError()
+        seen, names = set(), set()
+        allowed = {'library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system'}
+        for group in groups:
+            name = group['name']
+            if not isinstance(name,str) or not name.strip() or name != name.strip() or len(name)>40 or name in names or any(ord(c)<32 for c in name):
+                raise ValueError()
+            names.add(name)
+            if not isinstance(group['items'], list):
+                raise ValueError()
+            for item in group['items']:
+                identity = item['id']
+                if identity not in allowed or identity in seen or type(item.get('visible')) is not bool:
+                    raise ValueError()
+                seen.add(identity)
+        if seen != allowed:
+            raise ValueError()
+    except (ValueError, KeyError, TypeError):
+        raise ValueError('Choose unique group names and include each sidebar item once') from None

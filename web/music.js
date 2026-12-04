@@ -331,7 +331,7 @@ function youtubeTracks(el, collection) {
   matchKnown();
   el.innerHTML = '<div class="row music-heading"><h2>' + esc(collection.title) + '</h2><span class="muted small">Updated ' + esc(new Date(collection.updated * 1000).toLocaleString()) + '</span><button class="btn sm" id="yt-remove">Remove playlist</button></div>' +
     '<div class="row music-tools" aria-label="Browse collection" style="margin-bottom:12px"><button type="button" class="btn primary" data-yt-view="songs" aria-pressed="true">Songs</button><button type="button" class="btn" data-yt-view="artists" aria-pressed="false">Artists</button></div>' +
-    '<div id="yt-songs"><p class="muted">Select songs to match or review releases. Use Add artist to save an artist on its own.</p>' +
+    '<div id="yt-songs"><p class="muted">' + (libraryOnly() ? 'Browse your songs, match them to your collection, or add artists. Library Only mode keeps downloads off.' : 'Select songs to match or review releases. Use Add artist to save an artist on its own.') + '</p>' +
     '<div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-filter" placeholder="Filter songs or artists" aria-label="Filter songs or artists"><button class="btn" id="yt-pick">Select visible songs</button><button class="btn" id="yt-clear">Clear</button><button class="btn primary" id="yt-review" disabled>Review selected songs</button></div><p id="yt-selected" role="status"></p><div id="yt-tracks"></div></div>' +
     '<div id="yt-artists" hidden><p class="muted">Add artists from this collection. Audarr loads their discographies with albums unmonitored.</p><div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-artist-filter" placeholder="Filter artists" aria-label="Filter artists"><button class="btn" id="yt-artist-pick">Select visible</button><button class="btn" id="yt-artist-clear">Clear selection</button><button class="btn primary" id="yt-artist-review" disabled>Review selected artists</button></div><p id="yt-artist-count" role="status"></p><div id="yt-artist-list"></div></div>';
   const markArtist = artist => {
@@ -445,9 +445,9 @@ function youtubeTracks(el, collection) {
   };
   const update = () => {
     const pending = [...selected].filter(i => !choices.has(i)).length;
-    $('#yt-selected', el).textContent = selected.size + ' selected' + (pending ? ' · ' + pending + ' need matching. Continue to match them without leaving this playlist.' : selected.size ? ' · Ready to choose releases.' : ' · Select songs to get started.');
+    $('#yt-selected', el).textContent = selected.size + ' selected' + (pending ? ' · ' + pending + ' need matching. Continue to match them without leaving this playlist.' : selected.size ? (libraryOnly() ? ' · Matched in your library.' : ' · Ready to choose releases.') : ' · Select songs to get started.');
     $('#yt-review', el).disabled = !selected.size;
-    $('#yt-review', el).textContent = pending ? 'Match selected songs' : 'Review selected songs';
+    $('#yt-review', el).textContent = pending ? 'Match selected songs' : libraryOnly() ? 'View matches' : 'Review selected songs';
   };
   const render = () => {
     $('#yt-tracks', el).innerHTML = '<div class="tablewrap"><table class="t"><thead><tr><th></th><th>Song</th><th>Artist</th><th>Album / library match</th><th></th></tr></thead><tbody>' + visible().map(([t, i]) => {
@@ -481,6 +481,7 @@ function youtubeTracks(el, collection) {
     const pending = [...selected].find(i => !choices.has(i));
     if (pending !== undefined) { resolve(pending, proceed); return; }
     const songs = [...new Map([...selected].map(i => choices.get(i)).map(r => [r.id, r])).values()];
+    if (libraryOnly()) { toast('Selected songs matched. You can browse their artists in your library.'); return; }
     const queued = new Set();
     reviewSongs(songs, {queued,onDone:() => {
       if (active()) {

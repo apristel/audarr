@@ -145,7 +145,8 @@ ACT['add-search'] = async () => {
 };
 ACT['add-open'] = b => addArtistModal(window._addres[+b.dataset.i]);
 function addArtistModal(a, opts) {
-  opts = opts || {};
+  opts = Object.assign({}, opts || {});
+  if (libraryOnly()) opts.browseOnly = true;
   if (!S.roots.length) { toast('Add a root folder first (Settings > Media Management)', 'warn'); location.hash = '#/settings/media'; return; }
   const last = store('addDefaults') || {};
   const fields = [
@@ -302,7 +303,7 @@ function artistDownloadChoices(added, mode, finish, state) {
 }
 
 /* ================================================================ import from Lidarr */
-ACT['lidarr-import'] = () => {
+ACT['lidarr-import'] = (_button,onDone) => {
   const last = store('lidarrUrl') || '';
   const m = modal('Import from Lidarr', '<p class="muted" style="margin-top:0">Bring your Lidarr setup over: artists with the albums you monitor, quality and metadata profiles, indexers, download clients and remote path mappings. Lidarr is only <b>read</b> — nothing in it changes.</p>' +
     '<div class="ldopts ldsrc">' +
@@ -334,13 +335,13 @@ ACT['lidarr-import'] = () => {
         const v = readForm($('#ldapi', m));
         pv = await POST('/lidarr/preview', v); store('lidarrUrl', v.url); cred = v;
       }
-      closeModal(m); lidarrPreview(cred, pv);
+      closeModal(m); lidarrPreview(cred, pv,onDone);
     } catch (e) { go.disabled = false; go.innerHTML = label; $('#lderr', m).textContent = e.message; }
   };
   go.onclick = run;
   m.querySelectorAll('#ldapi input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') run(); }));
 };
-function lidarrPreview(cred, pv) {
+function lidarrPreview(cred, pv,onDone) {
   const c = pv.counts, n = (x, w) => x + ' ' + w + (x === 1 ? '' : 's');
   const fresh = pv.artists.filter(a => !a.in_library);
   const rootOpts = r => {
@@ -389,11 +390,11 @@ function lidarrPreview(cred, pv) {
     btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Importing…';
     try {
       const r = await POST('/lidarr/import', body);
-      closeModal(m); lidarrDone(r);
+      closeModal(m); lidarrDone(r,onDone);
     } catch (err) { btn.disabled = false; btn.innerHTML = icon('import', 16) + ' Import'; toast(err.message, 'err'); }
   };
 }
-function lidarrDone(r) {
+function lidarrDone(r,onDone) {
   S.artists = null; loadShared(true);
   const li = (label, xs) => xs && xs.length ? '<li><b>' + label + ':</b> ' + xs.map(esc).join(', ') + '</li>' : '';
   const m = modal('Imported from Lidarr', '<ul class="ldsum">' +
@@ -403,7 +404,8 @@ function lidarrDone(r) {
       (r.problems.length ? '<div class="notice err">' + icon('warn') + '<div>' + r.problems.map(esc).join('<br>') + '</div></div>' : '') +
       (r.command_id ? '<div class="notice info" id="ldprog">' + icon('refresh') + '<div><b>Adding ' + r.artists_queued + ' artists…</b><br><span class="muted" id="ldmsg">starting</span></div></div>' :
         '<p class="muted">No new artists to add' + (r.artists_skipped ? ' (' + r.artists_skipped + ' skipped — already in Audarr, not selected, or their folder was skipped)' : '') + '.</p>'),
-    { footer: '<a class="btn primary" href="#/" data-close>Go to library</a>' });
+    { footer: onDone ? '<button class="btn primary" id="lidarr-wizard-done">Continue setup</button>' : '<a class="btn primary" href="#/" data-close>Go to library</a>' });
+  if (onDone) $('#lidarr-wizard-done',m).onclick=()=>{closeModal(m);onDone(r);};
   if (!r.command_id) return;
   const tick = async () => {
     if (!document.body.contains(m)) return;
@@ -423,7 +425,7 @@ function lidarrDone(r) {
 
 /* ================================================================ library import */
 page(/^\/import$/, async (m, el) => {
-  el.innerHTML = '<div class="toolbar">' + tbtn('imp-all', 'import', 'Import all') + tbtn('imp-rescan', 'refresh', 'Rescan folders') + tbtn('lidarr-import', 'copy', 'Import from Lidarr') + '</div><div class="page"><h1>Library Import</h1>' +
+  el.innerHTML = (S.setup?.state==='active' ? '<div class="notice info setup-resume">Setup is saved. <a href="#/setup">Continue setup wizard</a> when you are ready.</div>' : '') + '<div class="toolbar">' + tbtn('imp-all', 'import', 'Import all') + tbtn('imp-rescan', 'refresh', 'Rescan folders') + tbtn('lidarr-import', 'copy', 'Import from Lidarr') + '</div><div class="page"><h1>Library Import</h1>' +
     '<p class="muted">Folders in your root folders that don\'t belong to any artist yet. Pick the right MusicBrainz artist and Audarr adopts the existing folder (nothing is moved or renamed).</p><div id="implist"><div class="loading">Scanning</div></div></div>';
   const rows = await GET('/unmapped');
   if (!S.roots.length) { $('#implist').innerHTML = '<div class="notice warn">' + icon('warn') + '<div>Add a root folder first: <a href="#/settings/media">Settings › Media Management</a></div></div>'; return; }
@@ -690,39 +692,89 @@ async function albumModal(id, tab, trackIds, options) {
       '<div class="album-action-row" role="group" aria-label="Manage local files"><button class="btn" data-act="mi-open" data-id="' + al.id + '">' + icon('import', 16) + ' Manual import</button>' + (al.extra_files.length + al.tracks.filter(t => t.track_file_id).length ? '<button class="btn" data-act="al-delfiles" data-id="' + al.id + '">' + icon('trash', 16) + ' Delete files</button>' : '') + '</div></div>' });
   const m = options.replace ? advanceModal(options.replace, open) : open();
   m._album = al;
+  m._focusTrack = options.focusTrack;
   m._trackIds = trackIds || null;
   m._onGrabbed = options.onGrabbed;
   if (options.onBack) $('#album-flow-back', m).onclick = () => advanceModal(m, options.onBack);
-  const tabs = [['tracks', 'Tracks & files'], ['search', m._trackIds ? 'Releases for selected songs' : 'Interactive search · whole album'], ['history', 'History'], ['release', 'Edition']];
+  const tabs = [['tracks', 'Tracks & files'], ['search', m._trackIds ? 'Releases for selected songs' : 'Interactive search · whole album'], ['history', 'History'], ['release', 'Edition']].filter(x => !libraryOnly() || x[0] !== 'search');
   const show = t => {
     $('#altabs', m).innerHTML = '<div class="tabs">' + tabs.map(x => '<button data-tab="' + x[0] + '" class="' + (x[0] === t ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div><div id="altab"></div>';
     $$('.tabs button', m).forEach(bt => bt.onclick = () => show(bt.dataset.tab));
     ({ tracks: albumTracks, search: albumSearch, history: albumHistory, release: albumRelease })[t](m, al);
+    if(t==='tracks' && m._focusTrack){const row=$('[data-track-id="'+m._focusTrack+'"]',m);if(row){row.classList.add('search-track-match');row.scrollIntoView({block:'center'});}}
   };
-  if (!m._trackIds) $('#album-interactive', m).onclick = () => show('search');
-  show(tab || 'tracks');
+  if (!m._trackIds && !libraryOnly()) $('#album-interactive', m).onclick = () => show('search');
+  show(libraryOnly() && tab === 'search' ? 'tracks' : tab || 'tracks');
   return m;
 }
 function albumTracks(m, al) {
-  const media = [...new Set(al.tracks.map(t => t.medium))];
-  const imageSearch = 'https://www.google.com/search?tbm=isch&q=' +
-    encodeURIComponent((al.artist_credit || al.artist_name) + ' ' + al.title + ' album cover');
-  $('#altab', m).innerHTML = '<div class="row" style="align-items:flex-start;gap:22px">' +
-    '<div style="width:180px;flex:none"><img data-album-cover src="' + B + '/api/v1/mediacover/album/' + al.id +
-    '" style="width:180px;height:180px;border-radius:8px;object-fit:cover;background:var(--panel2)" alt=""' +
-    ' onerror="this.hidden=true;this.nextElementSibling.hidden=false">' +
-    '<a class="btn sm" href="' + imageSearch + '" target="_blank" rel="noopener noreferrer" hidden>Find cover on Google Images</a></div>' +
-    '<div style="flex:1;min-width:0">' + (al.tracks.some(t=>t.track_file_id) ? '<p style="margin:0 0 14px"><button class="btn primary" data-act="play-album" data-id="' + al.id + '">' + icon('play',16) + ' Play album</button><span class="muted small"> Plays songs already in your library</span></p>' : '') + '<div class="kv small" style="margin-bottom:12px"><div>Released</div><div>' + (fdate(al.release_date) || '—') + '</div><div>Type</div><div>' + esc(al.album_type) + (al.secondary_types.length ? ' · ' + esc(al.secondary_types.join(', ')) : '') + '</div>' +
-    '<div>Status</div><div>' + spill(al.download_status || al.status) + ' ' + qpill(al.quality, al.quality_title) + '</div><div>Tracks</div><div>' + al.tracks_have + ' of ' + al.track_count + ' · ' + size(al.size_on_disk) + '</div>' +
-    '<div>MusicBrainz</div><div><a href="https://musicbrainz.org/release-group/' + al.mbid + '" target="_blank" rel="noopener">release group</a>' + (al.release_mbid ? ' · <a href="https://musicbrainz.org/release/' + al.release_mbid + '" target="_blank" rel="noopener">tracklist release</a>' : '') + '</div></div>' +
-    '<div class="pathbox"><span class="k">Folder on disk</span>' + (al.folder ? esc(al.folder) : '<span class="dim">no files yet</span>') + '</div>' +
-    '<div class="pathbox" style="margin-top:6px"><span class="k">New imports go to</span>' + esc(al.expected_folder) + '</div></div></div>' +
-    '<table class="tracks" style="margin-top:16px"><tbody>' + al.tracks.map(t => (media.length > 1 && t.number === 1 ? '<tr><td colspan="5" style="padding-top:14px"><b>Disc ' + t.medium + '</b></td></tr>' : '') +
-      '<tr class="' + (t.track_file_id ? '' : 'miss') + '"><td class="n">' + (t.track_file_id ? '<button class="iconbtn track-play" title="Play song" aria-label="Play song: ' + esc(t.title) + '" data-act="play-track" data-id="' + t.id + '" data-album="' + al.id + '">' + icon('play',14) + '</button>' : '') + (media.length > 1 ? t.medium + '-' : '') + t.number + '</td><td style="width:36%"><b>' + esc(t.title) + '</b> <span class="dim small">' + dur(t.duration) + '</span></td>' +
-      '<td class="path">' + (t.file_path ? esc(t.file_path) : '<span class="dim">missing</span>') + '</td><td class="nowrap small">' + (t.file_size ? size(t.file_size) : '') + '</td><td class="nowrap">' + qpill(t.file_quality, t.file_quality_title) + (t.bits ? ' <span class="dim small">' + t.bits + '-bit</span>' : t.bitrate ? ' <span class="dim small">' + t.bitrate + 'k</span>' : '') + '</td></tr>').join('') +
-    '</tbody></table>' + (!al.tracks.length ? '<div class="empty small">No tracklist yet (MusicBrainz has no release for this album).</div>' : '') +
-    (al.extra_files.length ? '<h3 style="margin:18px 0 6px;font-size:14px">Other files in this album (not matched to a track — often a duplicate copy in another format)</h3><table class="tracks"><tbody>' + al.extra_files.map(f => '<tr><td class="path">' + esc(f.path) + '</td><td class="nowrap small">' + size(f.size) + '</td><td>' + qpill(f.quality) + '</td><td class="act"><button class="iconbtn" title="Delete this file" data-act="tf-del" data-id="' + f.id + '">' + icon('trash', 16) + '</button></td></tr>').join('') + '</tbody></table>' : '');
+  const media=[...new Set(al.tracks.map(track=>track.medium))];
+  const revision=Math.max(al.artwork_version||0,S.artworkRevision||0);
+  const files=al.tracks.filter(track=>track.track_file_id),runtime=al.tracks.reduce((total,track)=>total+(track.duration||0),0);
+  $('#altab',m).innerHTML='<section class="album-overview"><div class="album-cover-block"><div class="album-cover-frame"><span class="album-cover-placeholder">'+icon('disc',64)+'</span><img data-album-cover src="'+B+'/api/v1/mediacover/album/'+al.id+'?v='+revision+'" alt="Album cover" onerror="this.hidden=true"></div><button class="btn" id="album-artwork">'+icon('edit',15)+' Choose artwork</button></div><div class="album-overview-main"><a class="album-credit" href="#/artist/'+al.artist_id+'" data-close>'+esc(al.artist_credit||al.artist_name)+'</a><p class="muted">'+esc([year(al.release_date),al.album_type,...al.secondary_types].filter(Boolean).join(' · '))+'</p><div class="row album-state">'+spill(al.download_status||al.status)+' '+qpill(al.quality,al.quality_title)+'</div><div class="album-statline"><div><b>'+al.tracks_have+' <span>/ '+al.track_count+'</span></b><small>Songs in your library</small></div><div><b>'+dur(runtime)+'</b><small>Running time</small></div><div><b>'+size(al.size_on_disk)+'</b><small>On disk</small></div></div>'+(files.length?'<button class="btn primary" data-act="play-album" data-id="'+al.id+'">'+icon('play',17)+' Play album</button><p class="muted small">Plays the songs already in your library.</p>':'<p class="muted">No music files in this album yet. Use Manual import to add files you already have.</p>')+'</div></section>'+
+    '<div class="album-track-heading"><h3>Track list</h3><span class="muted small">'+al.tracks.length+' songs'+(media.length>1?' · '+media.length+' discs':'')+'</span></div><div class="tablewrap"><table class="tracks album-tracklist"><thead><tr><th>#</th><th>Song</th><th>Length</th><th>Quality</th><th>In library</th></tr></thead><tbody>'+al.tracks.map(track=>(media.length>1&&track.number===1?'<tr><td colspan="5" class="album-disc-heading">Disc '+track.medium+'</td></tr>':'')+
+    '<tr data-track-id="'+track.id+'" class="'+(track.track_file_id?'':'miss')+'"><td class="n">'+(track.track_file_id?'<button class="iconbtn track-play" title="Play song" aria-label="Play song: '+esc(track.title)+'" data-act="play-track" data-id="'+track.id+'" data-album="'+al.id+'">'+icon('play',14)+'</button>':'')+track.number+'</td><td class="album-song-title"><b>'+esc(track.title)+'</b></td><td class="nowrap small">'+dur(track.duration)+'</td><td>'+qpill(track.file_quality,track.file_quality_title)+'</td><td><span class="pill '+(track.track_file_id?'ok':'')+'">'+(track.track_file_id?'Available':'No file')+'</span></td></tr>').join('')+'</tbody></table></div>'+(!al.tracks.length?'<div class="empty small">No tracklist yet. Try Refresh & scan on the artist page.</div>':'')+
+    '<details class="album-technical"><summary>Details · folders, files & MusicBrainz</summary><div class="kv small"><div>Released</div><div>'+esc(fdate(al.release_date)||'Unknown')+'</div><div>MusicBrainz</div><div><a href="https://musicbrainz.org/release-group/'+al.mbid+'" target="_blank" rel="noopener">Release group</a>'+(al.release_mbid?' · <a href="https://musicbrainz.org/release/'+al.release_mbid+'" target="_blank" rel="noopener">Tracklist edition</a>':'')+'</div></div><div class="pathbox"><span class="k">Folder on disk</span>'+esc(al.folder||'No files yet')+'</div><div class="pathbox"><span class="k">New imports go to</span>'+esc(al.expected_folder)+'</div>'+(files.length?'<h4>Audio files</h4><div class="tablewrap"><table class="tracks"><tbody>'+files.map(track=>'<tr><td><b>'+esc(track.title)+'</b></td><td class="path">'+esc(track.file_path||'')+'</td><td class="nowrap small">'+size(track.file_size)+' '+(track.bits?track.bits+'-bit':track.bitrate?track.bitrate+' kbps':'')+'</td></tr>').join('')+'</tbody></table></div>':'')+
+    (al.extra_files.length?'<h4>Other files</h4><p class="muted small">Files in this folder that are not matched to a track.</p><table class="tracks"><tbody>'+al.extra_files.map(file=>'<tr><td class="path">'+esc(file.path)+'</td><td>'+size(file.size)+'</td><td>'+qpill(file.quality)+'</td><td><button class="iconbtn" title="Delete this file" data-act="tf-del" data-id="'+file.id+'">'+icon('trash',16)+'</button></td></tr>').join('')+'</tbody></table>':'')+'</details>';
+  $('#album-artwork',m).onclick=()=>chooseAlbumArtwork(al,changed=>{
+    al.artwork_version=changed.artwork_version;S.artworkRevision=Math.max(S.artworkRevision||0,changed.artwork_version);
+    if(m.isConnected)albumTracks(m,al);refreshPage();
+  });
 }
+function chooseAlbumArtwork(al,saved) {
+  const search='https://www.google.com/search?tbm=isch&q='+encodeURIComponent((al.artist_credit||al.artist_name)+' '+al.title+' album cover');
+  const m=modal('Choose artwork · '+esc(al.title),'<p>Upload an image or paste its image address. Preview it, then save it to this album.</p><div class="artwork-editor"><div id="artwork-preview" class="artwork-preview"><span>'+icon('disc',64)+'</span></div><div class="grow"><label for="artwork-file">Image file</label><input type="file" id="artwork-file" accept="image/jpeg,image/png,image/webp"><p class="muted small">JPEG, PNG or WebP · up to 8 MB</p><label for="artwork-url">Or paste an image URL</label><input type="url" id="artwork-url" placeholder="https://…/cover.jpg"><button class="btn" id="artwork-load" style="margin-top:10px">Preview image</button><p><a href="'+search+'" target="_blank" rel="noopener noreferrer">Find an image on Google Images ↗</a></p><p class="muted small">From Google, open the image’s source and copy the image address, or save the picture and upload it here. Artwork is stored with Audarr and included in its backups.</p></div></div><label class="chk artwork-embed-option"><input type="checkbox" id="artwork-embed-on-save"> Embed artwork in existing track files when saving</label><p class="muted small">FLAC, MP3, M4A/ALAC, Ogg Vorbis, Opus, WAV and AIFF. Other formats are reported as unsupported.</p><button class="btn" id="artwork-embed-current">Embed the current cover in track files</button><p id="artwork-message" role="status"></p>',{cls:'wide',noFocus:true,footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="artwork-save" disabled>Save artwork</button>'});
+  const file=$('#artwork-file',m),url=$('#artwork-url',m),button=$('#artwork-save',m),load=$('#artwork-load',m),message=$('#artwork-message',m);let token=null,generation=0;
+  const reset=()=>{generation++;token=null;button.disabled=true;message.textContent='';$('#artwork-preview',m).innerHTML='<span>'+icon('disc',64)+'</span>';};
+  const preview=async()=>{
+    reset();const request=generation;load.disabled=true;message.textContent='Preparing preview…';
+    try{
+      let body;
+      if(file.files[0]){
+        if(file.files[0].size>8*1024*1024)throw Error('Choose an image smaller than 8 MB.');
+        const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('The image file could not be read.'));reader.readAsDataURL(file.files[0]);});body={image:data};
+      }else{if(!url.value.trim())throw Error('Choose an image file or paste an image URL.');body={url:url.value.trim()};}
+      const result=await POST('/album/'+al.id+'/artwork/preview',body);
+      if(!m.isConnected||request!==generation)return;
+      token=result.preview;$('#artwork-preview',m).innerHTML='<img src="'+result.image+'" alt="Artwork preview">';message.textContent=result.width+' × '+result.height+' pixels · Ready to save';button.disabled=false;
+    }catch(error){if(m.isConnected&&request===generation)message.textContent=error.message;}
+    finally{if(m.isConnected&&request===generation)load.disabled=false;}
+  };
+  file.onchange=()=>{url.value='';preview();};url.oninput=()=>{file.value='';reset();load.disabled=false;};
+  load.onclick=preview;
+  $('#artwork-embed-current',m).onclick=()=>{closeModal(m);embedAlbumArtwork(al);};
+  button.onclick=async()=>{
+    if(!token)return;button.disabled=true;load.disabled=true;file.disabled=true;url.disabled=true;
+    try{const result=await POST('/album/'+al.id+'/artwork',{preview:token});if(!m.isConnected)return;const embed=$('#artwork-embed-on-save',m).checked;closeModal(m);saved(result);toast('Album artwork saved');if(embed)embedAlbumArtwork(al);}
+    catch(error){if(m.isConnected){message.textContent=error.message;button.disabled=false;load.disabled=false;file.disabled=false;url.disabled=false;}}
+  };
+}
+
+async function embedAlbumArtwork(al) {
+  let timer=null,generation=0;
+  const m=modal('Embed artwork · '+esc(al.title),'<p>Add this album’s cover to its existing audio files. You can close this window while the background task continues.</p><div id="embed-status" role="status"></div><div id="embed-results"></div>',{cls:'wide',onClose:()=>{generation++;clearTimeout(timer);},footer:'<button class="btn" data-close>Close</button><button class="btn" id="embed-retry" hidden>Retry embedding</button>'});
+  const status=$('#embed-status',m),results=$('#embed-results',m),retry=$('#embed-retry',m);
+  const begin=async()=>{
+    const request=++generation;retry.hidden=true;status.textContent='Queuing artwork update…';
+    try{
+      const job=await POST('/album/'+al.id+'/artwork/embed');
+      const tick=async()=>{
+        if(!m.isConnected||request!==generation)return;
+        try{
+          const report=await GET('/album/'+al.id+'/artwork/embed/'+job.token);
+          if(!m.isConnected||request!==generation)return;
+          status.textContent=report.state==='complete'?report.updated+' updated · '+report.already_set+' already embedded · '+report.unsupported+' unsupported · '+report.failed+' failed':report.message+' · '+report.done+' of '+report.total;
+          const labels={updated:'Updated',already_set:'Already embedded',unsupported:'Unsupported',failed:'Failed'};
+          results.innerHTML=report.items.length?'<div class="tablewrap"><table class="t"><thead><tr><th>File</th><th>Result</th><th>Details</th></tr></thead><tbody>'+report.items.map(item=>'<tr><td>'+esc(item.name)+'</td><td>'+esc(labels[item.status]||item.status)+'</td><td class="small">'+esc(item.message||'')+'</td></tr>').join('')+'</tbody></table></div>':'';
+          if(report.state==='complete'||report.state==='error'){retry.hidden=!(report.failed||report.state==='error');return;}
+        }catch(error){if(m.isConnected&&request===generation)status.textContent='Waiting to reconnect. '+error.message;}
+        if(m.isConnected&&request===generation)timer=setTimeout(tick,2000);
+      };await tick();
+    }catch(error){if(m.isConnected&&request===generation){status.textContent=error.message;retry.hidden=false;}}
+  };
+  retry.onclick=begin;await begin();
+}
+
 async function albumSearch(m, al) {
   const box = $('#altab', m);
   const scope = m._trackIds ? '<div class="notice">Import only ' + m._trackIds.length + ' selected song(s). The release may download a whole album. Monitoring stays unchanged.</div>' : '<p class="muted">Whole album: choose a release to download all songs. Nothing downloads until you choose a release.</p>';

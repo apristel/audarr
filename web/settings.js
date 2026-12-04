@@ -345,6 +345,7 @@ ACT['md-test'] = async () => {
 page(/^\/settings\/general$/, async (m, el) => {
   const h = S.config.host;
   settingsPage(el, 'General', '',
+    '<div class="section"><h3>How you use Audarr</h3><p class="muted">Organize and play the music you already own, or manage downloads too.</p>' + formHtml(pref('host', [{k:'library_only',label:'Library Only mode',type:'checkbox',help:'Keep library importing, organization, metadata, artwork, playback, CD ripping, YouTube browsing and Buddies. Hide release-search/download controls and skip indexer and download-client checks. Existing download settings and monitoring choices are kept; downloads already in an external client are not cancelled.'}]),flat({host:h})) + '</div>' +
     '<div class="section"><h3>Host</h3>' + formHtml(pref('host', [
       { k: 'instance_name', label: 'Instance name' }, { k: 'port', label: 'Port', type: 'number', help: 'Restart Audarr to apply.' },
       { k: 'url_base', label: 'URL base', ph: 'e.g. /audarr for a reverse proxy', help: 'Restart to apply.' }, { k: 'bind', label: 'Bind address' },
@@ -362,7 +363,7 @@ page(/^\/settings\/general$/, async (m, el) => {
     '<details><summary>Advanced: relay service</summary>' + formHtml(pref('buddies', [{k:'relay_url',label:'Buddy relay',help:'Both buddies must use the same trusted HTTPS relay. Your music and library stay encrypted between your instances.'}]), flat({buddies:S.config.buddies || {}})) + '</details></div>' +
     '<div class="section"><h3>Logging & backups</h3>' + formHtml(pref('host', [{ k: 'log_level', label: 'Log level', type: 'select', options: [['info', 'Info'], ['debug', 'Debug'], ['warning', 'Warning']] }]), flat({ host: h })) +
     formHtml(pref('backup', [{ k: 'interval_days', label: 'Backup every (days)', type: 'number' }, { k: 'retention_days', label: 'Keep backups (days)', type: 'number' }]), flat({ backup: S.config.backup })) + '</div>');
-  ACT['set-save'] = async () => { await saveSection('host', el); const v = readForm($('.page', el)); await PUT('/config/backup', v.backup || {}); await PUT('/config/buddies', v.buddies || {}); S.config = await GET('/config'); renderNav(); };
+  ACT['set-save'] = async () => { await saveSection('host', el); const v = readForm($('.page', el)); await PUT('/config/backup', v.backup || {}); await PUT('/config/buddies', v.buddies || {}); S.config = await GET('/config'); renderNav(); pollStatus(); };
 });
 ACT['key-copy'] = () => { const v = $('input[name="host.api_key"]').value; navigator.clipboard ? navigator.clipboard.writeText(v).then(() => toast('API key copied')) : prompt('API key', v); };
 ACT['key-new'] = async () => {
@@ -380,4 +381,32 @@ page(/^\/settings\/ui$/, async (m, el) => {
     await saveSection('ui', el);
     const t = S.config.ui.theme; document.documentElement.dataset.theme = t; try { localStorage.setItem('audarr.theme', t); } catch (e) { /* ignore */ }
   };
+});
+
+
+/* ================================================================ sidebar */
+page(/^\/settings\/sidebar$/, async (_m,el)=>{
+  let groups=sidebarLayout();
+  const labels={library:'Artists',rip:'Rip CD',buddies:'Buddies',youtube:'YouTube Music',discover:'Discover',calendar:'Calendar',activity:'Activity',wanted:'Wanted / Library checks',settings:'Settings',system:'System'};
+  const draw=()=>{
+    el.innerHTML='<div class="page sidebar-editor"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:12px"><h1>Customize sidebar</h1><a class="btn" href="#/setup">Setup wizard</a><div class="btns"><button class="btn" id="sidebar-reset">Reset defaults</button><button class="btn primary" id="sidebar-save">Save sidebar</button></div></div><p class="muted">Make Audarr feel like yours. Move items, hide what you do not use, and give groups your own names. Changes apply after saving.</p><div class="notice info">Hiding a menu item changes navigation only. Feature permissions and background work stay controlled by General settings. This page always stays available below the menu.</div>'+
+    groups.map((group,g)=>'<section class="section sidebar-edit-group"><div class="row" style="gap:10px;flex-wrap:wrap"><label class="grow">Group name<input aria-label="Name for group '+(g+1)+'" data-sidebar-name="'+g+'" maxlength="40" value="'+esc(group.name)+'"></label><div class="btns"><button class="btn sm" data-group-up="'+g+'" aria-label="Move group '+(g+1)+' up" '+(!g?'disabled':'')+'>↑</button><button class="btn sm" data-group-down="'+g+'" aria-label="Move group '+(g+1)+' down" '+(g===groups.length-1?'disabled':'')+'>↓</button><button class="btn sm" data-group-remove="'+g+'" '+(group.items.length || groups.length===1?'disabled':'')+'>Remove empty group</button></div></div>'+
+      group.items.map((item,i)=>'<div class="sidebar-edit-item"><label><input type="checkbox" data-sidebar-visible="'+g+':'+i+'" '+(item.visible?'checked':'')+'> '+esc(labels[item.id])+'</label><select aria-label="Group for '+esc(labels[item.id])+'" data-sidebar-move="'+g+':'+i+'">'+groups.map((target,j)=>'<option value="'+j+'" '+(j===g?'selected':'')+'>'+esc(target.name)+'</option>').join('')+'</select><div class="btns"><button class="btn sm" data-item-up="'+g+':'+i+'" aria-label="Move '+esc(labels[item.id])+' up" '+(!i?'disabled':'')+'>↑</button><button class="btn sm" data-item-down="'+g+':'+i+'" aria-label="Move '+esc(labels[item.id])+' down" '+(i===group.items.length-1?'disabled':'')+'>↓</button></div></div>').join('')+'</section>').join('')+
+      '<div class="row" style="gap:12px"><input id="sidebar-new-name" aria-label="New group name" placeholder="New group name" maxlength="40"><button class="btn" id="sidebar-add-group" '+(groups.length>=12?'disabled':'')+'>Add group</button></div></div>';
+    $$('[data-sidebar-name]',el).forEach(input=>{input.oninput=()=>{groups[+input.dataset.sidebarName].name=input.value;};input.onchange=draw;});
+    $$('[data-sidebar-visible]',el).forEach(input=>input.onchange=()=>{const [g,i]=input.dataset.sidebarVisible.split(':').map(Number);groups[g].items[i].visible=input.checked;});
+    $$('[data-sidebar-move]',el).forEach(input=>input.onchange=()=>{const [g,i]=input.dataset.sidebarMove.split(':').map(Number);const [item]=groups[g].items.splice(i,1);groups[+input.value].items.push(item);draw();});
+    for (const [attr,delta] of [['itemUp',-1],['itemDown',1]]) $$('[data-'+(delta<0?'item-up':'item-down')+']',el).forEach(button=>button.onclick=()=>{const [g,i]=button.dataset[attr].split(':').map(Number);const items=groups[g].items;[items[i],items[i+delta]]=[items[i+delta],items[i]];draw();});
+    for (const [attr,delta] of [['groupUp',-1],['groupDown',1]]) $$('[data-'+(delta<0?'group-up':'group-down')+']',el).forEach(button=>button.onclick=()=>{const g=+button.dataset[attr];[groups[g],groups[g+delta]]=[groups[g+delta],groups[g]];draw();});
+    $$('[data-group-remove]',el).forEach(button=>button.onclick=()=>{const g=+button.dataset.groupRemove;if (!groups[g].items.length && groups.length>1){groups.splice(g,1);draw();}});
+    $('#sidebar-reset',el).onclick=()=>{groups=defaultSidebar();draw();};
+    $('#sidebar-add-group',el).onclick=()=>{const name=$('#sidebar-new-name',el).value.trim();if(!name || groups.some(g=>g.name===name)){toast('Enter a unique group name','warn');return;}groups.push({name,items:[]});draw();};
+    $('#sidebar-save',el).onclick=async event=>{
+      const button=event.currentTarget;button.disabled=true;
+      groups.forEach(group=>group.name=group.name.trim());
+      try { await PUT('/config/ui',{sidebar_layout:JSON.stringify(groups)});S.config=await GET('/config');renderNav();toast('Sidebar saved');draw(); }
+      catch(error){button.disabled=false;toast(error.message,'err');}
+    };
+  };
+  draw();
 });

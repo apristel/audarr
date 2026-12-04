@@ -57,14 +57,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -v
           for file in web/*.js; do node --check "$file"; done
-          node --test tests/test_google_signin_ui.cjs
-          node --test tests/test_artist_add_ui.cjs
-          node --test tests/test_download_flow_ui.cjs
-          node --test tests/test_artist_updates_ui.cjs
-          node --test tests/test_live_updates_ui.cjs
-          node --test tests/test_buddies_ui.cjs
-          node --test tests/test_player_ui.cjs
-          node --test tests/test_discover_ui.cjs
+          node --test tests/test_*ui.cjs
           node --test services/google-signin/worker.test.mjs
           node --test services/buddy-relay/worker.test.mjs
       - name: Build Windows installer
@@ -80,7 +73,7 @@ jobs:
       - name: Smoke test packaged application
         shell: bash
         run: |
-          docker run --rm "ghcr.io/apristel/audarr:$VERSION" python -c 'from audarr import youtube_oauth, youtube_readonly; import ytmusicapi; from audarr.config import VERSION; print(VERSION)'
+          docker run --rm "ghcr.io/apristel/audarr:$VERSION" python -c 'from audarr import youtube_oauth, youtube_readonly, artwork; import ytmusicapi, mutagen; from PIL import Image; import io; b=io.BytesIO(); Image.new("RGB",(10,10)).save(b,format="PNG"); assert artwork.normalize(b.getvalue())[1]==(10,10); from audarr.config import VERSION; print(VERSION)'
           docker run -d --name audarr-smoke -p 127.0.0.1:18690:8690 "ghcr.io/apristel/audarr:$VERSION" python -m audarr --no-jobs
           trap 'docker logs audarr-smoke; docker rm -f audarr-smoke' EXIT
           for attempt in $(seq 1 30); do

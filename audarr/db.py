@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 SCHEMA = [
     # ---- v1
@@ -161,6 +161,11 @@ SCHEMA = [
     """
     ALTER TABLE buddies ADD COLUMN nickname TEXT NOT NULL DEFAULT '';
     """,
+    # ---- v15: invalidate browser artwork caches when a custom album cover changes
+    """
+    ALTER TABLE albums ADD COLUMN artwork_version INTEGER NOT NULL DEFAULT 0;
+    """,
+
 ]
 
 

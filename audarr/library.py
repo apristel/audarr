@@ -35,6 +35,8 @@ def root_folder(rid):
 def add_artist(mbid, root_folder_id, quality_profile_id, metadata_profile_id, monitor='all', search=True,
                monitor_new='all', tags_=None, name_hint=None, refresh=True):
     """monitor: all | future | missing | existing | first | latest | none"""
+    if config.library_only():
+        monitor, monitor_new, search = 'none', 'none', False
     if db.q1('SELECT id FROM artists WHERE mbid=?', (mbid,)):
         raise ValueError('artist is already in the library')
     rf = root_folder(root_folder_id)

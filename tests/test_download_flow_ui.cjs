@@ -6,7 +6,7 @@ const path=require('node:path');
 
 function fixture() {
   const requests=[], releases=[], finished=[];
-  const ctx=vm.createContext({ACT:{},page(){},store:()=>({}),window:{},B:'',esc:String,icon:()=>'',
+  const ctx=vm.createContext({libraryOnly:()=>false,ACT:{},page(){},store:()=>({}),window:{},B:'',esc:String,icon:()=>'',
     size:()=>'',qpill:()=>'',albumImg:()=>'<img alt="">',toast(){},refreshPage:()=>finished.push('refresh'),modalStack:[],
     setTimeout,clearTimeout,document:{addEventListener(){}},
     GET:async url=>url.startsWith('/album/') ? {id:+url.split('/').pop(),title:'Album',artist_name:'Artist',tracks:[],extra_files:[],history:[]} :

@@ -585,6 +585,7 @@ def _add_lidarr_only_albums(aid, p):
 def import_artists(plan, search=False, progress=None):
     """Job body: add each planned artist, refresh it now, then apply Lidarr's album monitoring."""
     from . import jobs
+    search = bool(search) and not config.library_only()
     done = failed = 0
     errors = []
     for i, p in enumerate(plan):

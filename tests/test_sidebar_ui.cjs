@@ -1,0 +1,34 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
+function fixture(){
+ const side={innerHTML:''},saved=new Map();
+ const ctx=vm.createContext({S:{config:{host:{},ui:{},buddies:{enabled:false}}},location:{hash:'#/'},document:{documentElement:{dataset:{}}},
+  $:()=>side,$$:()=>[],esc:s=>String(s).replaceAll('<','&lt;'),icon:()=>'',badges:{},store:(key,value)=>value===undefined?saved.get(key):saved.set(key,value)});
+ const source=fs.readFileSync(require('node:path').join(__dirname,'../web/core.js'),'utf8');
+ vm.runInContext(source.slice(source.indexOf('const NAV ='),source.indexOf('try { console.info')),ctx);
+ return {ctx,side,run:s=>vm.runInContext(s,ctx)};
+}
+test('default groups move ripping, buddies and YouTube into Library, with a permanent customization link',()=>{
+ const f=fixture();f.ctx.S.config.buddies.enabled=true;f.run('renderNav()');
+ assert.match(f.side.innerHTML,/<summary>Library<\/summary>[\s\S]*Rip CD[\s\S]*Buddies[\s\S]*YouTube Music/);
+ assert.match(f.side.innerHTML,/<summary>Explore/);assert.match(f.side.innerHTML,/Customize sidebar/);
+});
+test('custom ordering, hiding, and group names survive rendering without changing feature settings',()=>{
+ const f=fixture();const groups=f.run('defaultSidebar()');groups.reverse();groups[0].name='My controls';
+ groups.find(g=>g.name==='Explore').items.find(i=>i.id==='calendar').visible=false;
+ f.ctx.S.config.ui.sidebar_layout=JSON.stringify(groups);f.run('renderNav()');
+ assert.ok(f.side.innerHTML.indexOf('My controls')<f.side.innerHTML.indexOf('<summary>Library'));
+ assert.doesNotMatch(f.side.innerHTML,/>Calendar</);assert.match(f.side.innerHTML,/Customize sidebar/);
+ assert.equal(f.ctx.S.config.buddies.enabled,false);
+});
+test('Library Only mode hides download settings and keeps local library checks and playback navigation',()=>{
+ const f=fixture();f.ctx.S.config.host.library_only=true;f.run('renderNav()');
+ assert.doesNotMatch(f.side.innerHTML,/href="#\/settings\/(indexers|clients|search)"/);
+ assert.doesNotMatch(f.side.innerHTML,/href="#\/wanted\/(missing|cutoff)"/);
+ assert.match(f.side.innerHTML,/Library checks/);assert.match(f.side.innerHTML,/href="#\/wanted\/mismatch"/);
+ assert.equal(f.ctx.document.documentElement.dataset.libraryOnly,'true');
+});
+test('hidden settings still leave an escape to customization, and broken preferences recover defaults',()=>{
+ const f=fixture();const groups=f.run('defaultSidebar()');groups.forEach(g=>g.items.forEach(i=>i.visible=false));
+ f.ctx.S.config.ui.sidebar_layout=JSON.stringify(groups);f.run('renderNav()');assert.match(f.side.innerHTML,/Customize sidebar/);
+ f.ctx.S.config.ui.sidebar_layout='{bad';f.run('renderNav()');assert.match(f.side.innerHTML,/<summary>Library/);
+});

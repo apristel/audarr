@@ -1,6 +1,7 @@
 """Update check / install: version order, what each kind of install is offered, the health notice, and that a
 download whose checksum doesn't match is never run. GitHub is never contacted (http is replaced)."""
 import hashlib
+import json
 import os
 import sys
 import tempfile
@@ -39,7 +40,8 @@ class Updates(unittest.TestCase):
             os.remove(updates._file())
         except OSError:
             pass
-        updates._install.update(state='idle', message='')
+        updates._install.clear()
+        updates._install.update(state='idle', message='', at=0)
 
     def test_version_order(self):
         v = updates.vtuple
@@ -129,6 +131,80 @@ class Updates(unittest.TestCase):
             launch.assert_called_once()
             exe = launch.call_args[0][0]
         self.assertTrue(exe.endswith('AudarrSetup-9.9.9.exe') and open(exe, 'rb').read() == good)  # noqa
+
+    def attempt(self, **extra):
+        updates._install.update(state='starting', at=time.time(), version='9.9.9',
+                                receipt=config.path('receipt.json'), **extra)
+        updates._persist_install()
+
+    def receipt(self, **values):
+        with open(config.path('receipt.json'), 'w', encoding='utf-8') as stream:
+            json.dump(values, stream)
+
+    def test_failed_handoff_times_out_and_can_be_retried(self):
+        self.attempt()
+        with mock.patch.object(updates.time, 'time', return_value=time.time()+61):
+            self.assertEqual(updates.status()['install']['state'], 'error')
+        self.assertIn('did not start', updates.status()['install']['message'])
+        self.assertFalse(updates.busy())
+
+    def test_supervisor_error_is_visible_after_app_restart(self):
+        self.attempt()
+        self.receipt(state='error', message='Windows installer exited with code 7')
+        updates._install.clear()
+        self.assertEqual(updates.status()['install']['state'], 'error')
+        self.assertIn('code 7', updates.status()['install']['message'])
+
+    def test_dead_helper_does_not_leave_installing_forever(self):
+        self.attempt()
+        self.receipt(state='installing', pid=12, installer_pid=13)
+        with mock.patch.object(config, 'WINDOWS', True), mock.patch.object(updates, '_process_running', return_value=False):
+            self.assertEqual(updates.status()['install']['state'], 'error')
+        self.assertFalse(updates.busy())
+
+    def test_live_installer_is_not_unlocked_when_helper_dies(self):
+        self.attempt()
+        self.receipt(state='installing', pid=12, installer_pid=13)
+        with mock.patch.object(config, 'WINDOWS', True), mock.patch.object(updates, '_process_running', side_effect=lambda pid: pid==13):
+            self.assertTrue(updates.busy())
+            with mock.patch.object(updates, 'kind', return_value='windows-service'):
+                with self.assertRaisesRegex(ValueError, 'already'):
+                    with mock.patch.object(updates, '_load', return_value={'latest':{'version':'9.9.9','assets':{'AudarrSetup-9.9.9.exe':'url'}}}):
+                        updates.install()
+
+    def test_new_version_clears_saved_install_state(self):
+        self.attempt()
+        with mock.patch.object(config, 'VERSION', '9.9.9'):
+            self.assertEqual(updates.status()['install']['state'], 'complete')
+            self.assertFalse(updates.busy())
+
+    def test_interrupted_download_is_retryable_after_restart(self):
+        self.attempt()
+        updates._install.update(state='downloading', owner_pid=-1)
+        updates._persist_install()
+        self.assertEqual(updates.status()['install']['state'], 'error')
+        self.assertFalse(updates.busy())
+
+    def test_service_launch_is_independent_and_reports_windows_errors(self):
+        self.attempt()
+        with mock.patch.object(config, 'WINDOWS_SERVICE', True), mock.patch.object(updates.subprocess, 'run') as run:
+            updates._launch(config.path("installer's copy.exe"))
+        command = run.call_args.args[0]
+        self.assertIn('Invoke-CimMethod', command[-1])
+        self.assertIn('ReturnValue', command[-1])
+        self.assertNotIn('cmd.exe', command)
+        self.assertTrue(run.call_args.kwargs['check'])
+        self.assertEqual(run.call_args.kwargs['timeout'], 30)
+        script=updates._supervisor_script("C:/installer's copy.exe",'C:/receipt.json')
+        self.assertIn("'C:/installer''s copy.exe'",script)
+        self.assertIn('$p.WaitForExit()',script)
+        self.assertIn('$p.ExitCode',script)
+
+    def test_cancelled_elevation_becomes_error(self):
+        self.attempt()
+        with mock.patch.object(config, 'WINDOWS_SERVICE', False), mock.patch.object(os, 'startfile', create=True, side_effect=OSError('User cancelled')):
+            with self.assertRaisesRegex(OSError, 'cancelled'):
+                updates._launch('installer.exe')
 
     def test_foreign_download_url_refused(self):
         rel = dict(REL, assets=[{'name': 'AudarrSetup-9.9.9.exe', 'browser_download_url': 'https://evil.example/AudarrSetup-9.9.9.exe'},

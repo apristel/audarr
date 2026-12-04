@@ -338,6 +338,10 @@ def serve_request(buddy, method, args):
         if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', ident):
             return {'data': None}
         path = config.path('MediaCover', kind, ident + '.jpg')
+        if kind == 'album':
+            from . import artwork
+            custom=artwork.path({'id':int(args['id']),'mbid':ident})
+            if os.path.isfile(custom):path=custom
         if not os.path.isfile(path) or os.path.getsize(path) > 900000:
             return {'data': None}
         with open(path, 'rb') as stream:

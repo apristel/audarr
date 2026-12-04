@@ -4,8 +4,8 @@
 page(/^\/system\/status$/, async (m, el) => {
   const [st, h, roots, stats] = await Promise.all([GET('/system/status'), GET('/health'), GET('/rootfolder/stats'), GET('/stats')]);
   if (!acceptPageData(el, [st, h, roots, stats])) return;
-  el.innerHTML = '<div class="page"><h1>Status</h1>' +
-    '<h2>Health</h2>' + (h.length ? h.map(x => '<div class="notice ' + (x.type === 'error' ? 'err' : x.type === 'warning' ? 'warn' : 'info') + '">' + icon(x.type === 'notice' ? 'info' : 'warn') + '<div>' + (x.source === 'Queue' ? '<a href="#/activity/queue">' : '') + '<b>' + esc(x.source) + '</b> — ' + esc(x.message) + (x.source === 'Queue' ? '</a>' : '') + '</div></div>').join('') :
+  el.innerHTML = '<div class="page"><div class="row" style="justify-content:space-between;gap:16px"><h1>Status</h1><button class="btn" data-act="sys-restart">' + icon('refresh',16) + ' Restart Audarr</button></div>' +
+    '<h2>Health</h2>' + (h.length ? h.map(x => '<div class="notice ' + (x.type === 'error' ? 'err' : x.type === 'warning' ? 'warn' : 'info') + '">' + icon(x.type === 'notice' ? 'info' : 'warn') + '<div>' + '<a class="health-link" href="' + esc(x.wikiUrl || '#/system/logs') + '">' + '<b>' + esc(x.source) + '</b> — ' + esc(x.message) + '</a>' + '</div></div>').join('') :
       '<div class="notice ok">' + icon('ok') + '<div>Everything looks good.</div></div>') +
     '<h2>Library</h2><div class="cards"><div class="stat"><b>' + stats.artists + '</b><span>artists</span></div><div class="stat"><b>' + stats.albums + '</b><span>albums (' + stats.monitored + ' monitored)</span></div>' +
     '<div class="stat"><b>' + stats.files.toLocaleString() + '</b><span>track files</span></div><div class="stat"><b>' + size(stats.size) + '</b><span>on disk</span></div>' +
@@ -43,6 +43,7 @@ function mdLite(src) {
 }
 page(/^\/system\/updates$/, async (m, el) => {
   const u = await GET('/system/update');
+  const installing = updateBusy(u);
   const when = u.published ? new Date(u.published).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
   const head = u.available
     ? '<div class="notice info">' + icon('download') + '<div><b>Audarr ' + esc(u.latest) + ' is available</b>' + (when ? ' (released ' + esc(when) + ')' : '') + '. You have ' + esc(u.current) + '.</div></div>'
@@ -54,7 +55,7 @@ page(/^\/system\/updates$/, async (m, el) => {
     how = '<div class="section"><h3>Install</h3><p class="muted">Audarr downloads the installer from GitHub, checks it against the release\'s checksums and installs it. ' +
       (u.kind === 'windows-service' ? 'It runs as a service, so no questions are asked.' : 'Windows asks once for permission (the installer needs administrator rights).') +
       ' Audarr is away for about a minute; your settings and library stay exactly as they are.</p>' +
-      '<button class="btn primary" data-act="up-install">' + icon('download', 16) + ' Install ' + esc(u.latest) + ' now</button><div id="upmsg" class="small muted" style="margin-top:10px"></div></div>';
+      '<button class="btn primary" data-act="up-install" ' + (installing ? 'disabled' : '') + '>' + icon('download', 16) + ' Install ' + esc(u.latest) + ' now</button><div id="upmsg" role="status" class="small muted" style="margin-top:10px">' + esc(u.install?.message || '') + '</div></div>';
   } else if (u.available && u.steps.length) {
     how = '<div class="section"><h3>How to update (' + (u.kind === 'docker' ? 'Docker' : 'from source') + ')</h3><p class="muted">' +
       (u.kind === 'docker' ? 'A container can\'t replace itself. On the machine that runs it:' : 'In the folder Audarr is in:') + '</p>' +
@@ -64,10 +65,11 @@ page(/^\/system\/updates$/, async (m, el) => {
   } else if (u.available) {
     how = '<div class="section"><p>Download it from <a href="' + esc(u.url) + '" target="_blank" rel="noopener">GitHub</a>.</p></div>';
   }
-  el.innerHTML = '<div class="page"><div class="row" style="justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px"><h1 style="margin:0">Updates</h1><div class="row"><button class="btn primary" data-act="up-check">' + icon('refresh',16) + ' Check now</button><a class="btn" href="https://github.com/apristel/audarr/releases" target="_blank" rel="noopener">All releases</a></div></div>' + head +
+  el.innerHTML = '<div class="page"><div class="row" style="justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px"><h1 style="margin:0">Updates</h1><div class="row"><button class="btn primary" data-act="up-check">' + icon('refresh',16) + ' Check now</button><button class="btn" data-act="sys-restart" ' + (installing ? 'disabled' : '') + '>' + icon('refresh',16) + ' Restart Audarr</button><a class="btn" href="https://github.com/apristel/audarr/releases" target="_blank" rel="noopener">All releases</a></div></div>' + head +
     '<p class="small muted">' + (u.checked ? 'Last checked ' + ago(u.checked) + '. ' : '') + (u.enabled ? 'Audarr checks once a day (Settings › General).' : 'Daily checks are off (Settings › General); "Check now" still works.') + '</p>' +
     how + (u.notes ? '<div class="section relnotes"><h3>' + (u.available ? 'What\'s new in ' + esc(u.latest) : u.cached_release_older ? 'Last retrieved release: ' + esc(u.latest) : 'This release: ' + esc(u.latest || u.current)) + '</h3>' + mdLite(u.notes) +
       '<p class="small"><a href="' + esc(u.url) + '" target="_blank" rel="noopener">Read it on GitHub</a></p></div>' : '') + '</div>';
+  if (installing) monitorUpdate(el, u.current);
 });
 ACT['up-check'] = async b => {
   const previous = b.innerHTML;
@@ -77,21 +79,60 @@ ACT['up-check'] = async b => {
   finally { b.disabled = false; b.innerHTML = previous; refreshPage(); }
 };
 ACT['up-copy'] = async b => { try { await navigator.clipboard.writeText(b.dataset.t); toast('Copied'); } catch (e) { toast('Select the text and copy it', 'warn'); } };
-ACT['up-install'] = async b => {
-  const u = await GET('/system/update');
-  if (!await confirmBox('Install Audarr ' + u.latest + '?', 'Audarr downloads and installs the update, then starts again by itself. It takes about a minute. Your settings and library are not touched.', 'Install')) return;
-  b.disabled = true;
-  const msg = $('#upmsg');
-  try { await POST('/system/update/install'); } catch (e) { b.disabled = false; toast(e.message, 'err'); return; }
-  const from = u.current;
-  for (let i = 0; i < 240; i++) {                       // up to ~8 minutes (slow downloads, slow PCs)
-    await new Promise(x => setTimeout(x, 2000));
-    let s = null; try { s = await GET('/system/update'); } catch (e) { /* Audarr is restarting */ }
-    if (s && s.install.state === 'error') { msg.innerHTML = '<span style="color:var(--err)">' + esc(s.install.message) + '</span>'; b.disabled = false; return; }
+function updateBusy(u) {
+  return ['downloading','verifying','starting','elevating','installing'].includes(u.install?.state);
+}
+async function monitorUpdate(el, from) {
+  const marker = el._updateMonitor = {};
+  const active = () => el.isConnected && el._updateMonitor === marker && location.hash === '#/system/updates';
+  for (let i = 0; i < 450 && active(); i++) {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    if (!active()) return;
+    let s = null; try { s = await GET('/system/update'); } catch (_) { /* temporarily restarting */ }
+    if (!active()) return;
     if (s && s.current !== from) { toast('Audarr ' + s.current + ' is installed'); location.reload(); return; }
-    msg.textContent = s ? (s.install.message || 'Working…') : 'Installing… Audarr will be back in a moment.';
+    const msg = $('#upmsg',el);
+    if (msg) msg.textContent = s ? (s.install?.message || 'Working…') : 'Installing… Audarr will be back in a moment.';
+    if (s && !updateBusy(s)) {
+      if (s.install?.state === 'error') toast(s.install.message,'err');
+      const button = $('[data-act="up-install"]',el); if (button) button.disabled = false;
+      const restart = $('[data-act="sys-restart"]',el); if (restart) restart.disabled = false;
+      return;
+    }
   }
-  msg.textContent = 'Audarr hasn\'t come back yet. If it doesn\'t, run the installer from the Audarr settings folder (updates) by hand.';
+  if (active()) {
+    const msg = $('#upmsg',el);
+    if (msg) msg.textContent = 'This update is taking longer than expected. Refresh this page to check its status, or check Audarr in Windows Services.';
+  }
+}
+ACT['up-install'] = async b => {
+  b.disabled = true;
+  try {
+    const u = await GET('/system/update');
+    if (updateBusy(u)) { refreshPage(); return; }
+    if (!await confirmBox('Install Audarr ' + u.latest + '?', 'Audarr downloads and installs the update, then starts again by itself. Your settings and library are kept.', 'Install')) { b.disabled = false; return; }
+    await POST('/system/update/install');
+    const el = b.closest('.page');
+    const restart = $('[data-act="sys-restart"]',el); if (restart) restart.disabled = true;
+    await monitorUpdate(el,u.current);
+  } catch (error) { b.disabled = false; toast(error.message,'err'); }
+};
+ACT['sys-restart'] = async b => {
+  if (!await confirmBox('Restart Audarr?', 'Audarr will briefly disconnect while it restarts. Wait for any active recording or import to finish first.', 'Restart')) return;
+  b.disabled = true;
+  const previous = b.innerHTML;
+  try {
+    const before = await GET('/system/status');
+    await POST('/system/restart');
+    b.textContent = 'Restarting…';
+    for (let i=0;i<60;i++) {
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      let current=null;try { current=await GET('/system/status'); } catch (_) { /* restarting */ }
+      if (current && current.startTime !== before.startTime) { toast('Audarr restarted'); location.reload();return; }
+    }
+    throw Error('Audarr has not reconnected yet. Check the Audarr service in Windows Services, then refresh this page.');
+  } catch (error) { toast(error.message,'err'); }
+  finally { b.disabled=false;b.innerHTML=previous; }
 };
 
 page(/^\/system\/tasks$/, async (m, el) => {

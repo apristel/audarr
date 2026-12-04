@@ -7,7 +7,7 @@ const path=require('node:path');
 function fixture() {
   const timers=new Map(),pages=[];let next=0,reads=0,writes=0;
   const el={isConnected:true,set innerHTML(value){this.html=value;writes++;}};
-  const ctx=vm.createContext({ACT:{},window:{},B:'',location:{hash:'#/artist/7'},document:{hidden:false},modalStack:[],
+  const ctx=vm.createContext({libraryOnly:()=>false,ACT:{},window:{},B:'',location:{hash:'#/artist/7'},document:{hidden:false},modalStack:[],
     page:(rx,fn)=>pages.push({rx,fn}),store:()=>({}),$:()=>null,
     esc:String,icon:()=>'',tbtn:()=>'',monBtn:()=>'',size:String,progress:()=>'',fdate:String,qpill:()=>'',albumImg:()=>'',spill:s=>s,
     setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),

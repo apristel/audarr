@@ -98,7 +98,7 @@ function artistImg(a, cls) {
   return '<img class="' + (cls || '') + '" loading="lazy" src="' + B + '/api/v1/mediacover/artist/' + a.id + '" alt="" onerror="this.replaceWith(phEl(\'' + initials(a.name).replace(/'/g, '') + '\'))">';
 }
 function albumImg(al, cls) {
-  return '<img class="' + (cls || 'thumb') + '" loading="lazy" src="' + B + '/api/v1/mediacover/album/' + al.id + '" alt="" onerror="this.style.visibility=\'hidden\'">';
+  return '<img class="' + (cls || 'thumb') + '" loading="lazy" src="' + B + '/api/v1/mediacover/album/' + al.id + '?v=' + Math.max(al.artwork_version||0,S.artworkRevision||0) + '" alt="" onerror="this.style.visibility=\'hidden\'">';
 }
 window.phEl = function (t) { const d = document.createElement('div'); d.className = 'ph'; d.textContent = t; return d; };
 function progress(have, total, st) {
@@ -231,24 +231,34 @@ ACT.browse = async el => {
   if (pick) { target.value = pick; target.dispatchEvent(new Event('input')); target.dispatchEvent(new Event('change')); }
 };
 function browseFolder(start) {
-  return new Promise(res => {
-    let cur = start;
-    const m = modal('Choose a folder', '<input type="text" id="bpath"><div class="browser" id="blist" style="margin-top:10px"></div><div class="help dim" style="margin-top:8px">Paths are inside the Audarr container.</div>', {
-      footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Choose</button>', onClose: () => res(null)
+  return new Promise(resolve=>{
+    let current=null,sequence=0,edits=0,validated=null;
+    const hint=S.platform==='windows'?'Folders are on this Windows computer. Type a full path and choose Go, or browse a drive.':'Folders are on the computer running Audarr. In Docker, use the folder path mapped inside the container.';
+    const m=modal('Choose a folder','<div class="row" style="gap:8px"><input type="text" id="bpath" aria-label="Folder path" placeholder="Type a folder path"><button class="btn" id="bgo">Go</button></div><div id="berror" role="alert" class="err" style="margin-top:8px"></div><div class="browser" id="blist" style="margin-top:10px"></div><div class="help dim" style="margin-top:8px">'+esc(hint)+'</div>',{
+      footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok disabled>Choose</button>',onClose:()=>{sequence++;resolve(null);}
     });
-    const load = async p => {
-      try {
-        const r = await GET('/filesystem?path=' + encodeURIComponent(p));
-        cur = r.path; $('#bpath', m).value = r.path === 'Computer' ? '' : r.path;
-        $('#bpath', m).placeholder = r.path === 'Computer' ? 'This PC — pick a drive, or type \\\\server\\share and press Enter' : '';
-        $('#blist', m).innerHTML = (r.parent ? '<a href="#" data-p="' + esc(r.parent) + '">' + icon('folder', 16) + ' ..</a>' : '') +
-          r.directories.map(d => '<a href="#" data-p="' + esc(d.path) + '">' + icon('folder', 16) + esc(d.name) + '</a>').join('') + (r.hint ? '<div class="dim small" style="padding:10px">' + esc(r.hint) + '</div>' : '') || '<div class="dim" style="padding:10px">No sub-folders</div>';
-      } catch (e) { toast(e.message, 'err'); }
+    const input=$('#bpath',m),choose=m.querySelector('[data-ok]');
+    const load=async(path,strict=false)=>{
+      const request=++sequence,version=edits;choose.disabled=true;$('#berror',m).textContent='';
+      try{
+        const result=await GET('/filesystem?path='+encodeURIComponent(path||'')+(strict?'&strict=true':''));
+        if(!m.isConnected||request!==sequence)return false;
+        current=result.path;validated=result.path;
+        if(version===edits)input.value=current==='Computer'?'':current;
+        choose.disabled=current==='Computer'||version!==edits;
+        $('#blist',m).innerHTML=(result.parent?'<a href="#" data-p="'+esc(result.parent)+'">'+icon('folder',16)+' ..</a>':'')+
+          result.directories.map(dir=>'<a href="#" data-p="'+esc(dir.path)+'">'+icon('folder',16)+esc(dir.name)+'</a>').join('')+
+          (result.hint?'<div class="dim small" style="padding:10px">'+esc(result.hint)+'</div>':'');
+        if(!result.directories.length)$('#blist',m).innerHTML+='<p class="dim small">No subfolders</p>';
+        return true;
+      }catch(error){if(m.isConnected&&request===sequence){validated=null;$('#berror',m).textContent=error.message;}return false;}
     };
-    $('#blist', m).addEventListener('click', e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); load(a.dataset.p); } });
-    $('#bpath', m).addEventListener('keydown', e => { if (e.key === 'Enter') load(e.target.value); });
-    m.querySelector('[data-ok]').onclick = () => { m._onClose = null; closeModal(m); const v = $('#bpath', m).value || cur; res(v === 'Computer' ? null : v); };
-    load(start);
+    $('#blist',m).addEventListener('click',event=>{const link=event.target.closest('a');if(link){event.preventDefault();load(link.dataset.p);}});
+    input.addEventListener('input',()=>{edits++;validated=null;choose.disabled=true;});
+    input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();load(input.value.trim(),true);}});
+    $('#bgo',m).onclick=()=>load(input.value.trim(),true);
+    choose.onclick=()=>{if(choose.disabled||!validated||validated==='Computer')return;m._onClose=null;sequence++;closeModal(m);resolve(validated);};
+    load(start||(S.platform==='windows'?'Computer':'/data'));
   });
 }
 
@@ -273,23 +283,65 @@ const NAV = [
   ['#/activity/queue', 'activity', 'Activity', [['#/activity/queue', 'Queue'], ['#/activity/history', 'History'], ['#/activity/blocklist', 'Blocklist']], 'queue'],
   ['#/wanted/missing', 'wanted', 'Wanted', [['#/wanted/missing', 'Missing'], ['#/wanted/cutoff', 'Cutoff Unmet'], ['#/wanted/mismatch', 'Wrong Files']]],
   ['#/settings/media', 'settings', 'Settings', [['#/settings/media', 'Media Management'], ['#/settings/profiles', 'Profiles'], ['#/settings/indexers', 'Indexers'],
-    ['#/settings/clients', 'Download Clients'], ['#/settings/search', 'Search'], ['#/settings/connect', 'Connect'], ['#/settings/metadata', 'Metadata'], ['#/settings/general', 'General'], ['#/settings/ui', 'UI']]],
+    ['#/settings/clients', 'Download Clients'], ['#/settings/search', 'Search'], ['#/settings/connect', 'Connect'], ['#/settings/metadata', 'Metadata'], ['#/settings/general', 'General'], ['#/settings/ui', 'UI'], ['#/setup', 'Setup wizard']]],
   ['#/system/status', 'system', 'System', [['#/system/status', 'Status'], ['#/system/tasks', 'Tasks'], ['#/system/updates', 'Updates'], ['#/system/backup', 'Backup'], ['#/system/logs', 'Logs']], 'health']
 ];
 let badges = { queue: 0, health: 0, healthLevel: '' };
+function libraryOnly() { return !!S.config?.host?.library_only; }
+const SIDEBAR_IDS = ['library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system'];
+function defaultSidebar() {
+  return [
+    {name:'Library',items:['library','rip','buddies','youtube']},
+    {name:'Explore',items:['discover','calendar']},
+    {name:'Manage',items:['activity','wanted']},
+    {name:'System',items:['settings','system']}
+  ].map(group=>({name:group.name,items:group.items.map(id=>({id,visible:true}))}));
+}
+function sidebarLayout() {
+  try {
+    const groups=JSON.parse(S.config?.ui?.sidebar_layout || 'null');
+    if (!Array.isArray(groups) || !groups.length) return defaultSidebar();
+    const seen=new Set();
+    const result=groups.map(group=>({name:String(group.name).slice(0,40),items:group.items.filter(item=>{
+      if (!SIDEBAR_IDS.includes(item.id) || seen.has(item.id)) return false;
+      seen.add(item.id);return true;
+    }).map(item=>({id:item.id,visible:item.visible!==false}))}));
+    for (const id of SIDEBAR_IDS) if (!seen.has(id)) result[result.length-1].items.push({id,visible:true});
+    return result;
+  } catch (_) { return defaultSidebar(); }
+}
+let sidebarHash='';
 function renderNav() {
-  const h = location.hash || '#/';
-  const isLib = h === '#/' || h.startsWith('#/artist') || h === '#/add' || h.startsWith('#/import');
-  $('#side').innerHTML = NAV.filter(n => n[0] !== '#/buddies' || (S.config && S.config.buddies && S.config.buddies.enabled)).map(n => {
-    const on = n[0] === '#/' ? isLib : h.split('/')[1] === n[0].split('/')[1];
-    const b = n[4] === 'queue' && badges.queue ? '<span class="badge">' + badges.queue + '</span>' :
-      n[4] === 'health' && badges.health ? '<span class="badge ' + badges.healthLevel + '">' + badges.health + '</span>' : '';
-    return '<div class="grp ' + (on ? 'open' : '') + '"><a class="nav ' + (on ? 'on' : '') + '" href="' + n[0] + '">' + icon(n[1]) + esc(n[2]) + b + '</a>' +
-      (n[3] ? '<div class="sub">' + n[3].map(s => '<a href="' + s[0] + '" class="' + (h === s[0] || (s[0] === '#/' && h.startsWith('#/artist')) ? 'on' : '') + '">' + esc(s[1]) + '</a>').join('') + '</div>' : '') + '</div>';
-  }).join('') +
-    // a quiet maker's mark
-    '<a class="sig" href="https://github.com/apristel/audarr" target="_blank" rel="noopener" title="Audarr is free software by apristel">Audarr ' +
-    esc(S.version || '') + ' · <span>apristel</span></a>';
+  document.documentElement.dataset.libraryOnly = String(libraryOnly());
+  const h=location.hash || '#/', changed=h!==sidebarHash;sidebarHash=h;
+  let closed=store('sidebarCollapsed');
+  if(!Array.isArray(closed)){closed=sidebarLayout().slice(1).map(group=>group.name);store('sidebarCollapsed',closed);}
+  const isLib=h==='#/' || h.startsWith('#/artist') || h==='#/add' || h.startsWith('#/import');
+  const entry=item=>{
+    if (!item.visible || (item.id==='buddies' && !S.config?.buddies?.enabled)) return null;
+    const index=SIDEBAR_IDS.indexOf(item.id);let n=NAV[index];
+    if (item.id==='library') n=[...n.slice(0,2),'Artists',...n.slice(3)];
+    if (libraryOnly() && item.id==='wanted') n=['#/wanted/mismatch','wanted','Library checks',[['#/wanted/mismatch','Wrong Files']]];
+    const on=item.id==='library' ? isLib : h.split('/')[1]===n[0].split('/')[1];
+    const badge=n[4]==='queue' && badges.queue ? '<span class="badge">'+badges.queue+'</span>' :
+      n[4]==='health' && badges.health ? '<span class="badge '+badges.healthLevel+'">'+badges.health+'</span>' : '';
+    const subs=(n[3]||[]).filter(sub=>!(item.id==='library'&&sub[0]==='#/')).filter(sub=>!libraryOnly() || !['#/settings/indexers','#/settings/clients','#/settings/search','#/activity/blocklist','#/wanted/missing','#/wanted/cutoff'].includes(sub[0]));
+    return {on,html:'<div class="grp '+(on?'open':'')+'"><a class="nav '+(on?'on':'')+'" href="'+n[0]+'">'+icon(n[1])+esc(n[2])+badge+'</a>'+
+      (subs.length?'<div class="sub">'+subs.map(sub=>'<a href="'+sub[0]+'" class="'+(h===sub[0] || (sub[0]==='#/' && h.startsWith('#/artist'))?'on':'')+'">'+esc(sub[1])+'</a>').join('')+'</div>':'')+'</div>'};
+  };
+  $('#side').innerHTML=sidebarLayout().map((group,index)=>{
+    const entries=group.items.map(entry).filter(Boolean);if (!entries.length) return '';
+    if (changed && entries.some(item=>item.on)) closed=closed.filter(name=>name!==group.name);
+    return '<details class="sidebar-group" data-sidebar-group="'+index+'" '+(!closed.includes(group.name)?'open':'')+'><summary>'+esc(group.name)+'</summary>'+entries.map(item=>item.html).join('')+'</details>';
+  }).join('')+'<a class="sidebar-customize" href="#/settings/sidebar">'+icon('edit',14)+' Customize sidebar</a>'+
+    '<a class="sig" href="https://github.com/apristel/audarr" target="_blank" rel="noopener" title="Audarr is free software by apristel">Audarr '+esc(S.version||'')+' · <span>apristel</span></a>';
+  const groups=sidebarLayout();
+  $$('[data-sidebar-group]').forEach(details=>details.ontoggle=()=>{
+    const name=groups[+details.dataset.sidebarGroup].name;
+    const names=new Set(store('sidebarCollapsed') || []);
+    if (details.open) names.delete(name);else names.add(name);
+    store('sidebarCollapsed',[...names]);
+  });
 }
 try { console.info('%c♪ Audarr%c — your music, sorted. Made by apristel · https://github.com/apristel/audarr', 'color:#19b37a;font-weight:700;font-size:14px', 'color:#9aa3b1'); } catch (e) {}
 function page(rx, fn) { PAGES.push([rx, fn]); }
@@ -364,29 +416,48 @@ ACT.theme = () => {
 };
 function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('audarr.' + k)); localStorage.setItem('audarr.' + k, JSON.stringify(v)); } catch (e) { return null; } }
 
-/* ---------------------------------------------------------------- top search (library jump) */
+/* ---------------------------------------------------------------- top search (local artists, albums and songs) */
 (function () {
-  const q = $('#q'), drop = $('#qdrop');
-  let sel = -1, items = [];
-  const render = () => {
-    const t = q.value.trim().toLowerCase();
-    if (!t || !S.artists) { drop.style.display = 'none'; return; }
-    const fold = s => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
-    items = S.artists.filter(a => fold(a.name).includes(fold(t))).slice(0, 10);
-    drop.innerHTML = items.map((a, i) => '<a href="#/artist/' + a.id + '" class="' + (i === sel ? 'sel' : '') + '">' + '<img src="' + B + '/api/v1/mediacover/artist/' + a.id + '" onerror="this.style.visibility=\'hidden\'">' + esc(a.name) + '</a>').join('') +
-      '<a href="#/add?term=' + encodeURIComponent(q.value) + '">' + icon('add', 16) + ' Search MusicBrainz for “' + esc(q.value) + '”</a>';
-    drop.style.display = 'block';
+  const q=$('#q'),drop=$('#qdrop');let sel=-1,items=[],request=0,timer=null;
+  const close=()=>{request++;clearTimeout(timer);items=[];sel=-1;drop.style.display='none';};
+  const render=()=>{
+    const labels={artist:'Artists',album:'Albums',song:'Songs'};let previous='';
+    drop.innerHTML=items.map((item,index)=>{
+      const heading=item.kind!=='add'&&item.kind!==previous?'<div class="search-section">'+labels[item.kind]+'</div>':'';previous=item.kind;
+      const href=item.kind==='add'?'#/add?term='+encodeURIComponent(item.title):'#/artist/'+(item.artist_id||item.id);
+      const image=item.kind==='artist'?'<img src="'+B+'/api/v1/mediacover/artist/'+item.id+'" onerror="this.style.visibility=\'hidden\'">':icon(item.kind==='add'?'add':item.kind==='song'?'play':'disc',18);
+      return heading+'<a href="'+href+'" data-search-result="'+index+'" class="'+(index===sel?'sel':'')+'">'+image+'<span><b>'+esc(item.kind==='add'?'Search MusicBrainz for “'+item.title+'”':item.title)+'</b>'+(item.detail?'<small>'+esc(item.detail)+'</small>':'')+'</span></a>';
+    }).join('');drop.style.display='block';
   };
-  q.addEventListener('input', async () => { sel = -1; if (!S.artists) { try { S.artists = await GET('/artist'); } catch (e) { return; } } render(); });
-  q.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, items.length); render(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, -1); render(); e.preventDefault(); }
-    else if (e.key === 'Enter') { const a = $$('a', drop)[sel < 0 ? 0 : sel]; if (a) { location.hash = a.getAttribute('href'); q.value = ''; drop.style.display = 'none'; q.blur(); } }
-    else if (e.key === 'Escape') { q.value = ''; drop.style.display = 'none'; }
+  const activate=async index=>{
+    const item=items[index];if(!item)return;close();q.value='';q.blur();
+    if(item.kind==='artist')location.hash='#/artist/'+item.id;
+    else if(item.kind==='add')location.hash='#/add?term='+encodeURIComponent(item.title);
+    else try{await albumModal(item.kind==='album'?item.id:item.album_id,'tracks',null,item.kind==='song'?{focusTrack:item.id}:{});}catch(error){toast(error.message,'err');}
+  };
+  q.addEventListener('input',()=>{
+    const term=q.value.trim().slice(0,200);close();if(!term)return;const sequence=request;
+    timer=setTimeout(async()=>{
+      try{
+        const result=await GET('/library/search?term='+encodeURIComponent(term));
+        if(sequence!==request || q.value.trim().slice(0,200)!==term)return;
+        items=[...(result.artists||[]).map(item=>({...item,kind:'artist',title:item.name})),
+          ...(result.albums||[]).map(item=>({...item,kind:'album',detail:item.artist+(item.on_disk?'':' · No files yet')})),
+          ...(result.songs||[]).map(item=>({...item,kind:'song',detail:item.artist+' · '+item.album+(item.on_disk?'':' · No file yet')})),
+          {kind:'add',title:term}];render();
+      }catch(error){if(sequence===request){drop.innerHTML='<p class="search-section">'+esc('Could not search the library: '+error.message)+'</p>';drop.style.display='block';}}
+    },180);
   });
-  q.addEventListener('blur', () => setTimeout(() => { drop.style.display = 'none'; }, 150));
-  drop.addEventListener('mousedown', e => { const a = e.target.closest('a'); if (a) { location.hash = a.getAttribute('href'); q.value = ''; drop.style.display = 'none'; } });
-  document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
+  q.addEventListener('keydown',event=>{
+    if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      sel=event.key==='ArrowDown'?Math.min(sel+1,items.length-1):Math.max(sel-1,0);if(items.length)render();event.preventDefault();
+    }else if(event.key==='Enter'){event.preventDefault();activate(sel<0?0:sel);}
+    else if(event.key==='Escape'){q.value='';close();}
+  });
+  q.addEventListener('blur',()=>setTimeout(close,150));
+  drop.addEventListener('mousedown',event=>{if(event.target.closest('[data-search-result]'))event.preventDefault();});
+  drop.addEventListener('click',event=>{const item=event.target.closest('[data-search-result]');if(item){event.preventDefault();activate(+item.dataset.searchResult);}});
+  document.addEventListener('keydown',event=>{if(event.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){event.preventDefault();q.focus();}});
 })();
 
 /* ---------------------------------------------------------------- phone layout: label table cells
@@ -499,13 +570,14 @@ async function boot() {
   registerPwa();
   try {
     const st = await GET('/system/status');
-    $('#ver').textContent = 'v' + st.version; S.version = st.version; S.publicUrl = st.publicUrl;
+    $('#ver').textContent = 'v' + st.version; S.version = st.version; S.publicUrl = st.publicUrl; S.artworkRevision=st.artworkRevision||0;
     S.platform = st.platform; S.windowsMode = st.windows_mode;
     if (st.authentication !== 'none') $('#logoutbtn').style.display = '';
     document.title = st.instanceName || 'Audarr';
   } catch (e) { /* route() will show the error */ }
   showInstallBtn();
-  route();
+  await route();
+  offerSetup().catch(()=>{});
   pollStatus();
   setInterval(() => { if (!document.hidden) { pollStatus(); refreshLivePage(); } }, 3000);
 }

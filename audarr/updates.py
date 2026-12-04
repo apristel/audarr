@@ -6,10 +6,12 @@ GitHub release, checks it against that release's SHA256SUMS.txt, and runs it sil
 replaces the program files (settings and library are untouched) and starts it again. Docker and source installs get
 the exact commands instead: a container can't safely replace itself.
 """
+import base64
 import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -22,7 +24,7 @@ LATEST = 'https://api.github.com/repos/apristel/audarr/releases/latest'
 RELEASES_PAGE = 'https://github.com/apristel/audarr/releases/latest'
 IMAGE = 'ghcr.io/apristel/audarr'
 _ALLOWED_DL = re.compile(r'^https://(github\.com/apristel/audarr/releases/download/|objects\.githubusercontent\.com/|release-assets\.githubusercontent\.com/)')
-_lock = threading.Lock()
+_lock = threading.RLock()
 _install = {'state': 'idle', 'message': '', 'at': 0}
 
 
@@ -102,6 +104,7 @@ def status():
                    'docker compose up -d        # or: docker stop audarr && docker rm audarr, then your usual docker run'],
         'source': ['git pull', 'then restart Audarr (python3 -m audarr)'],
     }.get(k, [])
+    _sync_install()
     return {'current': cur, 'latest': lat.get('version') or None, 'available': avail, 'checked': st.get('checked'),
             'cached_release_older': bool(lat.get('version')) and vtuple(lat['version']) < vtuple(cur),
             'error': st.get('error') or '', 'notes': lat.get('notes') or '', 'name': lat.get('name') or '',
@@ -124,9 +127,11 @@ def install():
     if not s['can_install']:
         raise ValueError('nothing to install here' if not s['available'] else 'install it the usual way for %s' % s['kind'])
     with _lock:
-        if _install['state'] in ('downloading', 'verifying', 'starting'):
+        if _install['state'] in ('downloading', 'verifying', 'starting', 'elevating', 'installing'):
             raise ValueError('an update is already being installed')
-        _install.update(state='downloading', message='Downloading Audarr %s…' % s['latest'], at=time.time())
+        _install.clear()
+        _install.update(state='downloading', message='Downloading Audarr %s…' % s['latest'], at=time.time(), version=s['latest'], owner_pid=os.getpid())
+        _persist_install()
     threading.Thread(target=_install_run, args=(_load().get('latest') or {},), daemon=True).start()
     return dict(_install)
 
@@ -157,32 +162,158 @@ def _install_run(lat):
         body = http(url, timeout=600, raw=True)
         body = body[0] if isinstance(body, tuple) else body
         _install.update(state='verifying', message='Checking the download…')
+        _persist_install()
         got = hashlib.sha256(body).hexdigest()
         if got != want:
             raise RuntimeError('the download does not match its checksum; not installed')
         exe = os.path.join(d, name)
         with open(exe, 'wb') as f:
             f.write(body)
-        _install.update(state='starting', message='Installing Audarr %s: Audarr restarts in a minute…' % lat.get('version'))
+        _install.update(state='starting', message='Starting the installer for Audarr %s…' % lat.get('version'), at=time.time(),
+                        receipt=config.path('updates', 'result-'+secrets.token_hex(16)+'.json'))
+        _persist_install()
         L.info('update: starting %s', name)
         time.sleep(1.5)                                             # let the page see "starting"
         _launch(exe)
     except Exception as e:
         L.warning('update install failed: %s', e)
         _install.update(state='error', message=str(e)[:300])
+        _persist_install()
+
+
+def _install_file():
+    return config.path('update-install.json')
+
+
+def _persist_install():
+    with _lock:
+        temporary = _install_file() + '.tmp'
+        with open(temporary, 'w', encoding='utf-8') as stream:
+            json.dump(_install, stream)
+        os.replace(temporary, _install_file())
+
+
+def _process_running(pid):
+    """A supervisor/installer PID only; never enumerate or terminate another process."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, int(pid))
+    if not handle:
+        return None if ctypes.get_last_error() == 5 else False
+    try:
+        code = wintypes.DWORD()
+        return code.value == 259 if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) else None
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _sync_install():
+    with _lock:
+        try:
+            with open(_install_file(), encoding='utf-8') as stream:
+                saved = json.load(stream)
+            _install.update(saved)
+        except (OSError, ValueError, TypeError):
+            pass
+        state = _install.get('state')
+        if state not in ('downloading', 'verifying', 'starting', 'elevating', 'installing'):
+            return
+        target = _install.get('version')
+        if target and vtuple(config.VERSION) >= vtuple(target):
+            _install.update(state='complete', message='Audarr %s is installed.' % config.VERSION)
+            _persist_install()
+            return
+        if state in ('downloading', 'verifying', 'elevating') and _install.get('owner_pid', os.getpid()) != os.getpid():
+            _install.update(state='error', message='The download was interrupted by a restart. You can retry the installation.')
+            _persist_install()
+            return
+        receipt = {}
+        try:
+            with open(_install.get('receipt', ''), encoding='utf-8-sig') as stream:
+                receipt = json.load(stream)
+        except (OSError, ValueError, TypeError):
+            pass
+        if receipt.get('state') == 'error':
+            _install.update(state='error', message=str(receipt.get('message') or 'The installer failed.')[:300])
+        elif receipt.get('state') == 'complete':
+            _install.update(state='error', message='The installer finished, but Audarr is still running %s. Restart Audarr; if the version stays the same, run the installer manually.' % config.VERSION)
+        elif receipt.get('state') == 'installing':
+            _install.update(state='installing', message='Installing Audarr %s. Audarr will restart automatically…' % target)
+            if config.WINDOWS and receipt.get('pid') and _process_running(receipt['pid']) is False:
+                child = receipt.get('installer_pid')
+                if not child or _process_running(child) is False:
+                    _install.update(state='error', message='The installer stopped before reporting success. You can retry, or run the downloaded installer manually.')
+        elif state == 'elevating' and _install.get('owner_pid') == os.getpid():
+            return  # Windows owns the permission prompt until it is approved or cancelled.
+        elif time.time() - _install.get('at', 0) > (60 if state == 'starting' else 900):
+            _install.update(state='error', message='The installer did not start. You can retry, or run the downloaded installer manually.' if state == 'starting' else 'The update was interrupted. You can retry the installation.')
+        _persist_install()
+
+
+def busy():
+    _sync_install()
+    return _install['state'] in ('downloading', 'verifying', 'starting', 'elevating', 'installing')
+
+
+def _ps_literal(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _supervisor_script(exe, receipt):
+    # The supervisor outlives the service and captures the actual installer's exit status.
+    # Keep it out of the installation directory: StopRunning replaces that directory.
+    return r"""$ErrorActionPreference = 'Stop'
+$receipt = RECEIPT
+$result = @{state='installing';pid=$PID;installer_pid=0;message='Installing'}
+function Save-Result {
+ $tmp = $receipt + '.tmp'
+ [IO.File]::WriteAllText($tmp, ($result | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+ Move-Item -LiteralPath $tmp -Destination $receipt -Force
+}
+try {
+ Save-Result
+ $p = Start-Process -FilePath INSTALLER -ArgumentList '/S' -PassThru -WindowStyle Hidden
+ $result.installer_pid = $p.Id
+ Save-Result
+ $p.WaitForExit()
+ if ($p.ExitCode -ne 0) { throw ('Windows installer exited with code ' + $p.ExitCode + '. Retry or run the installer manually.') }
+ $result.state = 'complete'; $result.message = 'Installer finished'
+} catch {
+ $result.state = 'error'; $result.message = $_.Exception.Message
+} finally { Save-Result }
+""".replace('RECEIPT', _ps_literal(receipt)).replace('INSTALLER', _ps_literal(exe))
 
 
 def _launch(exe):
-    """Start the installer so it outlives Audarr: the installer stops this process (and the service wrapper stops
-    its whole process tree), so it is started through a short-lived cmd.exe and has no living parent."""
-    flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    powershell = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    script = _supervisor_script(exe, _install['receipt'])
+    encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+    arguments = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded]
     if config.WINDOWS_SERVICE:
-        # running as a service (LocalSystem): the installer runs elevated without a prompt
-        cmd = ['cmd.exe', '/c', 'start', '""', '/b', exe, '/S']
+        # WMI creates the supervisor under the service's existing identity, independently
+        # of WinSW's process tree. A detached child alone is still killed by WinSW.
+        command = subprocess.list2cmdline([powershell] + arguments)
+        launcher = "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=" + _ps_literal(command) + "}; if ($r.ReturnValue -ne 0) { throw ('Could not start installer: Windows error ' + $r.ReturnValue) }"
         try:
-            subprocess.Popen(cmd, close_fds=True, creationflags=flags | getattr(subprocess, 'CREATE_BREAKAWAY_FROM_JOB', 0))
-        except OSError:
-            subprocess.Popen(cmd, close_fds=True, creationflags=flags)
+            subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-Command', launcher],
+                           check=True, capture_output=True, timeout=30,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except subprocess.TimeoutExpired:
+            # The supervisor may have started just before the launcher timed out.
+            # Its receipt (or the handoff deadline) resolves this without a duplicate install.
+            return
+        except subprocess.CalledProcessError as error:
+            details=(error.stderr or b'').decode('utf-8',errors='replace').strip().splitlines()
+            raise RuntimeError('Windows could not start the installer. '+(details[0][:180] if details else 'Check WMI and run the downloaded installer manually.')) from None
     else:
-        # runs as the signed-in user: Windows asks once for permission (the installer needs admin rights)
-        os.startfile(exe, 'runas', '/S')
+        # A declined elevation prompt raises OSError and becomes a retryable error.
+        _install.update(state='elevating', message='Approve the Windows administrator prompt to install Audarr.', owner_pid=os.getpid())
+        _persist_install()
+        os.startfile(powershell, 'runas', subprocess.list2cmdline(arguments))
+        _install.update(state='starting', at=time.time(), message='Starting the Windows installer…')
+        _persist_install()

@@ -8,7 +8,7 @@ function fixture() {
   const fields = new Map(), button = {}, requests = [], picks = [];
   let captured;
   const modal = {querySelector:()=>button};
-  const context = vm.createContext({
+  const context = vm.createContext({libraryOnly:()=>false,
     ACT:{}, page(){}, window:{}, location:{hash:''},
     S:{roots:[{id:1,path:'/music'}],profiles:[{id:1,name:'Any'}],mprofiles:[{id:1,name:'Albums'}]},
     store:()=>({monitor:'none',add_mode:'songs',search:false,monitor_new:'none'}),

@@ -378,6 +378,7 @@ def _learn_public_url(h):
 
 @route('GET', '/system/status')
 def system_status(h, q, b):
+    from . import artwork
     import platform
     import sys
     try:
@@ -386,7 +387,7 @@ def system_status(h, q, b):
         pass
     return {'publicUrl': config.get('host').get('public_url') or '',
             'appName': 'Audarr', 'instanceName': config.get('host')['instance_name'], 'version': config.VERSION,
-            'startTime': STARTED, 'uptime': time.time() - STARTED, 'python': sys.version.split()[0],
+            'artworkRevision': artwork.revision(), 'startTime': STARTED, 'uptime': time.time() - STARTED, 'python': sys.version.split()[0],
             'os': platform.platform(), 'configDir': config.CONFIG_DIR, 'urlBase': config.get('host')['url_base'],
             'database': os.path.getsize(config.path('audarr.db')) if os.path.exists(config.path('audarr.db')) else 0,
             'authentication': config.get('host')['auth_method'], 'platform': 'windows' if config.WINDOWS else 'linux',
@@ -431,9 +432,9 @@ def summary(h, q, b):
 @route('GET', '/health')
 def health(h, q, b):
     out = []
-    if not db.q1('SELECT id FROM indexers WHERE enabled=1'):
+    if not config.library_only() and not db.q1('SELECT id FROM indexers WHERE enabled=1'):
         out.append({'type': 'warning', 'source': 'Indexers', 'message': 'No indexers are enabled — Audarr cannot find releases.'})
-    if not db.q1('SELECT id FROM download_clients WHERE enabled=1'):
+    if not config.library_only() and not db.q1('SELECT id FROM download_clients WHERE enabled=1'):
         out.append({'type': 'warning', 'source': 'Download clients', 'message': 'No download client is enabled.'})
     rfs = db.q('SELECT * FROM root_folders')
     if not rfs:
@@ -447,7 +448,7 @@ def health(h, q, b):
         out.append({'type': 'notice', 'source': 'Security',
                     'message': 'No login is set — anyone on the network can use Audarr. Set one in Settings > General.'})
     blocked = db.q1("SELECT COUNT(*) n FROM downloads WHERE status='blocked'")['n']
-    if blocked:
+    if blocked and not config.library_only():
         out.append({'type': 'warning', 'source': 'Queue',
                     'message': '%d download(s) need attention (import blocked) — see Activity > Queue.' % blocked})
     _, mism = library.wanted_mismatch(limit=0)
@@ -462,12 +463,18 @@ def health(h, q, b):
                                'mirror makes them instant — Settings > Metadata.' % n_art})
     recent_fail = db.q1("SELECT message FROM commands WHERE name='CheckDownloads' AND status='failed' AND ended>? "
                         "ORDER BY id DESC LIMIT 1", (time.time() - 600,))
-    if recent_fail:
+    if recent_fail and not config.library_only():
         out.append({'type': 'error', 'source': 'Download clients', 'message': recent_fail['message']})
     from . import updates
     up = updates.health_notice()
     if up:
         out.append(up)
+    destinations = {'Indexers': '#/settings/indexers', 'Download clients': '#/settings/clients',
+                    'Root folders': '#/settings/media', 'Security': '#/settings/general',
+                    'Queue': '#/activity/queue', 'Library': '#/wanted/mismatch',
+                    'Metadata': '#/settings/metadata', 'Updates': '#/system/updates'}
+    for item in out:
+        item['wikiUrl'] = destinations.get(item['source'], '#/system/logs')
     return out
 
 
@@ -491,6 +498,39 @@ def update_install(h, q, b):
         return updates.install()
     except ValueError as e:
         raise ApiError(400, str(e))
+
+
+@route('POST', '/system/restart')
+def system_restart(h, q, b):
+    from . import lifecycle
+    try:
+        return lifecycle.restart()
+    except ValueError as e:
+        raise ApiError(409, str(e))
+
+
+@route('GET', '/setup')
+def setup_status(h,q,b):
+    from . import setup_wizard
+    return setup_wizard.status()
+
+
+@route('PUT', '/setup')
+def setup_save(h,q,b):
+    from . import setup_wizard
+    try:
+        return setup_wizard.save(b)
+    except ValueError as e:
+        raise ApiError(400,str(e))
+
+
+@route('POST', '/setup/test')
+def setup_test(h,q,b):
+    from . import setup_wizard
+    try:
+        return setup_wizard.test_connection(b.get('kind'),b.get('id'))
+    except (ValueError,TypeError) as e:
+        raise ApiError(400,str(e))
 
 
 @route('GET', '/system/task')
@@ -630,6 +670,12 @@ def artists(h, q, b):
     return rows
 
 
+@route('GET', '/library/search')
+def library_search(h,q,b):
+    from . import library_search as lookup
+    return lookup.search(q.get('term',''))
+
+
 @route('GET', '/artist/lookup')
 def artist_lookup(h, q, b):
     term = q.get('term', '')
@@ -671,6 +717,8 @@ def artist_get(h, q, b, aid):
 
 
 def _artist_add_settings(b, default_search=True):
+    if config.library_only():
+        return ('none', False, 'none')
     mode = b.get('add_mode', 'all')
     if mode not in ('all', 'albums', 'songs'):
         raise ApiError(400, 'unknown artist download choice')
@@ -979,6 +1027,8 @@ def music_collection_delete(h, q, b, cid):
 # ================================================================== search / releases
 @route('GET', '/release')
 def releases(h, q, b):
+    if config.library_only():
+        raise ApiError(409, 'Release searches are off in Library Only mode (Settings > General).')
     need(q, 'albumId')
     return search.search_album(_int(q['albumId']), interactive=True)
 
@@ -1245,6 +1295,8 @@ def command(h, q, b):
     name = b.pop('name')
     if name not in jobs.HANDLERS:
         raise ApiError(400, 'unknown command %s' % name)
+    if config.library_only() and name in jobs.DOWNLOAD_COMMANDS:
+        raise ApiError(409, 'Downloads are off in Library Only mode (Settings > General).')
     cid = jobs.enqueue(name, b, trigger='manual')
     return {'id': cid, 'name': name, 'status': 'queued'}
 
@@ -1299,8 +1351,8 @@ def config_put(h, q, b, section):
                 and not re.search(r'(?i)\{track title', b['standard_track_format']):
             raise ApiError(400, 'track format needs {track:00} or {Track Title}')
     config.update(section, b)
-    if section == 'host' and (b.get('password') or 'username' in b) and h._cookies().get('audarr_session'):
-        # the password/username change ended every session; keep THIS browser signed in with a fresh one
+    if section == 'host' and (b.get('password') or 'username' in b):
+        # Keep the authorized browser signed in, including first-run security setup.
         hs = config.get('host')
         ck = 'audarr_session=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d' % (urllib.parse.quote(make_session(hs['username'])), 30 * 86400)
         return (json.dumps(config.public(section)).encode(), 'application/json', {'Set-Cookie': ck})
@@ -1599,7 +1651,13 @@ def filesystem(h, q, b):
         drives = [{'name': '%s:\\' % d, 'path': '%s:\\' % d} for d in string.ascii_uppercase if os.path.isdir('%s:\\' % d)]
         return {'path': 'Computer', 'parent': None, 'directories': drives,
                 'hint': 'Network share? Type its path above, e.g. \\\\NAS\\Music, and press Enter.'}
+    if config.WINDOWS and re.fullmatch(r'[A-Za-z]:', raw):
+        raw += '\\'
+    if config.WINDOWS and re.match(r'^[A-Za-z]:[^\\/]',raw):
+        raise ApiError(400, 'Use a full Windows path such as C:/Music, including the slash after the drive letter.')
     p = os.path.normpath(raw or '/')
+    if not os.path.isdir(p) and q.get('strict') == 'true':
+        raise ApiError(400, 'Folder not found or not accessible: '+p)
     if not os.path.isdir(p):
         p = os.path.dirname(p) if os.path.isdir(os.path.dirname(p)) else ('Computer' if config.WINDOWS else '/')
         if p == 'Computer':
@@ -1664,11 +1722,45 @@ def cover_artist(h, q, b, aid):
     return _img(p)
 
 
+@route('POST', '/album/{alid}/artwork/embed')
+def album_artwork_embed(h,q,b,alid):
+    from . import artwork,artwork_embedding
+    identity=_int(alid)
+    if not os.path.isfile(artwork.path(artwork.album(identity))):
+        raw,_,_=cover_album(h,q,b,alid)
+        import base64
+        preview=artwork.prepare(identity,{'image':base64.b64encode(raw).decode()})
+        artwork.save(identity,preview['preview'])
+    return artwork_embedding.request(identity)
+
+
+@route('GET', '/album/{alid}/artwork/embed/{token}')
+def album_artwork_embedding_status(h,q,b,alid,token):
+    from . import artwork_embedding
+    return artwork_embedding.report(_int(alid),token)
+
+
+@route('POST', '/album/{alid}/artwork/preview')
+def album_artwork_preview(h,q,b,alid):
+    from . import artwork
+    return artwork.prepare(_int(alid),b)
+
+
+@route('POST', '/album/{alid}/artwork')
+def album_artwork_save(h,q,b,alid):
+    from . import artwork
+    return artwork.save(_int(alid),b.get('preview'))
+
+
 @route('GET', '/mediacover/album/{alid}')
 def cover_album(h, q, b, alid):
     al = db.q1('SELECT * FROM albums WHERE id=?', (_int(alid),))
     if not al:
         raise ApiError(404, 'album not found')
+    from . import artwork
+    custom = artwork.path(al)
+    if os.path.isfile(custom):
+        return _img(custom)
     artist = library.get_artist(al['artist_id'])
     folder = library.album_folder_on_disk(al['id'])
     if folder and artist and inside(os.path.realpath(folder), os.path.realpath(artist['path'])):

@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.9.11] — 2026-12-04
+
+### Windows: one manual upgrade is required
+
+**Running 0.9.10 or earlier? Download and run [AudarrSetup-0.9.11.exe](https://github.com/apristel/audarr/releases/download/v0.9.11/AudarrSetup-0.9.11.exe) over your existing installation once.** Keep the same installation and data folders. Your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**; the old updater cannot repair itself reliably.
+
+If the old updater is stuck, press **Win + R**, run **services.msc**, find **Audarr**, and choose **Restart**, then run the downloaded installer. Restarting alone does not install the update. Sign-in mode users can sign out and back into Windows first.
+
+### Improvements
+
+- **Windows update recovery:** independent installer handoff, durable progress, actual installer results, retryable failures and duplicate-install protection. Reopening Updates resumes progress tracking.
+- **Restart Audarr** from System → Status or Updates, with confirmation and reconnection. The Windows installer adds a desktop shortcut and retains Start menu shortcuts; service registration/start failures are reported.
+- **Library Only mode** keeps local importing, organizing, metadata, artwork, playback, CD ripping, YouTube browsing and buddy sharing. Download controls, indexer/client nags, release searches and download-client polling are paused. Existing settings are retained; downloads already running in another client are not cancelled.
+- **Your sidebar, your way:** collapsible groups, reordered/hidden items, custom group names, moving items between groups, and reset defaults. Customization stays reachable even if Settings is hidden. Navigation visibility does not change feature permissions or background activity.
+- **Optional setup wizard:** first-run invitation, Lidarr-first migration guidance, mode choice, login/security, accessible music folders, tested indexers/clients, existing-library import, explicit skips and persistent progress. Library Only skips download setup. First-login setup keeps the current browser signed in.
+- **Artist, album and song search:** grouped local results, accent/alias matching, direct album opening and highlighted song matches. Late replies cannot overwrite newer queries.
+- **Buddy Browser:** combine all shared artist libraries or choose one buddy. Source labels, independent loading, offline/error feedback, retry and per-buddy pagination make multiple connections easier to browse.
+- **Cleaner albums:** playback, cover and tracks take priority; folders, file paths and MusicBrainz links move into expandable Details. Local-file and whole-album download actions remain distinct.
+- **Choose artwork:** upload JPEG/PNG/WebP or paste a public image URL, preview and save. Google Images becomes an optional finding aid. Chosen covers survive metadata refreshes, appear in buddy libraries, refresh browser caches and are included in backups. Image sizes and redirects are bounded; private-network image URLs are rejected.
+- **Embed covers in track files:** optional background embedding for FLAC, MP3, M4A/ALAC, Ogg Vorbis, Opus, WAV and AIFF. Per-file results distinguish updated, already embedded, unsupported and failed files. Writes are verified on a private copy before replacement; titles and decoded audio are preserved. Interrupted jobs resume. Unsupported formats remain unchanged.
+- **Actionable health:** every Status health item links to the relevant settings, queue, library checks or Updates page.
+- **Reliable folder browsing:** a Go button, typed-path validation, stale-response protection, clearer Windows guidance and rejection of drive-relative paths.
+
+### Upgrade
+
+Docker: pull `ghcr.io/apristel/audarr:0.9.11` (or `:latest`) and recreate with the same mounts. Windows: follow the manual-upgrade notice above. This release adds an artwork cache-version database field; back up before downgrading.
+
 ## [0.9.10] — 2026-12-04
 
 - **Name your buddies.** Creating or joining a buddy connection asks for a recognizable, private name. Rename existing connections in place without reconnecting, changing sharing choices, or interrupting copies. Names persist through approval, reconnects and restarts, and appear on connection cards, library headings and the Activity queue.
@@ -286,7 +313,8 @@ First public release.
 - Remote CD ripping with AccurateRip.
 - PWA with a phone layout, REST API, NZBGet/SABnzbd, Newznab/Prowlarr, backups.
 
-[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.10...main
+[Unreleased]: https://github.com/apristel/audarr/compare/v0.9.11...main
+[0.9.11]: https://github.com/apristel/audarr/compare/v0.9.10...v0.9.11
 [0.9.10]: https://github.com/apristel/audarr/compare/v0.9.9...v0.9.10
 [0.9.9]: https://github.com/apristel/audarr/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/apristel/audarr/releases/tag/v0.9.8

@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <b>A self-hosted music collection manager for Usenet — Lidarr, but working.</b><br>
-  Choose individual songs → browse music likes and playlists → every track verified · CD ripping from any PC<br>
+  <b>A self-hosted home for your music — organizing, playback and optional Usenet downloads.</b><br>
+  Library Only or download management · YouTube favorites · Audarr Buddies · CD ripping<br>
   <sub>by <a href="https://github.com/apristel">apristel</a> · <a href="https://apristel.github.io/audarr/">website</a> · <a href="https://github.com/apristel/audarr/releases/latest">download</a></sub>
 </p>
 
@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.10-9a7be6?style=flat-square" alt="v0.9.10">
+  <img src="https://img.shields.io/badge/version-0.9.11-9a7be6?style=flat-square" alt="v0.9.11">
 </p>
 
 <p align="center">
@@ -86,6 +86,24 @@ The rest follows from getting the artist right:
 <p align="center"><img src="docs/screenshots/phones-0.9.1.png" alt="Rip CD, mass editor and restore on a phone" width="100%"></p>
 
 ## Features
+
+### New in 0.9.11
+
+- Optional, resumable **setup wizard**, including Lidarr migration guidance and connection tests.
+- **Library Only mode** without download nags or automatic release searches.
+- A grouped, customizable sidebar and clickable health messages.
+- Library search across **artists, albums and songs**.
+- **Buddy Browser** for everyone together or one buddy at a time, with source labels.
+- Cleaner album details, artwork upload/URL previews, and optional **cover embedding** into supported track files.
+- Windows updater recovery, **Restart Audarr**, and desktop/Start menu shortcuts.
+
+[Getting started and feature guide](docs/getting-started.md)
+
+### Windows upgrade notice: 0.9.10 and earlier
+
+**Manually run [AudarrSetup-0.9.11.exe](https://github.com/apristel/audarr/releases/download/v0.9.11/AudarrSetup-0.9.11.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
+
+If the old updater is stuck at “already installing,” press **Win + R**, enter **services.msc**, find **Audarr**, and choose **Restart**, then run the downloaded installer. Restarting alone does not install the update. Sign-in mode users can sign out and back into Windows first.
 
 ### New in 0.9.10
 

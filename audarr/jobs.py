@@ -30,6 +30,7 @@ TASKS = {
     'Backup': (10080, 'Back up the database and settings'),
     'UpdateCheck': (1440, 'Check GitHub for a newer Audarr (Settings > General can turn this off)'),
 }
+DOWNLOAD_COMMANDS = {'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'AlbumSearch', 'ArtistSearch'}
 UNIQUE = {'OrganizeAll', 'OrganizeArtist', 'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
           'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck', 'BuddyTransfer'}
 
@@ -42,6 +43,8 @@ def handler(name):
 
 
 def enqueue(name, body=None, trigger='manual'):
+    if config.library_only() and name in DOWNLOAD_COMMANDS:
+        raise ValueError('Downloads are off in Library Only mode. Change the mode in Settings > General to enable them.')
     bj = db.json_dumps(body or {})
     if name in UNIQUE:
         dup = db.q1("SELECT id FROM commands WHERE name=? AND body=? AND status IN ('queued','started')", (name, bj))
@@ -85,7 +88,7 @@ def _execute(cmd):
     try:
         if not fn:
             raise ValueError('unknown command %s' % cmd['name'])
-        res = fn(**db.jload(cmd['body'], {}))
+        res = {'skipped': 'Library Only mode'} if config.library_only() and cmd['name'] in DOWNLOAD_COMMANDS else fn(**db.jload(cmd['body'], {}))
         msg = _summ(res)
         db.update('commands', cmd['id'], {'status': 'completed', 'ended': time.time(), 'message': msg})
     except Exception as e:
@@ -125,6 +128,8 @@ def _floor(v, lo):
 
 
 def interval(name):
+    if config.library_only() and name in DOWNLOAD_COMMANDS:
+        return 0
     s, m, d = config.get('search'), config.get('metadata'), config.get('download')
     return {
         'CheckDownloads': max(1, int(d['check_interval_s'] / 60)),
@@ -184,6 +189,8 @@ def status():
     last = {r['name']: r for r in db.q('SELECT * FROM tasks')}
     out = []
     for name, (_iv, desc) in TASKS.items():
+        if config.library_only() and name in DOWNLOAD_COMMANDS:
+            continue
         r = last.get(name) or {}
         iv = interval(name)
         out.append({'name': name, 'description': desc, 'interval_min': iv, 'last_run': r.get('last_run'),
@@ -247,7 +254,7 @@ def _artist_search(artist_id):
 def _refresh_artist(artist_id, initial_monitor=None, search=False):
     from . import library
     n = library.refresh_artist(artist_id, initial_monitor)
-    if search:
+    if search and not config.library_only():
         enqueue('ArtistSearch', {'artist_id': artist_id}, trigger='add')
     return {'new_albums': n}
 
@@ -369,6 +376,9 @@ def backup(manual=False, label=''):
     with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(tmpdb, 'audarr.db')
         z.write(config.path('config.json'), 'config.json')
+        for cover in glob.glob(config.path('Artwork','Albums','*.jpg')):
+            if os.path.isfile(cover):
+                z.write(cover, 'Artwork/Albums/'+os.path.basename(cover))
     os.remove(tmpdb)
     keep = time.time() - config.get('backup')['retention_days'] * 86400
     for p in glob.glob(config.path('Backups', 'scheduled', '*.zip')):
@@ -405,3 +415,9 @@ def _rip_finalize(job_id):
     except Exception as e:
         db.update('rip_jobs', job_id, {'state': 'failed', 'message': str(e)[:400], 'updated': time.time()})
         raise
+
+
+@handler('EmbedArtwork')
+def _embed_artwork(album_id,job_token,cover_hash):
+    from . import artwork_embedding
+    return artwork_embedding.run(album_id,job_token,cover_hash)

@@ -169,6 +169,7 @@ Section "-Audarr" SecCore
   WriteINIStr "$INSTDIR\Open Audarr.url" "InternetShortcut" "IconFile" "$INSTDIR\audarr.ico"
   WriteINIStr "$INSTDIR\Open Audarr.url" "InternetShortcut" "IconIndex" "0"
   CreateShortcut "$SMPROGRAMS\Audarr\Open Audarr.lnk" "$INSTDIR\Open Audarr.url" "" "$INSTDIR\audarr.ico"
+  CreateShortcut "$DESKTOP\Audarr.lnk" "$INSTDIR\Open Audarr.url" "" "$INSTDIR\audarr.ico"
   CreateShortcut "$SMPROGRAMS\Audarr\Audarr settings and logs.lnk" "$APPDATA\Audarr"
   CreateShortcut "$SMPROGRAMS\Audarr\Uninstall Audarr.lnk" "$INSTDIR\Uninstall.exe"
   ; uninstaller + Apps & features entry
@@ -199,7 +200,17 @@ Section "-service" SecService
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" stop'
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" uninstall'
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" install'
+  Pop $0
+  ${If} $0 != 0
+    SetErrorLevel 1
+    Abort "Audarr could not register its Windows service. Run the installer as administrator and retry."
+  ${EndIf}
   nsExec::ExecToLog '"$INSTDIR\AudarrService.exe" start'
+  Pop $0
+  ${If} $0 != 0
+    SetErrorLevel 1
+    Abort "Audarr could not start its Windows service. Check the Audarr logs and Windows Services."
+  ${EndIf}
 SectionEnd
 
 Section "-signin" SecStartup
@@ -235,6 +246,7 @@ Section "Uninstall"
   Delete "$SMSTARTUP\Audarr.lnk"
   SetShellVarContext all
   Delete "$SMSTARTUP\Audarr.lnk"
+  Delete "$DESKTOP\Audarr.lnk"
   RMDir /r "$SMPROGRAMS\Audarr"
   RMDir /r "$INSTDIR\python"
   RMDir /r "$INSTDIR\app"

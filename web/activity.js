@@ -126,6 +126,7 @@ ACT['bl-clear'] = async () => { if (await confirmBox('Clear blocklist', 'Remove 
 /* ================================================================ wanted */
 let wantPage = { missing: 1, cutoff: 1, mismatch: 1 }, wantSel = new Set();
 page(/^\/wanted\/(missing|cutoff)$/, async (m, el) => {
+  if (libraryOnly()) { location.hash = '#/wanted/mismatch'; return; }
   const kind = m[1];
   const r = await GET('/wanted/' + kind + '?page=' + wantPage[kind] + '&pageSize=50');
   if (!acceptPageData(el, r)) return;

@@ -56,6 +56,8 @@ def search_names(ar, al, limit=3):
 
 
 def search_album(album_id, interactive=False):
+    if config.library_only():
+        raise ValueError('Release searches and downloads are off in Library Only mode. Change the mode in Settings > General to enable them.')
     al, ar, _p, _o, _h = _context(album_id)
     if not interactive and active_download(album_id):
         return {'grabbed': False, 'results': 0, 'reason': 'already downloading'}   # two searches for one album overlapped
@@ -122,6 +124,8 @@ def active_download(album_id):
 
 
 def grab(album_id, release, qid=None, client_id=None, track_ids=None):
+    if config.library_only():
+        raise ValueError('Release searches and downloads are off in Library Only mode. Change the mode in Settings > General to enable them.')
     with _grab_lock:
         selection = None
         if track_ids is not None:
@@ -162,6 +166,8 @@ def grab(album_id, release, qid=None, client_id=None, track_ids=None):
 
 
 def search_missing(limit=None, cutoff=True):
+    if config.library_only():
+        return {'skipped': 'Library Only mode'}
     """Scheduled 'search all missing' (+ cutoff unmet). Skips albums searched in the last 12h."""
     limit = limit or config.get('search')['max_grabs_per_run']
     rows, _ = library.wanted_missing(limit=1000)
@@ -185,6 +191,8 @@ def search_missing(limit=None, cutoff=True):
 
 
 def rss_sync():
+    if config.library_only():
+        return {'skipped': 'Library Only mode'}
     """Pull each indexer's newest audio posts and grab any that match a wanted album."""
     rows, _ = library.wanted_missing(limit=5000)
     cut, _ = library.wanted_cutoff(limit=5000)
@@ -225,6 +233,8 @@ def rss_sync():
 
 # ------------------------------------------------------------------ download handling
 def check_downloads():
+    if config.library_only():
+        return {'skipped': 'Library Only mode'}
     """Poll clients, import completed downloads, handle failures. Safe to call often."""
     active = db.q("SELECT * FROM downloads WHERE status IN ('queued','downloading','completed','importing')")
     by_client = {}
@@ -333,7 +343,7 @@ def queue():
                    WHERE d.status IN ('queued','downloading','completed','importing','blocked') ORDER BY d.id DESC""")
     by_client = {}
     for r in rows:
-        if r['status'] in ('queued', 'downloading'):
+        if not config.library_only() and r['status'] in ('queued', 'downloading'):
             by_client.setdefault(r['client_id'], []).append(r)
     for cid, rs in by_client.items():
         row, cli = clients.get(cid)
