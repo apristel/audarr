@@ -667,3 +667,14 @@ span.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid 
 @media(max-width:650px){.album-overview{gap:18px;flex-direction:column;}.album-cover-block{width:160px;}.album-cover-frame{width:160px;}.album-overview-main{width:100%;}.album-statline{gap:20px;}.artwork-editor{flex-direction:column;}.artwork-preview{width:180px;height:180px;}}
 
 .artwork-embed-option { margin-top:22px; }
+.buddy-browser-controls .grow { flex:1 1 300px;min-width:0; }
+.buddy-browser-controls input { width:100%;min-width:0;box-sizing:border-box; }
+.buddy-selection { display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line); }
+.buddy-select-card { min-width:0; }
+.buddy-select-card .buddy-card { width:100%; }
+.buddy-select-toggle { display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-bottom:12px;cursor:pointer; }
+.search-buddy-row { display:flex;align-items:center;gap:8px;padding-right:10px; }
+.search-buddy-row>a { flex:1;min-width:0; }
+.search-buddy-row>.btn { flex:none; }
+#qdrop { max-height:75vh;overflow:auto; }
+@media(max-width:700px){.buddy-browser-controls{flex-wrap:wrap}.buddy-browser-controls .grow{flex-basis:100%}.buddy-browser-controls label{width:100%}.buddy-browser-controls select{width:100%;min-width:0}}

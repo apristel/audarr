@@ -115,6 +115,22 @@ function massEdit(ids) {
 }
 
 /* ================================================================ add new */
+page(/^\/usenet\?term=(.*)$/, async (m,el,refresh)=>{
+  if(refresh)return;
+  if(libraryOnly()){el.innerHTML='<div class="page empty"><h1>Usenet is off in Library Only mode</h1><a class="btn" href="#/">Back to your library</a></div>';return;}
+  let term;try{term=decodeURIComponent(m[1]);}catch(_){term='';}
+  el.innerHTML='<div class="page"><h1>Search Usenet</h1><p class="muted">Searching configured audio indexers for “'+esc(term)+'”. Nothing is added, monitored or downloaded automatically.</p><div id="usenet-results" class="loading">Searching indexers…</div></div>';
+  try{
+    const result=await GET('/search/usenet?term='+encodeURIComponent(term));if(!el.isConnected)return;
+    const box=$('#usenet-results',el);box.className='';
+    box.innerHTML=(result.errors||[]).map(error=>'<div class="notice warn">'+esc(error)+'</div>').join('')+
+      (!result.indexers?'<div class="notice info">Add an indexer in <a href="#/settings/indexers">Settings → Indexers</a> to search Usenet.</div>':'')+
+      '<p>'+result.releases.length+' release(s) found. To download, match the artist and choose the album or songs using Audarr’s normal review flow.</p><a class="btn primary" href="#/add?term='+encodeURIComponent(term)+'">Find artist and choose albums…</a>'+
+      (result.releases.length?'<div class="tablewrap"><table class="t"><thead><tr><th>Release</th><th>Indexer</th><th>Size</th><th>Age</th></tr></thead><tbody>'+result.releases.map(release=>'<tr><td>'+esc(release.title)+'</td><td>'+esc(release.indexer)+'</td><td>'+size(release.size)+'</td><td>'+esc(release.age_days==null?'—':release.age_days+' days')+'</td></tr>').join('')+'</tbody></table></div>':'')+
+      (result.truncated_indexers?'<p class="muted">The first eight enabled indexers were searched.</p>':'');
+  }catch(error){if(el.isConnected)$('#usenet-results',el).innerHTML='<div class="notice warn">'+esc(error.message)+'</div>';}
+});
+
 page(/^\/add(?:\?term=(.*))?$/, async (m, el) => {
   el.innerHTML = '<div class="page"><h1>Add New Artist</h1><div class="row" style="max-width:760px"><input type="search" id="addq" placeholder="Artist name, or mbid:… (MusicBrainz id)" style="font-size:16px;padding:11px 14px"><button class="btn primary" data-act="add-search">' + icon('search', 16) + ' Search</button></div>' +
     '<div class="help dim" style="margin-top:6px">Searches MusicBrainz. Tip: albums are filtered by the metadata profile you choose (e.g. studio albums only).</div><div id="addres" style="margin-top:20px"></div></div>';

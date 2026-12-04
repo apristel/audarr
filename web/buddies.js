@@ -91,6 +91,7 @@ page(/^\/(?:buddies|buddy-library(?:\/(\d+))?)$/, async (_m, el, refresh) => {
 
 function buddyBrowser(el,view,active) {
   let buddies=[],scope=view.selected||'all',term='',epoch=0,connectionKey='',cache=new Map();
+  const selected=new Map();
   el.innerHTML='<section class="section buddy-browser"><div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><h2 id="buddy-library-title">All buddy libraries</h2><button class="btn" id="buddy-library-refresh">'+icon('refresh',16)+' Refresh libraries</button></div><div class="buddy-browser-controls"><label>Show libraries from<select id="buddy-source" aria-label="Browse buddy libraries"><option value="all">All buddies</option></select></label><label class="grow">Filter this collection (optional)<input id="buddy-search" type="search" placeholder="All artists shown by default" aria-label="Search shared artists"></label><button class="btn" id="buddy-find">Apply filter</button></div><div id="buddy-browser-status" role="status"></div><div id="buddy-catalog"></div><div id="buddy-browser-more"></div></section>';
   const name=id=>view.names.get(id)||'Your buddy';
   const sources=()=>buddies.filter(b=>b.status==='active'&&(scope==='all'||b.id===scope));
@@ -113,7 +114,15 @@ function buddyBrowser(el,view,active) {
     rows.sort((a,b)=>a.artist.name.localeCompare(b.artist.name)||name(a.buddy.id).localeCompare(name(b.buddy.id)));
     $('#buddy-browser-status',el).innerHTML=statuses.join('')+'<p class="muted small">'+rows.length+' shared artist result(s)'+(scope==='all'?' across '+sources().length+' buddies':'')+'. The same artist can be available from more than one buddy.</p>';
     const content=$('#buddy-catalog',el);
-    content.innerHTML=rows.length?'<div class="buddy-grid">'+rows.map(({buddy,artist})=>'<button class="buddy-card" data-browse-buddy="'+buddy.id+'" data-browse-artist="'+artist.id+'">'+buddyPortrait(buddy.id,'artist',artist)+'<b>'+esc(artist.name)+'</b><span class="buddy-source-label">'+icon('user',13)+' '+esc(name(buddy.id))+'</span><span>'+esc([artist.country,artist.disambiguation].filter(Boolean).join(' · '))+'</span></button>').join('')+'</div>':sources().some(b=>b.online&&(!cache.has(b.id)||cache.get(b.id).loading))?'<div class="loading">Opening shared libraries…</div>':'<div class="empty"><h3>'+(sources().some(b=>b.online)?'No shared artists found':'No buddy libraries online yet')+'</h3><p>'+(term?'Try another artist name.':'Connect a buddy and ask them to choose which artists to share.')+'</p></div>';
+    content.innerHTML='<div class="buddy-selection"><span>'+selected.size+' artists selected</span><button class="btn sm" id="buddy-select-visible" '+(!rows.length?'disabled':'')+'>Select visible</button><button class="btn sm" id="buddy-clear-selection" '+(!selected.size?'disabled':'')+'>Clear selection</button><span class="grow"></span><button class="btn primary" id="buddy-copy-selection" '+(!selected.size?'disabled':'')+'>Copy selected artists…</button></div>'+(rows.length?'<div class="buddy-grid">'+rows.map(({buddy,artist})=>'<div class="buddy-select-card"><label class="buddy-select-toggle"><input type="checkbox" data-select-buddy="'+buddy.id+'" data-select-artist="'+artist.id+'" aria-label="Select '+esc(artist.name)+' from '+esc(name(buddy.id))+'" '+(selected.has(buddy.id+':'+artist.id)?'checked':'')+'> Select artist</label><button class="buddy-card" data-browse-buddy="'+buddy.id+'" data-browse-artist="'+artist.id+'">'+buddyPortrait(buddy.id,'artist',artist)+'<b>'+esc(artist.name)+'</b><span class="buddy-source-label">'+icon('user',13)+' '+esc(name(buddy.id))+'</span><span>'+esc([artist.country,artist.disambiguation].filter(Boolean).join(' · '))+'</span></button></div>').join('')+'</div>':sources().some(b=>b.online&&(!cache.has(b.id)||cache.get(b.id).loading))?'<div class="loading">Opening shared libraries…</div>':'<div class="empty"><h3>'+(sources().some(b=>b.online)?'No shared artists found':'No buddy libraries online yet')+'</h3><p>'+(term?'Try another artist name.':'Connect a buddy and ask them to choose which artists to share.')+'</p></div>');
+    const add=({buddy,artist})=>{if(selected.size<100)selected.set(buddy.id+':'+artist.id,{buddy_id:buddy.id,artist_id:artist.id,name:artist.name,source:name(buddy.id)});};
+    $$('[data-select-buddy]',el).forEach(input=>input.onchange=()=>{const key=input.dataset.selectBuddy+':'+input.dataset.selectArtist;if(input.checked){if(selected.size>=100&&!selected.has(key)){input.checked=false;toast('Up to 100 artists can be copied in one selection.');return;}const row=rows.find(r=>r.buddy.id===+input.dataset.selectBuddy&&r.artist.id===+input.dataset.selectArtist);if(row)add(row);}else selected.delete(key);draw();});
+    $('#buddy-select-visible',el).onclick=()=>{rows.forEach(add);if(selected.size===100)toast('Up to 100 artists can be copied in one selection.');draw();};
+    $('#buddy-clear-selection',el).onclick=()=>{selected.clear();draw();};
+    $('#buddy-copy-selection',el).onclick=()=>buddyCopySelection([...selected.values()],()=>{selected.clear();if(active())draw();});
+    const reportButton=document.createElement('button');reportButton.className='btn sm';reportButton.textContent='Last copy report';
+    reportButton.onclick=()=>{const id=typeof store==='function'?store('buddyLastCopyReport'):S.buddyLastCopyReport;if(id)buddyCopyReport(id);else toast('No artist copy report is saved in this browser yet.');};
+    $('#buddy-clear-selection',el).after(reportButton);
     $('#buddy-browser-more',el).innerHTML=more.join('');
     $$('[data-browse-buddy]',el).forEach(button=>button.onclick=()=>buddyArtist(+button.dataset.browseBuddy,+button.dataset.browseArtist));
     $$('[data-buddy-more]',el).forEach(button=>button.onclick=()=>loadOne(+button.dataset.buddyMore,false,epoch));
@@ -140,11 +149,37 @@ function buddyBrowser(el,view,active) {
     select:async id=>{scope=id;view.selected=id;await load();},
     rename:()=>{controls();draw();},
     update:rows=>{
+      for(const [key,item] of selected)if(!rows.some(row=>row.id===item.buddy_id&&row.status==='active'))selected.delete(key);
       buddies=rows;const key=JSON.stringify(rows.filter(b=>b.status==='active').map(b=>[b.id,b.online]));
       if(scope!=='all'&&!rows.some(b=>b.id===scope&&b.status==='active'))scope='all';
       controls();if(key!==connectionKey){connectionKey=key;load();}else draw();
     }
   };
+}
+
+function buddyCopySelection(artists,queued=()=>{}) {
+  if(!artists.length)return;
+  const m=modal('Copy '+artists.length+' selected artists', '<p>Copy available albums and songs into your library. Existing songs are skipped; nothing is monitored and no Usenet searches start.</p><div class="buddy-artist-picker">'+artists.map(artist=>'<p><b>'+esc(artist.name)+'</b> <span class="muted">'+esc(artist.source)+'</span></p>').join('')+'</div>'+buddyDestination()+'<p class="muted small">Selections continue in the background after you leave this page. Albums already queued from another selected source are skipped. Edition conflicts and unavailable buddies are reported.</p><div id="buddy-batch-error" role="status"></div>',{cls:'wide',footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="buddy-batch-start">Copy artists to my library</button>'});
+  $('#buddy-batch-start',m).onclick=async()=>{
+    const button=$('#buddy-batch-start',m);button.disabled=true;
+    try{
+      const job=await POST('/buddies/copy-artists',{...readForm($('.body',m)),artists:artists.map(({buddy_id,artist_id})=>({buddy_id,artist_id}))});
+      S.buddyLastCopyReport=job.report_id;if(typeof store==='function')store('buddyLastCopyReport',job.report_id);
+      closeModal(m);queued();toast('Preparing artist copies. Follow album transfers in Activity.');
+      const returnPage=location.hash;
+      watchCommand(job.id,'Selected artist copies',async result=>{
+        if(location.hash!==returnPage||modalStack.length)return;
+        await buddyCopyReport(job.report_id);
+      });
+    }catch(error){if(m.isConnected){$('#buddy-batch-error',m).textContent=error.message;button.disabled=false;}}
+  };
+}
+
+async function buddyCopyReport(id) {
+  try{
+    const details=await GET('/buddies/copy-report/'+id);
+    modal('Artist copy results','<p>'+esc(details.message||('Copy preparation: '+details.state))+'</p>'+(details.artists||[]).map(artist=>'<section class="section"><h3>'+esc(artist.name||'Artist '+artist.artist_id)+'</h3><p class="muted">'+esc(artist.source||'')+'</p><p>'+artist.queued+' queued · '+artist.owned+' already owned · '+artist.already_queued+' already queued</p>'+(artist.errors||[]).map(error=>'<p class="muted">'+esc([error.album,error.message].filter(Boolean).join(' — '))+'</p>').join('')+'</section>').join(''),{cls:'wide',footer:'<button class="btn" data-close>Close</button>'});
+  }catch(error){toast('Could not open copy report: '+error.message,'err');}
 }
 
 function buddyRename(buddy, saved = () => {}) {
@@ -244,13 +279,22 @@ function buddyDestination() {
   ])+'<p class="muted small">New artists and albums are added without monitoring. Existing artists keep their settings. Songs already in your library are skipped.</p></div>';
 }
 
-async function buddyAlbum(bid, aid, previous) {
+async function buddySearchCopy(item) {
+  if(!buddiesEnabled()||!libraryFeature('buddies'))throw Error('Enable Buddies in your current mode first.');
+  (S.buddyNames||(S.buddyNames={}))[item.buddy_id]=item.buddy_name;
+  if(item.kind==='buddy-artist'){
+    const data=await GET('/buddies/'+item.buddy_id+'/artist/'+item.id);buddyCopyArtist(item.buddy_id,data);
+  }else await buddyAlbum(item.buddy_id,item.kind==='buddy-song'?item.album_id:item.id,undefined,{track:item.kind==='buddy-song'?item.id:null});
+}
+
+async function buddyAlbum(bid, aid, previous, options={}) {
   const m=advanceModal(previous,()=>modal('Choose songs to copy','<div class="loading">Checking your library</div>',{cls:'xwide',footer:'<button class="btn" id="buddy-album-back">Back to artist</button><button class="btn primary" id="buddy-copy-songs" disabled>Copy selected songs</button>'}));
   let data;
   $('#buddy-album-back',m).onclick=()=>{if(data)advanceModal(m,()=>buddyArtist(bid,data.artist_id));else closeModal(m);};
   try {
     data=await GET('/buddies/'+bid+'/album/'+aid);if(!m.isConnected)return;
     $('.body',m).innerHTML='<p class="eyebrow">Shared by '+esc(S.buddyNames?.[bid]||'your buddy')+'</p><h2>'+esc(data.title)+'</h2><p class="muted">'+esc(data.artist.name)+' · '+esc(data.release_date||'')+'</p><label class="chk"><input type="checkbox" id="buddy-all-songs" checked> Select all available songs you do not own</label><div class="buddy-song-list">'+data.tracks.map(t=>'<label class="buddy-song"><input type="checkbox" data-buddy-song="'+t.id+'" '+(!t.available||t.owned||t.edition_mismatch?'disabled':'checked')+'><span class="dim">'+t.medium+'–'+t.number+'</span><b>'+esc(t.title)+'</b><span class="muted small">'+(t.owned?'Already in your library':t.edition_mismatch?'Different edition':t.available?esc(qualityLabel(t.quality))+' · '+size(t.size):'Not shared')+'</span></label>').join('')+'</div>'+buddyDestination()+'<div id="buddy-copy-message" role="status"></div>';
+    if(options.track){$$('[data-buddy-song]',m).forEach(input=>{input.checked=!input.disabled&&+input.dataset.buddySong===options.track;});$('#buddy-all-songs',m).checked=false;}
     const button=$('#buddy-copy-songs',m),update=()=>{const picks=$$('[data-buddy-song]:checked',m),count=picks.length,total=picks.reduce((sum,pick)=>sum+Number((data.tracks.find(t=>t.id===+pick.dataset.buddySong)||{}).size||0),0);button.disabled=!count;button.textContent='Copy '+count+' song'+(count===1?'':'s')+' · '+size(total);};
     $$('[data-buddy-song]',m).forEach(i=>i.onchange=update);
     $('#buddy-all-songs',m).onchange=e=>{$$('[data-buddy-song]:not(:disabled)',m).forEach(i=>i.checked=e.target.checked);update();};update();

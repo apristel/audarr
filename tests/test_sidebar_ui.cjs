@@ -42,3 +42,11 @@ test('hidden settings still leave an escape to customization, and broken prefere
  f.ctx.S.config.ui.sidebar_layout=JSON.stringify(groups);f.run('renderNav()');assert.match(f.side.innerHTML,/Customize sidebar/);
  f.ctx.S.config.ui.sidebar_layout='{bad';f.run('renderNav()');assert.match(f.side.innerHTML,/<summary>Library/);
 });
+
+test('Library Only hides optional features by default and restores each explicitly enabled feature',()=>{
+ const f=fixture();f.ctx.S.config.host.library_only=true;f.ctx.S.config.buddies.enabled=true;f.run('renderNav()');
+ assert.doesNotMatch(f.side.innerHTML,/href="#\/(discover|calendar|youtube|rip)"/);assert.match(f.side.innerHTML,/href="#\/buddy-library"/);
+ f.ctx.S.config.library_mode={calendar:true,discover:true,youtube:true,rip:true,buddies:false};f.run('renderNav()');
+ for(const feature of ['calendar','discover','youtube','rip'])assert.ok(f.side.innerHTML.includes('href="#/'+feature+'"'));
+ assert.doesNotMatch(f.side.innerHTML,/href="#\/(buddies|buddy-library)"/);assert.match(f.side.innerHTML,/settings\/library-mode/);
+});

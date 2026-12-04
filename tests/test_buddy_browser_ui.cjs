@@ -2,8 +2,8 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 function fixture(){
  const nodes={},requests=[],opened=[];let alive=true;
  const el={};
- const node=()=>({innerHTML:'',textContent:'',value:'',dataset:{},disabled:false});
- const ctx=vm.createContext({S:{},ACT:{},page(){},window:{},esc:String,icon:()=>'',initials:n=>n[0],B:'',
+ const node=()=>({innerHTML:'',textContent:'',value:'',dataset:{},disabled:false,after(){}});
+ const ctx=vm.createContext({S:{},ACT:{},page(){},window:{},document:{createElement:node},toast(){},esc:String,icon:()=>'',initials:n=>n[0],B:'',
   $:(s)=>nodes[s]||(nodes[s]=node()),$$:()=>[],
   GET:async url=>{requests.push(url);if(ctx.get)return ctx.get(url);const id=+url.split('/')[2];return {total:1,records:[{id:7,name:'Shared artist '+id}]};}
  });
@@ -47,4 +47,14 @@ test('opening a copy dialog from a full artist page does not require an existing
  const ctx=vm.createContext({closeModal(){throw Error('No previous modal should close');}});
  vm.runInContext(source.slice(start,end),ctx);
  assert.equal(ctx.advanceModal(undefined,()=>42),42);
+});
+
+test('artist selections retain their source across filters and clear revoked buddies',async()=>{
+ const f=fixture();let selected;
+ f.ctx.buddyCopySelection=rows=>selected=rows;
+ f.browser.update(f.buddies);await f.settle();f.nodes['#buddy-select-visible'].onclick();
+ await f.browser.select(1);f.nodes['#buddy-copy-selection'].onclick();
+ assert.equal(selected.length,2);assert.deepEqual(Array.from(selected,row=>row.buddy_id),[1,2]);
+ f.browser.update([f.buddies[0]]);await f.settle();f.nodes['#buddy-copy-selection'].onclick();assert.equal(selected.length,1);
+ assert.ok(f.requests.every(url=>url.includes('/catalog?')));
 });

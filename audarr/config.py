@@ -67,6 +67,7 @@ DEFAULTS = {
         'refresh_interval_h': 24,
     },
     'ui': {'sidebar_layout': '', 'theme': 'dark', 'first_day_of_week': 0, 'show_relative_dates': True, 'date_format': 'MMM D YYYY'},
+    'library_mode': {'calendar': False, 'discover': False, 'youtube': False, 'rip': False, 'buddies': True},
     'backup': {'interval_days': 7, 'retention_days': 28},
     'buddies': {'enabled': False, 'relay_url': 'https://audarr-buddies.asecomputerrepair.com'},
     'rip': {
@@ -182,6 +183,11 @@ def public(section=None):
 
 def library_only():
     return bool(get('host').get('library_only', False))
+
+
+def feature_enabled(name):
+    """Optional library-mode features never enable a globally disabled integration."""
+    return not library_only() or bool(get('library_mode').get(name, False))
 
 
 def validate_sidebar(value):

@@ -32,7 +32,7 @@ TASKS = {
 }
 DOWNLOAD_COMMANDS = {'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'AlbumSearch', 'ArtistSearch'}
 UNIQUE = {'OrganizeAll', 'OrganizeArtist', 'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
-          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck', 'BuddyTransfer'}
+          'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck', 'BuddyTransfer', 'BuddyArtistCopy'}
 
 
 def handler(name):
@@ -421,3 +421,9 @@ def _rip_finalize(job_id):
 def _embed_artwork(album_id,job_token,cover_hash):
     from . import artwork_embedding
     return artwork_embedding.run(album_id,job_token,cover_hash)
+
+
+@handler('BuddyArtistCopy')
+def _buddy_artist_copy(artists,settings,report_id):
+    from . import buddy_batch
+    return buddy_batch.run(artists,settings,report_id)

@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- Select up to 100 shared artists in Buddy Browser, including selections across buddies, filters and loaded pages, then explicitly copy their available music. Preparation runs on the durable command queue; existing songs and already queued albums are skipped, per-artist errors are reported, and the latest report can be reopened. Album and individual-song copy controls remain available.
+- The top bar searches local artists, albums and songs first, then enabled buddy libraries. Shared results identify their source and offer Copy actions. A selected song opens only that song's selection. Offline peers and older peers with artist-only search are identified; a short search timeout does not disconnect a transfer.
+- If no library matches are found in download mode, offer an explicit read-only search of configured Usenet indexers. Nothing downloads automatically; the existing artist/album review flow handles acquisition.
+- Settings → Library Only now controls optional pages. Calendar, Discover, YouTube Music and CD ripping are hidden/off by default in this mode; each can be enabled individually. Buddies remains available when globally enabled, unless turned off here. Hidden optional pages are also blocked by their API routes. Importing, organization, renaming, artwork, playback and local library checks remain available.
+- Library Only top-bar search includes enabled buddy libraries and never offers MusicBrainz or Usenet lookup. Broader MusicBrainz metadata functions for the existing library remain available.
+- Widen and responsively wrap the Buddy Browser filter so its placeholder remains readable.
+
 ## [0.9.11] — 2026-12-04
 
 ### Corrected 0.9.11 build

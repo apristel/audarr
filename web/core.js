@@ -285,12 +285,17 @@ const NAV = [
   ['#/activity/queue', 'activity', 'Activity', [['#/activity/queue', 'Queue'], ['#/activity/history', 'History'], ['#/activity/blocklist', 'Blocklist']], 'queue'],
   ['#/wanted/missing', 'wanted', 'Wanted', [['#/wanted/missing', 'Missing'], ['#/wanted/cutoff', 'Cutoff Unmet'], ['#/wanted/mismatch', 'Wrong Files']]],
   ['#/settings/media', 'settings', 'Settings', [['#/settings/media', 'Media Management'], ['#/settings/profiles', 'Profiles'], ['#/settings/indexers', 'Indexers'],
-    ['#/settings/clients', 'Download Clients'], ['#/settings/search', 'Search'], ['#/settings/connect', 'Connect'], ['#/settings/metadata', 'Metadata'], ['#/settings/general', 'General'], ['#/settings/ui', 'UI'], ['#/setup', 'Setup wizard']]],
+    ['#/settings/clients', 'Download Clients'], ['#/settings/search', 'Search'], ['#/settings/connect', 'Connect'], ['#/settings/metadata', 'Metadata'], ['#/settings/general', 'General'], ['#/settings/library-mode', 'Library Only'], ['#/settings/ui', 'UI'], ['#/setup', 'Setup wizard']]],
   ['#/system/status', 'system', 'System', [['#/system/status', 'Status'], ['#/system/tasks', 'Tasks'], ['#/system/updates', 'Updates'], ['#/system/backup', 'Backup'], ['#/system/logs', 'Logs']], 'health'],
   ['#/buddy-library', 'library', 'Buddy Browser']
 ];
 let badges = { queue: 0, health: 0, healthLevel: '' };
 function libraryOnly() { return !!S.config?.host?.library_only; }
+function libraryFeature(name) { return !libraryOnly() || (S.config?.library_mode?.[name] ?? name==='buddies'); }
+function optionalFeature(hash) {
+  const key=(hash||'').replace(/^#/, '').split(/[/?]/)[1];
+  return ({calendar:'calendar',discover:'discover',youtube:'youtube',rip:'rip',buddies:'buddies','buddy-library':'buddies'})[key];
+}
 const SIDEBAR_IDS = ['library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system','buddy-browser'];
 function defaultSidebar() {
   return [
@@ -325,6 +330,8 @@ function renderNav() {
   const isLib=h==='#/' || h.startsWith('#/artist') || h==='#/add' || h.startsWith('#/import');
   const entry=item=>{
     if (!item.visible || (['buddies','buddy-browser'].includes(item.id) && !S.config?.buddies?.enabled)) return null;
+    const feature=({'buddy-browser':'buddies',buddies:'buddies',rip:'rip',youtube:'youtube',calendar:'calendar',discover:'discover'})[item.id];
+    if(feature&&!libraryFeature(feature))return null;
     const index=SIDEBAR_IDS.indexOf(item.id);let n=NAV[index];
     if (item.id==='library') n=[...n.slice(0,2),'Artists',...n.slice(3)];
     if (libraryOnly() && item.id==='wanted') n=['#/wanted/mismatch','wanted','Library checks',[['#/wanted/mismatch','Wrong Files']]];
@@ -399,7 +406,11 @@ async function route() {
       };
       currentRender = live => render(live, false);
       main.innerHTML = '<div class="loading">Loading</div>';
-      try { await loadShared(); if (seq === renderSeq) await render(false, true); }
+      try { await loadShared(); if (seq === renderSeq) {
+        const feature=optionalFeature(h);
+        if(feature&&!libraryFeature(feature))main.innerHTML='<div class="page empty"><h1>This feature is off in Library Only mode</h1><p>Your library remains available. Enable this optional feature when you want to use it.</p><a class="btn" href="#/settings/library-mode">Library Only settings</a></div>';
+        else await render(false, true);
+      } }
       catch (e) { if (seq === renderSeq) main.innerHTML = '<div class="page"><div class="notice err">' + icon('warn') + '<div><b>Something went wrong.</b><br>' + esc(e.message) + '</div></div></div>'; }
       if (seq === renderSeq) window.scrollTo(0, 0);
       return;
@@ -424,33 +435,56 @@ function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage
 
 /* ---------------------------------------------------------------- top search (local artists, albums and songs) */
 (function () {
-  const q=$('#q'),drop=$('#qdrop');let sel=-1,items=[],request=0,timer=null;
+  const q=$('#q'),drop=$('#qdrop');let sel=-1,items=[],request=0,timer=null,notes=[];
+  const only=()=>!!S.config?.host?.library_only;
+  const shared=()=>!!S.config?.buddies?.enabled&&(!only()||(S.config?.library_mode?.buddies??true));
   const close=()=>{request++;clearTimeout(timer);items=[];sel=-1;drop.style.display='none';};
   const render=()=>{
-    const labels={artist:'Artists',album:'Albums',song:'Songs'};let previous='';
+    const labels={artist:'Artists',album:'Albums',song:'Songs','buddy-artist':'Buddy artists','buddy-album':'Buddy albums','buddy-song':'Buddy songs'};let previous='';
     drop.innerHTML=items.map((item,index)=>{
-      const heading=item.kind!=='add'&&item.kind!==previous?'<div class="search-section">'+labels[item.kind]+'</div>':'';previous=item.kind;
-      const href=item.kind==='add'?'#/add?term='+encodeURIComponent(item.title):'#/artist/'+(item.artist_id||item.id);
-      const image=item.kind==='artist'?'<img src="'+B+'/api/v1/mediacover/artist/'+item.id+'" onerror="this.style.visibility=\'hidden\'">':icon(item.kind==='add'?'add':item.kind==='song'?'play':'disc',18);
-      return heading+'<a href="'+href+'" data-search-result="'+index+'" class="'+(index===sel?'sel':'')+'">'+image+'<span><b>'+esc(item.kind==='add'?'Search MusicBrainz for “'+item.title+'”':item.title)+'</b>'+(item.detail?'<small>'+esc(item.detail)+'</small>':'')+'</span></a>';
-    }).join('');drop.style.display='block';
+      const heading=labels[item.kind]&&item.kind!==previous?'<div class="search-section">'+labels[item.kind]+'</div>':'';previous=item.kind;
+      const remote=item.kind.startsWith('buddy-');
+      const href=item.kind==='usenet'?'#/usenet?term='+encodeURIComponent(item.title):remote?'#/buddy-library/'+item.buddy_id+'/artist/'+(item.artist_id||item.id):'#/artist/'+(item.artist_id||item.id);
+      const image=item.kind==='artist'?'<img src="'+B+'/api/v1/mediacover/artist/'+item.id+'" onerror="this.style.visibility=\'hidden\'">':icon(item.kind==='usenet'?'search':item.kind.endsWith('song')?'play':'disc',18);
+      const link='<a href="'+href+'" data-search-result="'+index+'" class="'+(index===sel?'sel':'')+'">'+image+'<span><b>'+esc(item.kind==='usenet'?'Search Usenet for “'+item.title+'”':item.title)+'</b>'+(item.detail?'<small>'+esc(item.detail)+'</small>':'')+'</span></a>';
+      return heading+(remote?'<div class="search-buddy-row">'+link+'<button class="btn sm" data-search-copy="'+index+'" aria-label="Copy '+esc([item.title,item.artist,item.album].filter(Boolean).join(' · '))+' from '+esc(item.buddy_name)+'">Copy…</button></div>':link);
+    }).join('')+notes.map(note=>'<p class="search-section">'+esc(note)+'</p>').join('');drop.style.display='block';
   };
   const activate=async index=>{
     const item=items[index];if(!item)return;close();q.value='';q.blur();
     if(item.kind==='artist')location.hash='#/artist/'+item.id;
-    else if(item.kind==='add')location.hash='#/add?term='+encodeURIComponent(item.title);
+    else if(item.kind==='usenet'){if(!only())location.hash='#/usenet?term='+encodeURIComponent(item.title);}
+    else if(item.kind.startsWith('buddy-')){
+      if(item.kind==='buddy-artist')location.hash='#/buddy-library/'+item.buddy_id+'/artist/'+item.id;
+      else try{await buddySearchCopy(item);}catch(error){toast(error.message,'err');}
+    }
     else try{await albumModal(item.kind==='album'?item.id:item.album_id,'tracks',null,item.kind==='song'?{focusTrack:item.id}:{});}catch(error){toast(error.message,'err');}
   };
   q.addEventListener('input',()=>{
-    const term=q.value.trim().slice(0,200);close();if(!term)return;const sequence=request;
+    const term=q.value.trim().slice(0,200);close();notes=[];if(!term)return;const sequence=request;
     timer=setTimeout(async()=>{
       try{
         const result=await GET('/library/search?term='+encodeURIComponent(term));
         if(sequence!==request || q.value.trim().slice(0,200)!==term)return;
         items=[...(result.artists||[]).map(item=>({...item,kind:'artist',title:item.name})),
           ...(result.albums||[]).map(item=>({...item,kind:'album',detail:item.artist+(item.on_disk?'':' · No files yet')})),
-          ...(result.songs||[]).map(item=>({...item,kind:'song',detail:item.artist+' · '+item.album+(item.on_disk?'':' · No file yet')})),
-          {kind:'add',title:term}];render();
+          ...(result.songs||[]).map(item=>({...item,kind:'song',detail:item.artist+' · '+item.album+(item.on_disk?'':' · No file yet')}))];
+        notes=shared()?['Checking buddy libraries…']:[];render();
+        if(shared()){
+          try{
+            const remote=await GET('/library/buddy-search?term='+encodeURIComponent(term));
+            if(sequence!==request || q.value.trim().slice(0,200)!==term)return;
+            notes=[];
+            for(const buddy of remote.buddies||[]){
+              if(buddy.error)notes.push(buddy.name+': '+buddy.error);
+              if(buddy.limited)notes.push(buddy.name+': '+buddy.limited);
+              for(const [key,kind] of [['artists','artist'],['albums','album'],['songs','song']])for(const match of buddy[key]||[])items.push({...match,kind:'buddy-'+kind,title:match.title||match.name,buddy_id:buddy.id,buddy_name:buddy.name,detail:'Shared by '+buddy.name+(match.artist?' · '+match.artist:'')+(match.album?' · '+match.album:'')});
+            }
+          }catch(error){if(sequence!==request)return;notes=['Buddy search is unavailable. Local results are still available.'];}
+        }
+        if(sequence!==request)return;
+        if(!items.length){notes.push('No matches in the libraries searched.');if(!only())items.push({kind:'usenet',title:term,detail:'Search configured indexers. Nothing downloads automatically.'});}
+        render();
       }catch(error){if(sequence===request){drop.innerHTML='<p class="search-section">'+esc('Could not search the library: '+error.message)+'</p>';drop.style.display='block';}}
     },180);
   });
@@ -460,9 +494,11 @@ function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage
     }else if(event.key==='Enter'){event.preventDefault();activate(sel<0?0:sel);}
     else if(event.key==='Escape'){q.value='';close();}
   });
-  q.addEventListener('blur',()=>setTimeout(close,150));
-  drop.addEventListener('mousedown',event=>{if(event.target.closest('[data-search-result]'))event.preventDefault();});
-  drop.addEventListener('click',event=>{const item=event.target.closest('[data-search-result]');if(item){event.preventDefault();activate(+item.dataset.searchResult);}});
+  const closeAfterFocus=()=>setTimeout(()=>{if(document.activeElement!==q&&!drop.contains?.(document.activeElement))close();},150);
+  q.addEventListener('blur',closeAfterFocus);
+  drop.addEventListener('focusout',closeAfterFocus);
+  drop.addEventListener('mousedown',event=>{if(event.target.closest('[data-search-result]')||event.target.closest('[data-search-copy]'))event.preventDefault();});
+  drop.addEventListener('click',event=>{const copy=event.target.closest('[data-search-copy]');if(copy&&copy.dataset.searchCopy!==undefined){event.preventDefault();const item=items[+copy.dataset.searchCopy];close();q.value='';buddySearchCopy(item).catch(error=>toast(error.message,'err'));return;}const item=event.target.closest('[data-search-result]');if(item){event.preventDefault();activate(+item.dataset.searchResult);}});
   document.addEventListener('keydown',event=>{if(event.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){event.preventDefault();q.focus();}});
 })();
 

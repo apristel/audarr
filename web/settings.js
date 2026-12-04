@@ -345,7 +345,7 @@ ACT['md-test'] = async () => {
 page(/^\/settings\/general$/, async (m, el) => {
   const h = S.config.host;
   settingsPage(el, 'General', '',
-    '<div class="section"><h3>How you use Audarr</h3><p class="muted">Organize and play the music you already own, or manage downloads too.</p>' + formHtml(pref('host', [{k:'library_only',label:'Library Only mode',type:'checkbox',help:'Keep library importing, organization, metadata, artwork, playback, CD ripping, YouTube browsing and Buddies. Hide release-search/download controls and skip indexer and download-client checks. Existing download settings and monitoring choices are kept; downloads already in an external client are not cancelled.'}]),flat({host:h})) + '</div>' +
+    '<div class="section"><h3>How you use Audarr</h3><p class="muted">Organize and play the music you already own, or manage downloads too. <a href="#/settings/library-mode">Customize Library Only features</a></p>' + formHtml(pref('host', [{k:'library_only',label:'Library Only mode',type:'checkbox',help:'Keep importing, organization, metadata, artwork and playback. Optional pages are hidden by default; choose them in Settings → Library Only. Enabled Buddies remains available for shared library search and manual copies. Usenet controls and indexer/client checks are paused; existing external downloads are not cancelled.'}]),flat({host:h})) + '</div>' +
     '<div class="section"><h3>Host</h3>' + formHtml(pref('host', [
       { k: 'instance_name', label: 'Instance name' }, { k: 'port', label: 'Port', type: 'number', help: 'Restart Audarr to apply.' },
       { k: 'url_base', label: 'URL base', ph: 'e.g. /audarr for a reverse proxy', help: 'Restart to apply.' }, { k: 'bind', label: 'Bind address' },
@@ -372,6 +372,17 @@ ACT['key-new'] = async () => {
 };
 
 /* ================================================================ ui */
+page(/^\/settings\/library-mode$/, async (_m,el)=>{
+  settingsPage(el,'Library Only','Organize, rename, tag, import and play your music. No indexers or download clients are required.',
+    '<div class="section"><h3>Library mode</h3>'+formHtml(pref('host',[{k:'library_only',label:'Use Library Only mode',type:'checkbox',help:'Pauses Usenet acquisition and hides download-client and indexer controls. Existing settings are retained.'}]),flat({host:S.config.host}))+'</div>'+
+    '<div class="section"><h3>Optional features</h3><p class="muted">These choices apply while Library Only mode is on. Disabled pages are hidden, including when you use a customized sidebar. Turning download mode back on restores normal navigation.</p>'+formHtml(pref('library_mode',[
+      {k:'buddies',label:'Buddies and shared library search',type:'checkbox',help:'Browse and manually copy shared music. Requires Audarr Buddies to be enabled in General. Off pauses buddy connections and transfers.'},
+      {k:'rip',label:'CD ripping',type:'checkbox'}, {k:'youtube',label:'YouTube Music',type:'checkbox'},
+      {k:'calendar',label:'Release calendar',type:'checkbox'}, {k:'discover',label:'Discover recommendations',type:'checkbox'}
+    ]),flat({library_mode:S.config.library_mode||{buddies:true}}))+'</div><div class="section"><h3>Search stays in your libraries</h3><p>Search artists, albums and songs in your library, then enabled buddy libraries. No MusicBrainz or Usenet lookup is offered from the top bar in Library Only mode. Metadata refreshes for your existing library stay available.</p></div>');
+  ACT['set-save']=async()=>{const values=readForm($('.page',el));await PUT('/config/library_mode',values.library_mode||{});await PUT('/config/host',values.host||{});S.config=await GET('/config');renderNav();$('#dirty').textContent='';toast('Library Only settings saved');};
+});
+
 page(/^\/settings\/ui$/, async (m, el) => {
   settingsPage(el, 'UI', '', '<div class="section">' + formHtml(pref('ui', [
     { k: 'first_day_of_week', label: 'First day of week', type: 'select', options: [[0, 'Sunday'], [1, 'Monday']] },

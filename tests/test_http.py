@@ -49,6 +49,19 @@ class Http(unittest.TestCase):
             return e.code, e.read(), dict(e.headers)
 
     # ---------------------------------------------------------------- who is "home"
+    def test_library_only_optional_pages_are_enforced_and_can_be_enabled_individually(self):
+        from audarr import discover,usenet_search
+        with mock.patch.dict(config.get('host'),{'library_only':True}),mock.patch.dict(config.get('library_mode'),{'calendar':False,'discover':False,'rip':False,'youtube':False}):
+            with mock.patch.object(discover,'feed') as recommendations,mock.patch.object(usenet_search,'search') as external:
+                for path in ('/discover','/calendar','/music/youtube','/rip','/search/usenet?term=unknown'):
+                    code,_,_=self.call('GET','/api/v1'+path)
+                    self.assertEqual(code,409,path)
+                recommendations.assert_not_called();external.assert_not_called()
+            config.get('library_mode')['discover']=True
+            with mock.patch.object(discover,'feed',return_value={'artists':[]}) as recommendations:
+                self.assertEqual(self.call('GET','/api/v1/discover')[0],200);recommendations.assert_called_once()
+            self.assertEqual(self.call('GET','/api/v1/library/search?term=unknown')[0],200)
+
     def test_artist_add_choices_wait_for_selection_but_default_searches_all(self):
         from audarr import metadata
         root = db.insert('root_folders', {'path': tempfile.mkdtemp(prefix='audarr-picks-')})

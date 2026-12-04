@@ -276,6 +276,11 @@ class Handler(BaseHTTPRequestHandler):
                 if m == method:
                     mt = rx.match(path[len('/api/v1'):])
                     if mt:
+                        feature=('discover' if path.startswith('/api/v1/discover') else 'calendar' if path=='/api/v1/calendar' else
+                                 'youtube' if path.startswith(('/api/v1/music/youtube','/api/v1/music/collections')) else
+                                 'rip' if path.startswith('/api/v1/rip') else None)
+                        if feature and not config.feature_enabled(feature):
+                            raise ApiError(409,'This feature is off in Library Only settings (Settings > Library Only).')
                         body = self._body() if method in ('POST', 'PUT', 'DELETE') else {}
                         res = fn(self, query, body, **mt.groupdict())
                         if isinstance(res, tuple) and len(res) == 3 and isinstance(res[0], bytes):
@@ -676,6 +681,12 @@ def library_search(h,q,b):
     return lookup.search(q.get('term',''))
 
 
+@route('GET', '/library/buddy-search')
+def library_buddy_search(h,q,b):
+    from . import buddy_search
+    return buddy_search.connected(q.get('term',''))
+
+
 @route('GET', '/artist/lookup')
 def artist_lookup(h, q, b):
     term = q.get('term', '')
@@ -1025,6 +1036,13 @@ def music_collection_delete(h, q, b, cid):
 
 
 # ================================================================== search / releases
+@route('GET', '/search/usenet')
+def search_usenet(h,q,b):
+    if config.library_only():raise ApiError(409,'Usenet searches are off in Library Only mode.')
+    from . import usenet_search
+    return usenet_search.search(q.get('term',''))
+
+
 @route('GET', '/release')
 def releases(h, q, b):
     if config.library_only():
@@ -1077,6 +1095,25 @@ def buddy_state(h, q, b):
 @route('POST', '/buddies/invite')
 def buddy_invite(h, q, b):
     return buddies.invite(b)
+
+
+@route('POST', '/buddies/copy-artists')
+def buddy_copy_artists(h,q,b):
+    from . import buddy_batch
+    return buddy_batch.enqueue(b)
+
+
+@route('GET', '/buddies/copy-report/{report_id}')
+def buddy_copy_report(h,q,b,report_id):
+    from . import buddy_batch
+    try:
+        report=buddy_batch._report(report_id)
+        command=db.q1("SELECT status,message FROM commands WHERE name='BuddyArtistCopy' AND body LIKE ? ORDER BY id DESC LIMIT 1",('%'+report_id+'%',))
+        if command and report['state']!='completed':
+            if command['status']=='failed':report.update(state='failed',message=command['message'])
+            elif command['status']=='started':report['state']='preparing'
+        return report
+    except FileNotFoundError:raise ApiError(404,'Copy report not found')
 
 
 @route('POST', '/buddies/join')

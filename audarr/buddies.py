@@ -46,7 +46,7 @@ def wire():
 
 
 def enabled():
-    if not config.get('buddies')['enabled']:
+    if not config.get('buddies')['enabled'] or not config.feature_enabled('buddies'):
         raise ValueError('Enable Audarr Buddies in Settings first')
 
 
@@ -284,6 +284,9 @@ def serve_request(buddy, method, args):
         raise ValueError('Both people must approve this connection first')
     if method == 'ping':
         return {'ok': True}
+    if method == 'search':
+        from . import buddy_search
+        return buddy_search.shared(buddy,args.get('term',''))
     if method == 'catalog':
         ids = db.jload(buddy['artist_ids'], [])
         where = '' if buddy['share_all'] else ' AND ar.id IN (%s)' % (','.join('?' for _ in ids) or 'NULL')
@@ -380,7 +383,7 @@ class Connection:
         try: self.send({'kind': 'approved', 'name': str(config.get('host')['instance_name'])[:100]})
         except Exception: pass  # hello retries approval after either end reconnects
 
-    def request(self, method, args, timeout=60):
+    def request(self, method, args, timeout=60, disconnect_on_timeout=True):
         enabled()
         if get(self.bid)['status'] != 'active':
             raise ValueError('Both people must approve this connection first')
@@ -394,7 +397,7 @@ class Connection:
         try:
             self.send({'kind': 'request', 'id': ident, 'method': method, 'args': args})
             if not event.wait(timeout):
-                self.close()
+                if disconnect_on_timeout:self.close()
                 raise BuddyDisconnected('Connection timed out. Reconnecting and resuming automatically.')
             if result.get('disconnected'):
                 raise BuddyDisconnected('Connection interrupted. Reconnecting and resuming automatically.')
@@ -529,7 +532,7 @@ def _supervise():
     while True:
         try:
             with _lock:
-                rows = db.q("SELECT * FROM buddies WHERE status!='revoked'") if config.get('buddies')['enabled'] else []
+                rows = db.q("SELECT * FROM buddies WHERE status!='revoked'") if config.get('buddies')['enabled'] and config.feature_enabled('buddies') else []
                 ids = {b['id'] for b in rows if b['status'] == 'active' or b['expires'] > db.now()}
                 for bid, connection in list(_connections.items()):
                     if bid not in ids:
@@ -540,7 +543,7 @@ def _supervise():
                         connection = Connection(bid)
                         connection.thread = threading.Thread(target=connection.run, daemon=True, name='buddy-'+str(bid))
                         _connections[bid] = connection; connection.thread.start()
-                if config.get('buddies')['enabled']:
+                if config.get('buddies')['enabled'] and config.feature_enabled('buddies'):
                     _resume_waiting()
         except Exception:
             pass
@@ -559,12 +562,12 @@ def _resume_waiting():
             jobs.enqueue('BuddyTransfer', {'transfer_id': transfer['id']}, trigger='buddy-resume')
 
 
-def request(bid, method, args):
+def request(bid, method, args, timeout=None):
     enabled(); start(); buddy = get(bid)
     connection = _connections.get(buddy['id'])
     if not connection:
         raise BuddyDisconnected('Connecting to your buddy. The copy will resume automatically.')
-    return clean_remote(method, connection.request(method, args))
+    return clean_remote(method, connection.request(method, args, **({'timeout':timeout,'disconnect_on_timeout':False} if timeout is not None else {})))
 
 
 def _number(value, maximum=2**53-1):
@@ -588,7 +591,23 @@ def _record(row, title='title'):
 
 def clean_remote(method, data):
     if not isinstance(data, dict): raise ValueError('Invalid buddy response')
-    if method == 'catalog':
+    if method == 'search':
+        cleaned={}
+        for kind in ('artists','albums','songs'):
+            rows=data.get(kind)
+            if not isinstance(rows,list) or len(rows)>8:raise ValueError('Invalid buddy search results')
+            for row in rows:
+                _record(row,'name' if kind=='artists' else 'title')
+                if kind!='artists':
+                    _number(row['artist_id'])
+                    if not isinstance(row.get('artist'),str) or len(row['artist'])>500:raise ValueError('Invalid artist credit')
+                if kind=='songs':
+                    _number(row['album_id'])
+                    if not isinstance(row.get('album'),str) or len(row['album'])>500:raise ValueError('Invalid album credit')
+            keys=('id','name') if kind=='artists' else ('id','title','artist_id','artist') if kind=='albums' else ('id','title','album_id','album','artist_id','artist')
+            cleaned[kind]=[{key:row[key] for key in keys} for row in rows]
+        return cleaned
+    elif method == 'catalog':
         if not isinstance(data.get('records'), list) or len(data['records']) > 48: raise ValueError('Invalid buddy catalogue')
         if type(data.get('total')) is not int or not 0 <= data['total'] <= 10000000: raise ValueError('Invalid catalogue count')
         for artist in data['records']: _record(artist, 'name')

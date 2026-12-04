@@ -32,6 +32,10 @@ Remove an expired invitation before creating another. Up to 20 connections are s
 
 ## Browse and copy
 
+In Buddy Browser, use the artist checkboxes or **Select visible**, then **Copy selected artists…** to copy several artists at once. Up to 100 selections can span buddies, filters and loaded pages. Choose the destination and confirm **Copy artists to my library**. Audarr prepares album transfers in the background, skips owned songs and already queued albums, and reports unavailable buddies or edition conflicts. Use **Last copy report** to reopen the latest result in the same browser. Per-album and selected-song copying remain available.
+
+The top search bar also finds shared artists, albums and songs and labels their source. Use **Copy…** beside a shared result to review a copy. This works in Library Only mode whenever Buddies is enabled there. Older peers provide artist-only search until updated.
+
 Open **Explore → Buddy Browser** to see the shared artist library immediately, without searching. Browse everyone together or choose one buddy, open a full artist page, then open an album to select songs. **Manage → Buddies** holds connection setup, names and sharing choices. Songs already
 in your library are marked and skipped. **Copy artist…** lets you select multiple albums.
 Review the root folder and profiles before submitting. Existing artists retain their settings;
