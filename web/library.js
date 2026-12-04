@@ -800,6 +800,7 @@ async function albumSearch(m, al) {
   const rels = r.releases;
   m._rels = rels;
   box.innerHTML = scope + (r.errors.length ? '<div class="notice warn">' + icon('warn') + '<div>' + r.errors.map(esc).join('<br>') + '</div></div>' : '') +
+    (r.limited ? '<div class="notice warn">Some older indexer results could not be checked. These are the results from the pages Audarr searched.</div>' : '') +
     (!rels.length ? '<div class="empty">' + icon('search') + '<h2>No results</h2><p>The indexers have nothing for “' + esc(al.artist_name + ' ' + al.title) + '”.</p></div>' :
       '<div class="muted small" style="margin-bottom:8px">' + rels.length + ' results · ' + rels.filter(x => x.approved).length + ' acceptable. Rejected releases can still be grabbed manually.</div><div class="tablewrap"><table class="t"><thead><tr><th>Source</th><th>Title</th><th>Size</th><th class="hide-sm">Age</th><th>Quality</th><th>Score</th><th></th><th></th></tr></thead><tbody>' +
       rels.map((x, i) => '<tr style="' + (x.approved ? '' : 'opacity:.72') + '"><td class="small nowrap">' + esc(x.indexer) + '</td><td style="word-break:break-word">' + (x.info_url ? '<a href="' + esc(x.info_url) + '" target="_blank" rel="noopener">' + esc(x.title) + '</a>' : esc(x.title)) + '</td>' +

@@ -86,13 +86,21 @@ ACT['q-remove'] = async b => {
 /* ================================================================ history */
 const EVENTS = { grabbed: ['blue', 'Grabbed'], imported: ['ok', 'Imported'], downloadFailed: ['err', 'Download failed'], importBlocked: ['warn', 'Import blocked'],
   searchFailed: ['', 'Nothing found'], fileDeleted: ['', 'File deleted'] };
+function historySearchDetails(d) {
+  const releases=Array.isArray(d.rejected_releases)?d.rejected_releases:[], attempts=Array.isArray(d.attempts)?d.attempts:[];
+  if(!releases.length&&!attempts.length)return '';
+  return '<details class="history-search-details"><summary class="small">Review search results</summary>'+
+    (d.limited?'<p class="small warn">More indexer results existed than could be checked. This was not a complete search.</p>':'')+
+    (releases.length?'<p class="small muted">Sample of rejected releases ('+releases.length+' of '+Number(d.results||0)+')</p><ul>'+releases.map(r=>'<li class="small"><b>'+esc(r.title||'')+'</b> · '+esc(r.indexer||'')+'<div class="muted">'+(r.rejections||[]).map(esc).join('; ')+'</div></li>').join('')+'</ul>':'')+
+    (attempts.length?'<details><summary class="small">Queries and pages checked</summary><ul>'+attempts.map(a=>'<li class="small">'+esc(a.indexer||'')+' · '+esc(a.type==='music'?'Music search':'Text search')+' · '+esc(a.artist||'')+' / '+esc(a.album||'')+' · offset '+Number(a.offset||0)+(a.error?' · '+esc(a.error):' · '+Number(a.returned||0)+' results')+'</li>').join('')+'</ul></details>':'')+'</details>';
+}
 function historyTable(rows, compact) {
   return '<div class="tablewrap"><table class="t"><thead><tr><th>Event</th>' + (compact ? '' : '<th>Artist</th><th>Album</th>') + '<th>Source</th><th>Quality</th><th>Date</th></tr></thead><tbody>' +
     rows.map(r => {
-      const ev = EVENTS[r.event] || ['', r.event], d = r.data || {};
-      const detail = d.reason || (r.event === 'imported' ? (d.files + ' files → ' + (d.folder || '')) : r.event === 'grabbed' ? ('from ' + (d.indexer || '?') + ' via ' + (d.client || '?')) : '');
+      const d = r.data || {}, ev = r.event==='searchFailed' ? (d.limited||d.errors?.length ? ['warn','Search incomplete'] : d.results>0 ? ['warn','No suitable release'] : EVENTS.searchFailed) : EVENTS[r.event] || ['', r.event];
+      const detail = (r.event==='searchFailed' && d.results>0 && !d.rejected_releases ? Number(d.results)+' result'+(d.results===1?'':'s')+' rejected. Reported reason: ' : '') + (d.reason || (r.event === 'imported' ? (d.files + ' files → ' + (d.folder || '')) : r.event === 'grabbed' ? ('from ' + (d.indexer || '?') + ' via ' + (d.client || '?')) : ''));
       return '<tr><td><span class="pill ' + ev[0] + '">' + ev[1] + '</span></td>' + (compact ? '' : '<td><a href="#/artist/' + r.artist_id + '">' + esc(r.artist_name || '') + '</a></td><td><a href="#" data-act="al-open" data-id="' + r.album_id + '">' + esc(r.album_title || '') + '</a></td>') +
-        '<td style="word-break:break-word"><div class="small">' + esc(r.source_title || '') + '</div>' + (detail ? '<div class="small muted mono" style="word-break:break-all">' + esc(detail) + '</div>' : '') + '</td><td>' + qpill(r.quality, r.quality_title) + '</td><td class="nowrap small" title="' + new Date(r.date * 1000).toLocaleString() + '">' + ago(r.date) + '</td></tr>';
+        '<td style="word-break:break-word"><div class="small">' + esc(r.source_title || '') + '</div>' + (detail ? '<div class="small muted mono" style="overflow-wrap:anywhere">' + esc(detail) + '</div>' : '') + (r.event==='searchFailed'?historySearchDetails(d):'') + '</td><td>' + qpill(r.quality, r.quality_title) + '</td><td class="nowrap small" title="' + new Date(r.date * 1000).toLocaleString() + '">' + ago(r.date) + '</td></tr>';
     }).join('') + '</tbody></table></div>';
 }
 let histPage = 1, histEvent = '';
@@ -101,7 +109,7 @@ page(/^\/activity\/history$/, async (m, el) => {
   if (!acceptPageData(el, r)) return;
   const pages = Math.max(1, Math.ceil(r.total / 50));
   el.innerHTML = '<div class="toolbar">' + tbtn('h-refresh', 'refresh', 'Refresh') + '<span class="grow"></span><select id="hev" style="width:auto"><option value="">All events</option>' +
-    Object.keys(EVENTS).map(k => '<option value="' + k + '" ' + (k === histEvent ? 'selected' : '') + '>' + EVENTS[k][1] + '</option>').join('') + '</select></div><div class="page"><h1>History</h1>' +
+    Object.keys(EVENTS).map(k => '<option value="' + k + '" ' + (k === histEvent ? 'selected' : '') + '>' + (k==='searchFailed'?'Unsuccessful searches':EVENTS[k][1]) + '</option>').join('') + '</select></div><div class="page"><h1>History</h1>' +
     (!r.records.length ? '<div class="empty">No history yet.</div>' : historyTable(r.records)) +
     '<div class="pager"><button class="btn sm" data-act="h-prev" ' + (histPage <= 1 ? 'disabled' : '') + '>‹ Prev</button> Page ' + histPage + ' of ' + pages + ' · ' + r.total + ' events <button class="btn sm" data-act="h-next" ' + (histPage >= pages ? 'disabled' : '') + '>Next ›</button></div></div>';
   $('#hev', el).onchange = e => { histEvent = e.target.value; histPage = 1; refreshPage(); };

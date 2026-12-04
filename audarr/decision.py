@@ -5,7 +5,7 @@ Built from a year of real-world misgrabs: TV episodes named after albums, single
 import re
 
 from . import quality
-from .util import fold, tokens
+from .util import credit_names, fold, tokens
 
 VIDEO = re.compile(
     r'\bs\d{1,2}e\d{1,3}\b|\b\d{1,2}x\d{2}\b|\b(480|576|720|1080|2160)[pi]\b|\b(x26[45]|h\.?26[45]|hevc|xvid|divx|web-?dl|'
@@ -108,7 +108,7 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
     m = FEAT.search(ft)
     head = tokens(ft[:m.start()]) if m else tl
     cands = []
-    for n in (artist.get('names') or [artist.get('name')]) + ([album.get('artist_credit')] if album.get('artist_credit') else []):
+    for n in (artist.get('names') or [artist.get('name')]) + credit_names(album.get('artist_credit')):
         t = [w for w in tokens(n) if w != 'the'] or tokens(n)
         if t and t not in cands and fold(n) not in ('various artists', 'various', 'va') and not set(t) <= COMMON_NAME_WORDS:
             cands.append(t)
@@ -153,7 +153,9 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
             r = list(rest)
             while r and r[0] in credit - set(core):
                 r.pop(0)
-            if r[:len(core)] != core:
+            if r[:len(words)] == words:
+                remainder = r[len(words):]
+            elif r[:len(core)] != core:
                 d.reject('Album title not found (expected "%s" right after the artist)' % album.get('title'))
                 remainder = []
             else:
@@ -183,7 +185,7 @@ def evaluate(release, artist, album, profile, other_titles=(), have_quality=None
             d.reject('Album title not found')
     alt = [w for w in words if w not in atoks]
     aq = next((i for i, w in enumerate(tl) if w in alt), None)
-    if ap is not None and ap >= 0 and aq is not None and ap > aq and core:
+    if ap is not None and ap >= 0 and aq is not None and ap > aq and core and _contains_seq(rest, words) < 0:
         d.reject('Artist name appears after the album title (different artist?)')
 
     # --- a mixtape / "DJ X presents" version, or the sequel ("Donda 2" for "Donda")?

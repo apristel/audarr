@@ -1,6 +1,7 @@
 """Newznab indexers (direct, or through Prowlarr's per-indexer Newznab proxy: http://prowlarr:9696/<id>/)."""
 import html
 import re
+import threading
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -12,6 +13,16 @@ from .util import http, HttpError, clean_query, log
 L = log('indexer')
 NS = {'newznab': 'http://www.newznab.com/DTD/2010/feeds/attributes/'}
 DEFAULT_CATS = [3000, 3010, 3040]       # Audio, Audio/MP3, Audio/Lossless
+SEARCH_PAGE_SIZE = 100
+MAX_SEARCH_PAGES = 5
+_cooldowns = {}
+_cooldown_lock = threading.Lock()
+
+
+class _Feed(list):
+    """A normal list with optional Newznab paging metadata."""
+    total = None
+    offset = None
 
 
 def _settings(ix):
@@ -30,17 +41,23 @@ def _url(ix, params):
 
 
 def _parse(xml_text, ix_name):
-    out = []
+    out = _Feed()
     try:
         root = ET.fromstring(xml_text.encode() if isinstance(xml_text, str) else xml_text)
     except ET.ParseError:
         raise HttpError('indexer returned invalid XML')
     err = root if root.tag == 'error' else root.find('error')
     if err is not None:
-        raise HttpError('indexer error %s: %s' % (err.get('code'), err.get('description')))
+        raise HttpError('indexer error %s: %s' % (err.get('code'), err.get('description')),
+                        429 if err.get('code') == '500' else None)
     if root.tag.split('}')[-1] not in ('rss', 'feed') and root.find('channel') is None:
         # a login page, a Cloudflare check, a proxy error page… that happens to be well-formed
         raise HttpError('indexer returned a <%s> page instead of a Newznab feed (check the URL and API key)' % root.tag[:20])
+    response = next((node for node in root.iter() if node.tag.split('}')[-1] == 'response'), None)
+    if response is not None:
+        for key in ('total', 'offset'):
+            value = response.get(key, '')
+            if value.isdigit(): setattr(out, key, int(value))
     for it in root.iter('item'):
         attrs = {}
         for a in it.findall('newznab:attr', NS):
@@ -67,33 +84,92 @@ def _parse(xml_text, ix_name):
     return out
 
 
-def search(ix, artist_name, album_title, timeout=45):
+def _feed(ix, params, timeout):
+    settings = _settings(ix)
+    key = (ix.get('id'), settings.get('url'), settings.get('api_path'))
+    with _cooldown_lock:
+        remaining = _cooldowns.get(key, 0) - time.monotonic()
+    if remaining > 0:
+        raise HttpError('Indexer request limit reached; retry in %d seconds' % (remaining + 1), 429, remaining)
+    try:
+        return _parse(http(_url(ix, params), headers={'Accept': 'application/xml'}, timeout=timeout), ix['name'])
+    except HttpError as error:
+        if error.status == 429:
+            value = getattr(error, 'retry_after', None)
+            try: delay = float(value)
+            except (TypeError, ValueError):
+                try: delay = parsedate_to_datetime(value).timestamp() - time.time()
+                except (TypeError, ValueError, OverflowError): delay = 60
+            delay = max(1, min(delay, 86400))
+            with _cooldown_lock: _cooldowns[key] = time.monotonic() + delay
+        raise
+
+
+def search(ix, artist_name, album_title, timeout=45, accept=None, diagnostics=None, deadline=None):
+    """Try both query forms, then bounded older pages until a usable match exists.
+
+    A page full of unrelated posts is not a successful album search. Callers
+    can supply the real decision engine to stop as soon as a usable match is
+    found. Indexers that ignore offset are detected by their repeated GUIDs.
+    """
     s = _settings(ix)
     cats = ','.join(str(c) for c in (s.get('categories') or DEFAULT_CATS))
     results, seen = [], set()
     queries = [{'t': 'search', 'q': clean_query('%s %s' % (artist_name, album_title)), 'cat': cats}]
     if s.get('music_search', True):
         queries.insert(0, {'t': 'music', 'artist': clean_query(artist_name), 'album': clean_query(album_title), 'cat': cats})
-    for qp in queries:
-        try:
-            items = _parse(http(_url(ix, qp), headers={'Accept': 'application/xml'}, timeout=timeout), ix['name'])
-        except HttpError:
-            if qp['t'] == 'music':            # many indexers don't support t=music; fall through to plain search
-                continue
-            raise
-        for i in items:
-            if i['guid'] not in seen:
-                seen.add(i['guid']); results.append(i)
-        if len(results) >= 5:
-            break
+    states = [{'params': qp, 'offset': 0, 'more': True, 'seen': set()} for qp in queries]
+    for page in range(MAX_SEARCH_PAGES):
+        for state in states:
+            if not state['more']: continue
+            qp = dict(state['params'], offset=state['offset'], limit=SEARCH_PAGE_SIZE)
+            report = {'indexer': ix['name'], 'type': qp['t'], 'artist': artist_name,
+                      'album': album_title, 'offset': state['offset']}
+            if diagnostics is not None: diagnostics.append(report)
+            remaining = deadline - time.monotonic() if deadline is not None else timeout
+            if remaining <= 0:
+                report.update(error='Search time budget reached', limited=True)
+                return results
+            try:
+                items = _feed(ix, qp, min(timeout, remaining))
+            except HttpError as error:
+                state['more'] = False
+                report['error'] = 'Indexer request failed' + (' (HTTP %s)' % error.status if error.status else '')
+                report['fallback'] = qp['t'] == 'music' and page == 0 and error.status != 429
+                if error.status == 429:
+                    report.update(limited=True, rate_limited=True)
+                    if results: return results
+                    raise
+                if qp['t'] == 'music' or results: continue
+                raise
+            page_keys = set()
+            for item in items:
+                key = item.get('guid') or item.get('download_url') or (item.get('title'), item.get('size'))
+                page_keys.add(key)
+                if key not in seen:
+                    seen.add(key); results.append(item)
+            total = getattr(items, 'total', None)
+            response_offset = getattr(items, 'offset', None)
+            next_offset = state['offset'] + len(items)
+            state['more'] = bool(items) and (next_offset < total if total is not None else len(items) >= SEARCH_PAGE_SIZE)
+            # The first generic page can overlap the structured page completely;
+            # only an older page with no new results proves paging is stuck.
+            if page and (not page_keys - state['seen'] or response_offset is not None and response_offset != state['offset']):
+                report['paging_unavailable'] = state['more']
+                state['more'] = False
+            report.update(returned=len(items), total=total, more=state['more'],
+                          limited=bool(state['more'] and page == MAX_SEARCH_PAGES - 1))
+            state['offset'] = next_offset
+            state['seen'].update(page_keys)
+            if accept is not None and accept(results): return results
+        if not any(state['more'] for state in states): break
     return results
 
 
 def rss(ix, timeout=45):
     s = _settings(ix)
     cats = ','.join(str(c) for c in (s.get('categories') or DEFAULT_CATS))
-    return _parse(http(_url(ix, {'t': 'search', 'cat': cats}), headers={'Accept': 'application/xml'}, timeout=timeout),
-                  ix['name'])
+    return _feed(ix, {'t': 'search', 'cat': cats}, timeout)
 
 
 def test(ix):

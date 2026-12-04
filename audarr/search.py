@@ -1,12 +1,14 @@
 """Searching, grabbing, RSS sync and completed/failed download handling."""
 import threading
 import time
+from collections import Counter
 
 from . import clients, config, db, decision, importer, indexers, library, notify, quality
-from .util import HttpError, log
+from .util import HttpError, credit_names, log
 
 L = log('search')
 _grab_lock = threading.Lock()
+SEARCH_BUDGET_SECONDS = 85  # finish before common reverse-proxy request limits
 
 
 def _blocklist_for(album_id):
@@ -45,8 +47,9 @@ def search_names(ar, al, limit=3):
     current name, then the artist's other names."""
     credit = al.get('artist_credit') or ''
     names = ar.get('names') or library.artist_names(ar, credit)
-    first = [credit] if credit and library.norm(credit) not in library.VA_NAMES and library.norm(credit) != library.norm(ar['name']) \
+    first = credit_names(credit) if credit and library.norm(credit) not in library.VA_NAMES and library.norm(credit) != library.norm(ar['name']) \
         and any(library.norm(n) in library.norm(credit) for n in names[1:] if library.norm(n)) else []
+    if len(first) > 1: first = first[:1]  # the lead is more useful than a long guest lineup
     out, seen = [], set()
     for n in first + [ar['name']] + names:
         k = library.norm(n)
@@ -55,13 +58,31 @@ def search_names(ar, al, limit=3):
     return out[:limit]
 
 
+def failed_search_details(ranked, errors, attempts):
+    """Keep the evidence, rather than presenting one unrelated post as the cause."""
+    limited = any(a.get('limited') or a.get('paging_unavailable') for a in attempts)
+    if ranked:
+        reason = 'No suitable release among %d result%s' % (len(ranked), '' if len(ranked) == 1 else 's')
+    else:
+        reason = 'no results' if not errors else 'Indexer search incomplete'
+    if limited: reason += '; more indexer results could not be checked'
+    return {'results': len(ranked), 'reason': reason, 'errors': errors,
+            'limited': limited, 'attempts': attempts,
+            'rejection_counts': dict(Counter(why for d in ranked for why in d.rejections)),
+            'rejected_releases': [{'title': d.release.get('title') or '', 'indexer': d.release.get('indexer') or '',
+                                   'quality': d.quality, 'rejections': d.rejections}
+                                  for d in ranked[:10]]}
+
+
 def search_album(album_id, interactive=False):
     if config.library_only():
         raise ValueError('Release searches and downloads are off in Library Only mode. Change the mode in Settings > General to enable them.')
     al, ar, _p, _o, _h = _context(album_id)
     if not interactive and active_download(album_id):
         return {'grabbed': False, 'results': 0, 'reason': 'already downloading'}   # two searches for one album overlapped
-    results, errors, seen = [], [], set()
+    results, errors, seen, attempts = [], [], set(), []
+    deadline = time.monotonic() + SEARCH_BUDGET_SECONDS
+    limited_indexers = set()
     # Search under the name the album came out under first ("Kanye West" for The College Dropout, now that he is Ye),
     # then the current name, then a former name. The next name is only tried when nothing usable turned up, so most
     # artists still cost one search per indexer.
@@ -69,25 +90,37 @@ def search_album(album_id, interactive=False):
     ranked = []
     for i, name in enumerate(names):
         for ix in indexers.enabled('search'):
+            if ix['id'] in limited_indexers: continue
             try:
-                for r in indexers.search(ix, name, al['title']):
-                    if r.get('guid') not in seen:
-                        seen.add(r.get('guid')); results.append(r)
+                attempt_start = len(attempts)
+                acceptable = lambda rows: any(d.approved for d in evaluate_releases(album_id, rows))
+                for r in indexers.search(ix, name, al['title'], accept=acceptable, diagnostics=attempts, deadline=deadline):
+                    key = (ix['id'], r.get('guid') or r.get('download_url') or (r.get('title'), r.get('size')))
+                    if key not in seen:
+                        seen.add(key); results.append(r)
+                if any(a.get('rate_limited') for a in attempts[attempt_start:]): limited_indexers.add(ix['id'])
             except HttpError as e:
+                if e.status == 429: limited_indexers.add(ix['id'])
                 errors.append('%s: %s' % (ix['name'], e))
                 L.warning('search on %s failed: %s', ix['name'], e)
         ranked = evaluate_releases(album_id, results)
-        if any(d.approved for d in ranked) or (interactive and i >= 1):
+        if any(d.approved for d in ranked) or time.monotonic() >= deadline:
             break
     db.x('UPDATE albums SET last_search=? WHERE id=?', (db.now(), album_id))
+    for attempt in attempts:
+        if attempt.get('error') and not attempt.get('fallback'):
+            error = attempt['indexer'] + ': ' + attempt['error']
+            if error not in errors: errors.append(error)
     if interactive:
-        return {'releases': [d.to_dict() for d in ranked], 'errors': errors}
+        return {'releases': [d.to_dict() for d in ranked], 'errors': errors, 'attempts': attempts,
+                'limited': any(a.get('limited') or a.get('paging_unavailable') for a in attempts)}
     best = next((d for d in ranked if d.approved), None)
     if not best:
-        reason = ranked[0].rejections[0] if ranked else ('no results' if not errors else errors[0])
+        details = failed_search_details(ranked, errors, attempts)
+        reason = details['reason']
         db.insert('history', {'date': db.now(), 'event': 'searchFailed', 'artist_id': ar['id'], 'album_id': album_id,
                               'source_title': '', 'quality': None,
-                              'data': db.json_dumps({'results': len(results), 'reason': reason, 'errors': errors})})
+                              'data': db.json_dumps(details)})
         return {'grabbed': False, 'results': len(results), 'reason': reason}
     # grab the best release; if its NZB can't be fetched, try the next-best (up to 3) — a broken link is not a reason to
     # give up on the album. A client that refuses everything is reported, not retried forever.

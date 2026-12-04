@@ -5,7 +5,7 @@ import shutil
 import threading
 
 from . import config, db, metadata, naming, quality, tags
-from .util import core_title, fix_mojibake, inside, log, norm, same_path, similarity, title_match, tokens, year_of
+from .util import core_title, credit_names, fix_mojibake, inside, log, norm, same_path, similarity, title_match, tokens, year_of
 
 L = log('library')
 _refresh_lock = threading.Lock()
@@ -93,7 +93,7 @@ def artist_names(a, credit=None):
         except Exception:
             pass
     if credit and norm(credit) not in VA_NAMES:
-        names.append(credit)
+        names.extend(credit_names(credit))
     out, seen = [], set()
     for n in names:
         k = norm(n)

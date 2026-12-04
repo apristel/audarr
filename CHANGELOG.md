@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.14] — Unreleased
+
+Public release is gated on final search audit and package checks.
+
+- Fix missed albums beyond the first 100 indexer results. Search both structured music and plain text forms when no usable release has been found, then follow older pages with bounded requests, deduplication and detection of indexers that ignore paging. Stop early on a release that passes the actual album decisions.
+- Recognize an album’s credited lead before a long “with” or “featuring” lineup, without treating those names as global aliases. This fixes legitimate collaborative releases such as *Soul Junction* under John Coltrane. Keep suffixes such as Jr./Sr. intact and continue rejecting unrelated featured appearances.
+- Fix album-title matching when words in a collaborator’s name also occur in the album title, including *Waylon & Willie*. Preserve the checks for wrong artists, other albums, compilations, individual files, executable names, quality profiles and blocklisted releases.
+- Distinguish **Nothing found**, **No suitable release** and **Search incomplete** in History. New unsuccessful searches save sample rejected titles, every rejection reason, and the queries/pages checked; private download links and indexer API keys are excluded. Older history remains intact and is clearly marked as a previously reported reason.
+- Keep partial results and show a warning when paging or a request fails. Bound album searches to a shared time budget to avoid running beyond common reverse-proxy timeouts.
+- Respect indexer request limits: stop alternate queries after HTTP 429 or a Newznab request-limit response, share a cooldown with RSS, and honor `Retry-After` when provided. Report these searches as incomplete rather than claiming the album is unavailable.
+
+### Upgrade
+
+No database migration. Existing library files, monitoring, profiles, history and buddy connections are retained. Windows 0.9.11+ can use **System → Updates**; older installations need the current installer run over the existing installation once. Docker: pull `ghcr.io/apristel/audarr:0.9.14` and recreate with the existing mounts.
+
 ## [0.9.13] — 2026-12-04
 
 - Add an instance-wide buddy avatar under **Manage → Buddies → Your buddy image**. Upload or paste a JPEG, PNG or WebP, or load a public image URL; drag and zoom the circular crop before saving. Images are resized to 256 × 256, stripped of uploaded metadata, and included in normal database backups.
@@ -362,3 +377,4 @@ First public release.
 [0.9.0]: https://github.com/apristel/audarr/releases/tag/v0.9.0
 
 [0.9.13]: https://github.com/apristel/audarr/compare/v0.9.12...v0.9.13
+[0.9.14]: https://github.com/apristel/audarr/compare/v0.9.13...v0.9.14

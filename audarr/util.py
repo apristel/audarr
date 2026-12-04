@@ -56,9 +56,10 @@ def log(name):
 
 # ------------------------------------------------------------------ HTTP
 class HttpError(Exception):
-    def __init__(self, msg, status=None):
+    def __init__(self, msg, status=None, retry_after=None):
         super().__init__(msg)
         self.status = status
+        self.retry_after = retry_after
 
 
 def http(url, data=None, headers=None, timeout=30, method=None, raw=False):
@@ -86,7 +87,7 @@ def http(url, data=None, headers=None, timeout=30, method=None, raw=False):
             detail = e.read().decode('utf-8', 'replace')[:300]
         except Exception:
             detail = ''
-        raise HttpError(('HTTP %s from %s %s' % (e.code, urllib.parse.urlsplit(url).netloc, detail)).strip(), e.code)
+        raise HttpError(('HTTP %s from %s %s' % (e.code, urllib.parse.urlsplit(url).netloc, detail)).strip(), e.code, e.headers.get('Retry-After'))
     except urllib.error.URLError as e:
         raise HttpError('cannot reach %s (%s)' % (urllib.parse.urlsplit(url).netloc, e.reason))
     except (TimeoutError, OSError) as e:
@@ -133,6 +134,20 @@ def tokens(s):
 
 def norm(s):
     return ''.join(tokens(s))
+
+
+def credit_names(credit):
+    """Album-specific credited names, including the lead before a guest lineup.
+
+    Never split a band's '&' name into globally interchangeable artists. The
+    lead is used only for this album, and needs at least two meaningful words.
+    """
+    credit = (credit or '').strip()
+    if not credit or norm(credit) in ('variousartists', 'various', 'va'):
+        return []
+    lead = re.split(r'\s+(?:with|featuring|feat\.?|ft\.?)\s+|,\s+(?!(?:jr|sr|ii|iii|iv)\b)|\s+/\s+', credit, maxsplit=1, flags=re.I)[0].strip()
+    meaningful = [w for w in tokens(lead) if w not in {'the','and','band','orchestra','quartet','quintet','trio','music','artist','various'}]
+    return ([lead] if lead != credit and len(meaningful) >= 2 else []) + [credit]
 
 
 def clean_query(s):
