@@ -1,4 +1,4 @@
-# AudarrSync (private preview)
+# AudarrSync
 
 AudarrSync is a standalone, receive-only library mirror for Windows or a server.
 It does not run Audarr's web UI, playback, indexers, or download clients. The
@@ -17,7 +17,7 @@ installation contains only the sync client and shared encrypted protocol.
 
 ## Windows
 
-Install `AudarrSyncSetup-0.1.0-preview.exe`. It creates desktop and Start menu
+Install `AudarrSyncSetup-0.1.0.exe`. It creates desktop and Start menu
 shortcuts without requiring administrator access. Starting at Windows sign-in is
 an optional installer component. Closing the window stops syncing; use the
 optional sign-in shortcut to run it after logging in again.
@@ -40,7 +40,7 @@ environment; no full Audarr installation is required:
 
 ```sh
 python3 -m venv /opt/audarrsync/venv
-/opt/audarrsync/venv/bin/pip install ./audarrsync-0.1.0.dev1-py3-none-any.whl
+/opt/audarrsync/venv/bin/pip install ./audarrsync-0.1.0-py3-none-any.whl
 /opt/audarrsync/venv/bin/audarrsync --config /var/lib/audarrsync pair --folder /srv/audarrsync --name "Offsite mirror"
 /opt/audarrsync/venv/bin/audarrsync --config /var/lib/audarrsync run
 ```

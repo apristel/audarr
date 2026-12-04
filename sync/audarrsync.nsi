@@ -1,7 +1,7 @@
 Unicode true
 !include "MUI2.nsh"
-Name "AudarrSync Preview"
-OutFile "..\dist\AudarrSyncSetup-0.1.0-preview.exe"
+Name "AudarrSync"
+OutFile "..\dist\AudarrSyncSetup-0.1.0.exe"
 InstallDir "$LOCALAPPDATA\Programs\AudarrSync"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -21,7 +21,8 @@ Section "AudarrSync"
   CreateDirectory "$SMPROGRAMS\AudarrSync"
   CreateShortcut "$SMPROGRAMS\AudarrSync\AudarrSync.lnk" "$INSTDIR\AudarrSync.exe"
   CreateShortcut "$DESKTOP\AudarrSync.lnk" "$INSTDIR\AudarrSync.exe"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudarrSync" "DisplayName" "AudarrSync Preview"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudarrSync" "DisplayName" "AudarrSync"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudarrSync" "DisplayVersion" "0.1.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudarrSync" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AudarrSync" "InstallLocation" "$INSTDIR"
 SectionEnd

@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.15-9a7be6?style=flat-square" alt="v0.9.15">
+  <img src="https://img.shields.io/badge/version-0.9.16-9a7be6?style=flat-square" alt="v0.9.16">
 </p>
 
 <p align="center">
@@ -87,10 +87,14 @@ The rest follows from getting the artist right:
 
 ## Features
 
-### New in 0.9.15
+### New in 0.9.16
 
-- Keep a number in an artist’s name from being mistaken for a numeric album title, and distinguish a longer album title from the shorter one it contains.
-- Includes the search reliability and diagnostic improvements below.
+- **Library health:** review missing or damaged files, incomplete albums, possible duplicates, tag issues and artwork without automatic changes.
+- **Edition preferences and search details:** choose the edition you want, preview tracklist changes, and understand saved release-search decisions.
+- **BuddySync:** automatically copy new music from chosen buddies while keeping your existing collection. Enable it per buddy inside **Sharing**.
+- **[AudarrSync](sync/README.md):** a separate Windows/server companion for an encrypted, resumable one-way mirror, including recoverable source removals. Set it up under **System → AudarrSync**.
+- Smarter buddy copies skip owned tracks and offer eligible quality upgrades. Existing buddy features work across different app versions.
+- Cleaner Buddies controls and an artist-level **Monitor all / Unmonitor all** toggle.
 
 ### Included in 0.9.14
 
@@ -128,7 +132,7 @@ Search result icons no longer overlap headings, and artist search handles older 
 
 ### Windows upgrade notice: 0.9.10 and earlier
 
-**Manually run [AudarrSetup-0.9.15.exe](https://github.com/apristel/audarr/releases/download/v0.9.15/AudarrSetup-0.9.15.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
+**Manually run [AudarrSetup-0.9.16.exe](https://github.com/apristel/audarr/releases/download/v0.9.16/AudarrSetup-0.9.16.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
 
 If the old updater is stuck at “already installing,” press **Win + R**, enter **services.msc**, find **Audarr**, and choose **Restart**, then run the downloaded installer. Restarting alone does not install the update. Sign-in mode users can sign out and back into Windows first.
 

@@ -1212,15 +1212,15 @@ def sync_windows_download(h,q,b):
     path=os.path.join(WEB,'AudarrSyncSetup.exe')
     if not os.path.isfile(path):raise ApiError(503,'The AudarrSync Windows installer is not included in this build yet.')
     with open(path,'rb') as stream:raw=stream.read()
-    return raw,'application/vnd.microsoft.portable-executable',{'Content-Disposition':'attachment; filename="AudarrSyncSetup-0.1.0-preview.exe"','Cache-Control':'no-store'}
+    return raw,'application/vnd.microsoft.portable-executable',{'Content-Disposition':'attachment; filename="AudarrSyncSetup-0.1.0.exe"','Cache-Control':'no-store'}
 
 
 @route('GET', '/sync/client/python')
 def sync_python_download(h,q,b):
-    path=os.path.join(WEB,'audarrsync-0.1.0.dev1-py3-none-any.whl')
+    path=os.path.join(WEB,'audarrsync-0.1.0-py3-none-any.whl')
     if not os.path.isfile(path):raise ApiError(503,'The AudarrSync server package is not included in this build yet.')
     with open(path,'rb') as stream:raw=stream.read()
-    return raw,'application/octet-stream',{'Content-Disposition':'attachment; filename="audarrsync-0.1.0.dev1-py3-none-any.whl"','Cache-Control':'no-store'}
+    return raw,'application/octet-stream',{'Content-Disposition':'attachment; filename="audarrsync-0.1.0-py3-none-any.whl"','Cache-Control':'no-store'}
 
 
 @route('PUT', '/buddies/{bid}/sync')

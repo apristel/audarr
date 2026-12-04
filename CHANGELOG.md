@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.16] — 2026-12-04
+
+- **Library health:** scan existing files for missing, empty, changed or unreadable files, incomplete albums, possible duplicate tracks, tag issues, missing artwork and edition mismatches. Review findings without automatically changing your music.
+- **Edition choices:** prefer standard, remastered, deluxe, anniversary, live, mono or stereo editions, with optional strict matching. Preview an album’s expected tracklist before applying a different edition; existing audio stays untouched.
+- **Search details:** open saved search explanations from the album page to review queries, pages, candidate releases and rejection reasons without repeating the search. Private download URLs and credentials are excluded.
+- **Smarter buddy copies:** skip owned songs, optionally copy eligible quality upgrades, and recheck before transferring to avoid duplicate work or downgrades. Existing buddy operations remain compatible across different app versions; newer capabilities are negotiated separately.
+- **BuddySync:** opt in from a buddy’s **Sharing** settings to follow all shared artists or selected artists automatically. New music is copied on a schedule; your existing music is kept when the buddy removes theirs. Off by default.
+- **AudarrSync 0.1.0:** install the lightweight companion on Windows or a Python 3.11+ server to mirror your managed library over an encrypted outbound connection. No inbound ports or full Audarr installation are needed at the destination. Download it from **System → AudarrSync** or this release.
+- AudarrSync resumes interrupted copies, verifies checksums and reconnects automatically. Source removals affect only files the companion copied and move those files into local recovery, which is not automatically purged. Large removal plans need explicit review; unavailable sources, incomplete inventories and local edits prevent unsafe removals.
+- Refresh the Buddies page with aligned invitation actions and cleaner connection cards. AudarrSync computers have their own System page; BuddySync stays inside Sharing.
+- Toggle **Monitor all albums / Unmonitor all albums** from the artist page without triggering a search or deleting files.
+
+### Upgrade
+
+Take a normal backup before updating: the database migrates from schema 16 to 19 for edition preferences, BuddySync policies and sync-computer identities. Existing library files, profiles, monitoring and buddy sharing settings are retained. Both sync features are opt-in.
+
+Windows 0.9.11+: use **System → Updates**. Windows 0.9.10 or earlier: run the latest Audarr installer over the existing installation once, keeping the same folders. Docker: pull `ghcr.io/apristel/audarr:0.9.16` or `:latest` and recreate with the existing mounts.
+
+AudarrSync is a separate optional install. Windows users want **AudarrSyncSetup-0.1.0.exe**; servers use **audarrsync-0.1.0-py3-none-any.whl**. [Setup and recovery guide](https://github.com/apristel/audarr/blob/v0.9.16/sync/README.md).
+
 ## [0.9.15] — 2026-12-04
 
 - Tighten the album/artist separator check after reviewing previously blocked misgrabs. Do not mistake **Alabama 3 — Blues** for **Alabama — #3** by taking the album number from the artist’s name.

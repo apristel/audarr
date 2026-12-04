@@ -13,7 +13,7 @@ import websocket
 from audarr_protocol import wire
 
 RELAY = 'https://audarr-buddies.asecomputerrepair.com'
-CLIENT_VERSION = '0.1.0-preview'
+CLIENT_VERSION = '0.1.0'
 
 
 def digest(path):

@@ -20,7 +20,46 @@ permissions:
   contents: read
 
 jobs:
+  sync-client:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Build standalone sync packages
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install build pyinstaller==6.22.3 .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m build --wheel --outdir dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --onefile --windowed --name AudarrSync --paths . --collect-all cryptography scripts/audarrsync-entry.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location sync
+          & 'C:/Program Files (x86)/NSIS/makensis.exe' -V2 -WX audarrsync.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+      - name: Test sync installer and package contents
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Start-Process -FilePath (Resolve-Path dist/AudarrSyncSetup-0.1.0.exe) -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+          if ($setup.ExitCode -ne 0) { throw 'Sync installer failed' }
+          if (!(Test-Path "$env:LOCALAPPDATA/Programs/AudarrSync/AudarrSync.exe")) { throw 'Sync executable missing' }
+          if (!(Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/AudarrSync/AudarrSync.lnk")) { throw 'Sync shortcut missing' }
+          python -c "import zipfile; z=zipfile.ZipFile('dist/audarrsync-0.1.0-py3-none-any.whl'); names=z.namelist(); assert any(n.startswith('audarr_sync/') for n in names); assert any(n.startswith('audarr_protocol/') for n in names); assert not any(n.startswith(('audarr/','web/')) for n in names)"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sync-release
+          path: |
+            dist/AudarrSyncSetup-0.1.0.exe
+            dist/audarrsync-0.1.0-py3-none-any.whl
   build:
+    needs: sync-client
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -71,19 +110,33 @@ jobs:
           node --test tests/test_*ui.cjs
           node --test services/google-signin/worker.test.mjs
           node --test services/buddy-relay/worker.test.mjs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sync-release
+          path: dist
+      - name: Bundle sync downloads
+        run: |
+          cp dist/AudarrSyncSetup-0.1.0.exe web/AudarrSyncSetup.exe
+          cp dist/audarrsync-0.1.0-py3-none-any.whl web/
+          python -m venv /tmp/sync-smoke
+          /tmp/sync-smoke/bin/pip install dist/audarrsync-0.1.0-py3-none-any.whl
+          cd /tmp
+          /tmp/sync-smoke/bin/audarrsync --help
       - name: Build Windows installer
         run: bash windows/build.sh
       - name: Build CD ripping station
         run: |
           dotnet build ripper/AudarrRipper.csproj -c Release -o windows/dist/ripper
           cp windows/dist/ripper/AudarrRipper.exe windows/dist/
+          cp dist/AudarrSyncSetup-0.1.0.exe dist/audarrsync-0.1.0-py3-none-any.whl windows/dist/
           cd windows/dist
-          sha256sum "AudarrSetup-$VERSION.exe" AudarrRipper.exe > SHA256SUMS.txt
+          sha256sum "AudarrSetup-$VERSION.exe" AudarrRipper.exe AudarrSyncSetup-0.1.0.exe audarrsync-0.1.0-py3-none-any.whl > SHA256SUMS.txt
       - name: Build Docker image
         run: docker build -t "ghcr.io/apristel/audarr:$VERSION" .
       - name: Smoke test packaged application
         shell: bash
         run: |
+          docker run --rm "ghcr.io/apristel/audarr:$VERSION" python -c 'from pathlib import Path; assert Path("web/AudarrSyncSetup.exe").stat().st_size > 1000000; assert Path("web/audarrsync-0.1.0-py3-none-any.whl").stat().st_size > 10000'
           docker run --rm "ghcr.io/apristel/audarr:$VERSION" python -c 'from audarr import youtube_oauth, youtube_readonly, artwork; import ytmusicapi, mutagen; from PIL import Image; import io; b=io.BytesIO(); Image.new("RGB",(10,10)).save(b,format="PNG"); assert artwork.normalize(b.getvalue())[1]==(10,10); from audarr.config import VERSION; print(VERSION)'
           docker run -d --name audarr-smoke -p 127.0.0.1:18690:8690 "ghcr.io/apristel/audarr:$VERSION" python -m audarr --no-jobs
           trap 'docker logs audarr-smoke; docker rm -f audarr-smoke' EXIT
@@ -98,6 +151,8 @@ jobs:
           path: |
             windows/dist/AudarrSetup-*.exe
             windows/dist/AudarrRipper.exe
+            windows/dist/AudarrSyncSetup-0.1.0.exe
+            windows/dist/audarrsync-0.1.0-py3-none-any.whl
             windows/dist/SHA256SUMS.txt
   publish:
     needs: [build, windows-installer-test]
@@ -123,6 +178,10 @@ jobs:
           if [[ "$REPLACE_RELEASE" == true ]]; then
             test "$(gh release view --json tagName --jq .tagName)" = "v$VERSION"
           fi
+      - name: Bundle validated sync downloads
+        run: |
+          cp windows/dist/AudarrSyncSetup-0.1.0.exe web/AudarrSyncSetup.exe
+          cp windows/dist/audarrsync-0.1.0-py3-none-any.whl web/
       - name: Build validated image
         run: docker build -t "ghcr.io/apristel/audarr:$VERSION" .
       - name: Publish Docker image
@@ -166,11 +225,11 @@ jobs:
             else
               test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
             fi
-            gh release upload "$RELEASE_TAG" --clobber "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/SHA256SUMS.txt
+            gh release upload "$RELEASE_TAG" --clobber "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/AudarrSyncSetup-0.1.0.exe windows/dist/audarrsync-0.1.0-py3-none-any.whl windows/dist/SHA256SUMS.txt
             gh release edit "$RELEASE_TAG" --draft=false --latest --title "Audarr $VERSION" --notes-file /tmp/audarr-release-notes.md
           else
           test "$REPLACE_RELEASE" != true
-            gh release create "$RELEASE_TAG" --verify-tag --latest --title "Audarr $VERSION" --notes-file /tmp/audarr-release-notes.md "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/SHA256SUMS.txt
+            gh release create "$RELEASE_TAG" --verify-tag --latest --title "Audarr $VERSION" --notes-file /tmp/audarr-release-notes.md "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/AudarrSyncSetup-0.1.0.exe windows/dist/audarrsync-0.1.0-py3-none-any.whl windows/dist/SHA256SUMS.txt
           fi
 
   windows-installer-test:
