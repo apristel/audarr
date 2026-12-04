@@ -1,6 +1,6 @@
 # Audarr Buddies
 
-Buddies lets two people browse the music they choose to share and manually copy artists,
+Buddies lets two people browse the music they choose to share and automagically copy artists,
 albums, or selected songs into their own Audarr libraries.
 
 ## Turn it on
