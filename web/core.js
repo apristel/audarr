@@ -173,8 +173,10 @@ function closeModal(o) {
 }
 // Moving to the next step is not cancelling or completing the whole flow.
 function advanceModal(o, openNext) {
-  o._onClose = null;
-  closeModal(o);
+  if (o) {
+    o._onClose = null;
+    closeModal(o);
+  }
   return openNext();
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalStack.length) closeModal(); });
@@ -284,16 +286,17 @@ const NAV = [
   ['#/wanted/missing', 'wanted', 'Wanted', [['#/wanted/missing', 'Missing'], ['#/wanted/cutoff', 'Cutoff Unmet'], ['#/wanted/mismatch', 'Wrong Files']]],
   ['#/settings/media', 'settings', 'Settings', [['#/settings/media', 'Media Management'], ['#/settings/profiles', 'Profiles'], ['#/settings/indexers', 'Indexers'],
     ['#/settings/clients', 'Download Clients'], ['#/settings/search', 'Search'], ['#/settings/connect', 'Connect'], ['#/settings/metadata', 'Metadata'], ['#/settings/general', 'General'], ['#/settings/ui', 'UI'], ['#/setup', 'Setup wizard']]],
-  ['#/system/status', 'system', 'System', [['#/system/status', 'Status'], ['#/system/tasks', 'Tasks'], ['#/system/updates', 'Updates'], ['#/system/backup', 'Backup'], ['#/system/logs', 'Logs']], 'health']
+  ['#/system/status', 'system', 'System', [['#/system/status', 'Status'], ['#/system/tasks', 'Tasks'], ['#/system/updates', 'Updates'], ['#/system/backup', 'Backup'], ['#/system/logs', 'Logs']], 'health'],
+  ['#/buddy-library', 'library', 'Buddy Browser']
 ];
 let badges = { queue: 0, health: 0, healthLevel: '' };
 function libraryOnly() { return !!S.config?.host?.library_only; }
-const SIDEBAR_IDS = ['library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system'];
+const SIDEBAR_IDS = ['library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system','buddy-browser'];
 function defaultSidebar() {
   return [
-    {name:'Library',items:['library','rip','buddies','youtube']},
-    {name:'Explore',items:['discover','calendar']},
-    {name:'Manage',items:['activity','wanted']},
+    {name:'Library',items:['library','rip','youtube']},
+    {name:'Explore',items:['discover','buddy-browser','calendar']},
+    {name:'Manage',items:['buddies','activity','wanted']},
     {name:'System',items:['settings','system']}
   ].map(group=>({name:group.name,items:group.items.map(id=>({id,visible:true}))}));
 }
@@ -306,7 +309,10 @@ function sidebarLayout() {
       if (!SIDEBAR_IDS.includes(item.id) || seen.has(item.id)) return false;
       seen.add(item.id);return true;
     }).map(item=>({id:item.id,visible:item.visible!==false}))}));
-    for (const id of SIDEBAR_IDS) if (!seen.has(id)) result[result.length-1].items.push({id,visible:true});
+    for (const id of SIDEBAR_IDS) if (!seen.has(id)) {
+      const target=id==='buddy-browser' ? result.find(group=>group.items.some(item=>item.id==='discover')) : null;
+      (target||result[result.length-1]).items.push({id,visible:true});
+    }
     return result;
   } catch (_) { return defaultSidebar(); }
 }
@@ -318,7 +324,7 @@ function renderNav() {
   if(!Array.isArray(closed)){closed=sidebarLayout().slice(1).map(group=>group.name);store('sidebarCollapsed',closed);}
   const isLib=h==='#/' || h.startsWith('#/artist') || h==='#/add' || h.startsWith('#/import');
   const entry=item=>{
-    if (!item.visible || (item.id==='buddies' && !S.config?.buddies?.enabled)) return null;
+    if (!item.visible || (['buddies','buddy-browser'].includes(item.id) && !S.config?.buddies?.enabled)) return null;
     const index=SIDEBAR_IDS.indexOf(item.id);let n=NAV[index];
     if (item.id==='library') n=[...n.slice(0,2),'Artists',...n.slice(3)];
     if (libraryOnly() && item.id==='wanted') n=['#/wanted/mismatch','wanted','Library checks',[['#/wanted/mismatch','Wrong Files']]];

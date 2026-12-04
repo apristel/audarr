@@ -7,10 +7,20 @@ function fixture(){
  vm.runInContext(source.slice(source.indexOf('const NAV ='),source.indexOf('try { console.info')),ctx);
  return {ctx,side,run:s=>vm.runInContext(s,ctx)};
 }
-test('default groups move ripping, buddies and YouTube into Library, with a permanent customization link',()=>{
+test('default groups separate buddy management from visual library browsing',()=>{
  const f=fixture();f.ctx.S.config.buddies.enabled=true;f.run('renderNav()');
- assert.match(f.side.innerHTML,/<summary>Library<\/summary>[\s\S]*Rip CD[\s\S]*Buddies[\s\S]*YouTube Music/);
+ const groups=f.run('defaultSidebar()');
+ assert.deepEqual(Array.from(groups.find(g=>g.name==='Library').items,i=>i.id),['library','rip','youtube']);
+ assert.ok(groups.find(g=>g.name==='Explore').items.some(i=>i.id==='buddy-browser'));
+ assert.ok(groups.find(g=>g.name==='Manage').items.some(i=>i.id==='buddies'));
  assert.match(f.side.innerHTML,/<summary>Explore/);assert.match(f.side.innerHTML,/Customize sidebar/);
+});
+
+test('both buddy menus stay hidden until enabled and older custom layouts gain the browser',()=>{
+ const f=fixture();f.run('renderNav()');assert.doesNotMatch(f.side.innerHTML,/href="#\/(buddies|buddy-library)"/);
+ const groups=f.run('defaultSidebar()');groups.forEach(g=>g.items=g.items.filter(i=>i.id!=='buddy-browser'));
+ f.ctx.S.config.ui.sidebar_layout=JSON.stringify(groups);f.ctx.S.config.buddies.enabled=true;f.run('renderNav()');
+ assert.match(f.side.innerHTML,/href="#\/buddy-library"/);
 });
 test('custom ordering, hiding, and group names survive rendering without changing feature settings',()=>{
  const f=fixture();const groups=f.run('defaultSidebar()');groups.reverse();groups[0].name='My controls';

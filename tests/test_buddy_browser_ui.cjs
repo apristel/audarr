@@ -40,3 +40,11 @@ test('navigation cancels outstanding browser rendering and never starts a transf
  const f=fixture();let done;f.ctx.get=()=>new Promise(r=>done=r);f.browser.update([f.buddies[0]]);f.stop();done({total:1,records:[{id:1,name:'Late'}]});await f.settle();
  assert.doesNotMatch(f.nodes['#buddy-catalog'].innerHTML,/Late/);assert.ok(f.requests.every(url=>url.includes('/catalog?')));
 });
+
+test('opening a copy dialog from a full artist page does not require an existing modal',()=>{
+ const source=fs.readFileSync(require('node:path').join(__dirname,'../web/core.js'),'utf8');
+ const start=source.indexOf('function advanceModal('),end=source.indexOf('\ndocument.addEventListener',start);
+ const ctx=vm.createContext({closeModal(){throw Error('No previous modal should close');}});
+ vm.runInContext(source.slice(start,end),ctx);
+ assert.equal(ctx.advanceModal(undefined,()=>42),42);
+});

@@ -93,7 +93,7 @@ The rest follows from getting the artist right:
 - **Library Only mode** without download nags or automatic release searches.
 - A grouped, customizable sidebar and clickable health messages.
 - Library search across **artists, albums and songs**.
-- **Buddy Browser** for everyone together or one buddy at a time, with source labels.
+- **Explore → Buddy Browser** opens everyone's shared artists immediately, with artwork and source labels. Choose a buddy, open a full artist page, and browse albums and tracks. **Manage → Buddies** holds connections and sharing choices. Search is optional.
 - Cleaner album details, artwork upload/URL previews, and optional **cover embedding** into supported track files.
 - Windows updater recovery, **Restart Audarr**, and desktop/Start menu shortcuts.
 

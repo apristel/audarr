@@ -99,6 +99,26 @@ jobs:
             windows/dist/AudarrSetup-*.exe
             windows/dist/AudarrRipper.exe
             windows/dist/SHA256SUMS.txt
+  publish:
+    needs: [build, windows-installer-test]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.replace_release || (github.event_name == 'workflow_dispatch' && inputs.preview_image)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-release
+          path: windows/dist
+      - name: Set validated version
+        run: |
+          VERSION=$(python -c 'from audarr.config import VERSION; print(VERSION)')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=v$VERSION" >> "$GITHUB_ENV"
+      - name: Build validated image
+        run: docker build -t "ghcr.io/apristel/audarr:$VERSION" .
       - name: Publish Docker image
         if: startsWith(github.ref, 'refs/tags/v') || inputs.replace_release
         env:

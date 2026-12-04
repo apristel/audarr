@@ -194,7 +194,7 @@ def validate_sidebar(value):
         if not isinstance(groups, list) or not 1 <= len(groups) <= 12:
             raise ValueError()
         seen, names = set(), set()
-        allowed = {'library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system'}
+        allowed = {'library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system','buddy-browser'}
         for group in groups:
             name = group['name']
             if not isinstance(name,str) or not name.strip() or name != name.strip() or len(name)>40 or name in names or any(ord(c)<32 for c in name):
@@ -207,7 +207,7 @@ def validate_sidebar(value):
                 if identity not in allowed or identity in seen or type(item.get('visible')) is not bool:
                     raise ValueError()
                 seen.add(identity)
-        if seen != allowed:
+        if seen not in (allowed, allowed - {'buddy-browser'}):
             raise ValueError()
     except (ValueError, KeyError, TypeError):
         raise ValueError('Choose unique group names and include each sidebar item once') from None

@@ -6,7 +6,7 @@ albums, or selected songs into their own Audarr libraries.
 ## Turn it on
 
 Open **Settings → General → Audarr Buddies**, enable it, and save. It is off by default;
-the Buddies navigation tab is hidden while it is off. Your friend needs a build that
+the Buddies and Buddy Browser navigation items are hidden while it is off. Your friend needs a build that
 includes Buddies too. Both instances need outbound HTTPS/WebSocket access on port 443.
 Neither instance needs a public address, port forwarding, a VPN account, or router changes.
 
@@ -32,7 +32,7 @@ Remove an expired invitation before creating another. Up to 20 connections are s
 
 ## Browse and copy
 
-Choose **Browse library**, open an artist, then open an album to select songs. Songs already
+Open **Explore → Buddy Browser** to see the shared artist library immediately, without searching. Browse everyone together or choose one buddy, open a full artist page, then open an album to select songs. **Manage → Buddies** holds connection setup, names and sharing choices. Songs already
 in your library are marked and skipped. **Copy artist…** lets you select multiple albums.
 Review the root folder and profiles before submitting. Existing artists retain their settings;
 new artists/albums are unmonitored and no indexer searches are started.

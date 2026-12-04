@@ -41,19 +41,22 @@ function buddyConnections(el, state, select, renamed = () => {}) {
   }));
 }
 
-page(/^\/buddies$/, async (_m, el, refresh) => {
+page(/^\/(?:buddies|buddy-library(?:\/(\d+))?)$/, async (_m, el, refresh) => {
   if (refresh) return; // preserve browser/search state; the small connection list updates separately
   if (!buddiesEnabled()) {
     el.innerHTML = '<div class="page"><div class="empty">' + icon('user',40) + '<h1>Audarr Buddies is off</h1><p>Enable it in Settings → General when you want to share with someone you trust.</p><a class="btn" href="#/settings/general">Open settings</a></div></div>'; return;
   }
-  const view = el._buddyView = {selected:null, request:0, stopped:false, names:new Map()};
-  const active = () => el.isConnected && el._buddyView === view && location.hash === '#/buddies';
-  el.innerHTML = '<div class="page buddy-page"><section class="buddy-hero"><div><span class="eyebrow">AUDARR BUDDIES · PRIVATE SHARING</span><h1>Good music<br><em>travels.</em></h1><p>A friend’s collection. Your next favorite.<br>Share what you choose. Copy what you love.</p><div class="btns"><button class="btn primary" id="buddy-invite">' + icon('add',16) + ' Invite a buddy</button><button class="btn" id="buddy-join">I have an invitation</button></div></div><div class="buddy-orbit" aria-hidden="true"><span>♪</span><i></i><b>↔</b><i></i><span>♫</span></div></section>' +
+  const browsing=location.hash.startsWith('#/buddy-library'),routeHash=location.hash;
+  const view = el._buddyView = {selected:_m[1]?+_m[1]:'all', request:0, stopped:false, names:new Map()};
+  const active = () => el.isConnected && el._buddyView === view && location.hash === routeHash;
+  if(browsing) el.innerHTML='<div class="page buddy-page buddy-library-page"><header class="buddy-library-heading"><div><span class="eyebrow">SHARED COLLECTIONS</span><h1>Your friends’ music.</h1><p class="muted">See what they have. Open an artist, explore their albums, and choose what belongs in your collection.</p></div><a class="btn" href="#/buddies">'+icon('user',16)+' Manage buddies</a></header><div id="buddy-library"></div></div>';
+  else el.innerHTML = '<div class="page buddy-page"><section class="buddy-hero"><div><span class="eyebrow">AUDARR BUDDIES · PRIVATE SHARING</span><h1>Good music<br><em>travels.</em></h1><p>A friend’s collection. Your next favorite.<br>Share what you choose. Copy what you love.</p><div class="btns"><button class="btn primary" id="buddy-invite">' + icon('add',16) + ' Invite a buddy</button><button class="btn" id="buddy-join">I have an invitation</button><a class="btn" href="#/buddy-library">Open Buddy Browser</a></div></div><div class="buddy-orbit" aria-hidden="true"><span>♪</span><i></i><b>↔</b><i></i><span>♫</span></div></section>' +
     '<div class="buddy-assurances"><span>' + icon('ok',16) + ' Encrypted between instances</span><span>' + icon('check',16) + ' Your sharing choices</span><span>' + icon('download',16) + ' Copies are always manual</span></div>' +
     '<div id="buddy-connections"><div class="loading">Connecting to your buddies</div></div><div id="buddy-library"></div><div id="buddy-transfers"></div></div>';
-  $('#buddy-invite',el).onclick = buddyAction(() => buddyPolicy(null, false));
-  $('#buddy-join',el).onclick = buddyAction(() => buddyPolicy(null, true));
+  if(!browsing){$('#buddy-invite',el).onclick = buddyAction(() => buddyPolicy(null, false));
+  $('#buddy-join',el).onclick = buddyAction(() => buddyPolicy(null, true));}
   const select = async bid => {
+    if(!browsing){location.hash='#/buddy-library/'+bid;return;}
     view.selected=bid;
     if(view.browser)await view.browser.select(bid);
   };
@@ -74,21 +77,21 @@ page(/^\/buddies$/, async (_m, el, refresh) => {
         const next = JSON.stringify(state);
         if (next !== snapshot) {
           snapshot = next; state.buddies.forEach(renamed);
-          if(!view.browser)view.browser=buddyBrowser($('#buddy-library',el),view,active);
-          view.browser.update(state.buddies);
-          buddyConnections(el,state,select,renamed); buddyTransfers($('#buddy-transfers',el),state.transfers);
+          if(browsing){if(!view.browser)view.browser=buddyBrowser($('#buddy-library',el),view,active);
+          view.browser.update(state.buddies);}
+          else {buddyConnections(el,state,select,renamed); buddyTransfers($('#buddy-transfers',el),state.transfers);}
           if (typeof view.selected==='number' && !state.buddies.some(b => b.id===view.selected && b.status==='active')) select('all');
         }
       }
-    } catch(error) { if(active()&&!snapshot)$('#buddy-connections',el).innerHTML='<div class="notice warn">'+esc(error.message)+'</div>'; }
+    } catch(error) { if(active()&&!snapshot)$(browsing?'#buddy-library':'#buddy-connections',el).innerHTML='<div class="notice warn">'+esc(error.message)+'</div>'; }
     finally { if(active())setTimeout(tick,3000); }
   };
   await tick();
 });
 
 function buddyBrowser(el,view,active) {
-  let buddies=[],scope='all',term='',epoch=0,connectionKey='',cache=new Map();
-  el.innerHTML='<section class="section buddy-browser"><div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><div><span class="eyebrow">BUDDY BROWSER</span><h2 id="buddy-library-title">All buddy libraries</h2></div><button class="btn" id="buddy-library-refresh">'+icon('refresh',16)+' Refresh libraries</button></div><p class="muted">Explore everyone together, or choose one buddy. Each result names its source; copies always stay your choice.</p><div class="buddy-browser-controls"><label>Browse<select id="buddy-source" aria-label="Browse buddy libraries"><option value="all">All buddies</option></select></label><label class="grow">Find an artist<input id="buddy-search" type="search" placeholder="Search shared artists…" aria-label="Search shared artists"></label><button class="btn primary" id="buddy-find">Search</button></div><div id="buddy-browser-status" role="status"></div><div id="buddy-catalog"></div><div id="buddy-browser-more"></div></section>';
+  let buddies=[],scope=view.selected||'all',term='',epoch=0,connectionKey='',cache=new Map();
+  el.innerHTML='<section class="section buddy-browser"><div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><h2 id="buddy-library-title">All buddy libraries</h2><button class="btn" id="buddy-library-refresh">'+icon('refresh',16)+' Refresh libraries</button></div><div class="buddy-browser-controls"><label>Show libraries from<select id="buddy-source" aria-label="Browse buddy libraries"><option value="all">All buddies</option></select></label><label class="grow">Filter this collection (optional)<input id="buddy-search" type="search" placeholder="All artists shown by default" aria-label="Search shared artists"></label><button class="btn" id="buddy-find">Apply filter</button></div><div id="buddy-browser-status" role="status"></div><div id="buddy-catalog"></div><div id="buddy-browser-more"></div></section>';
   const name=id=>view.names.get(id)||'Your buddy';
   const sources=()=>buddies.filter(b=>b.status==='active'&&(scope==='all'||b.id===scope));
   const controls=()=>{
@@ -110,7 +113,7 @@ function buddyBrowser(el,view,active) {
     rows.sort((a,b)=>a.artist.name.localeCompare(b.artist.name)||name(a.buddy.id).localeCompare(name(b.buddy.id)));
     $('#buddy-browser-status',el).innerHTML=statuses.join('')+'<p class="muted small">'+rows.length+' shared artist result(s)'+(scope==='all'?' across '+sources().length+' buddies':'')+'. The same artist can be available from more than one buddy.</p>';
     const content=$('#buddy-catalog',el);
-    content.innerHTML=rows.length?'<div class="buddy-grid">'+rows.map(({buddy,artist})=>'<button class="buddy-card" data-browse-buddy="'+buddy.id+'" data-browse-artist="'+artist.id+'">'+buddyPortrait(buddy.id,'artist',artist)+'<b>'+esc(artist.name)+'</b><span class="buddy-source-label">'+icon('user',13)+' '+esc(name(buddy.id))+'</span><span>'+esc([artist.country,artist.disambiguation].filter(Boolean).join(' · '))+'</span></button>').join('')+'</div>':'<div class="empty"><h3>'+(sources().some(b=>b.online)?'No shared artists found':'No buddy libraries online yet')+'</h3><p>'+(term?'Try another artist name.':'Connect a buddy and ask them to choose which artists to share.')+'</p></div>';
+    content.innerHTML=rows.length?'<div class="buddy-grid">'+rows.map(({buddy,artist})=>'<button class="buddy-card" data-browse-buddy="'+buddy.id+'" data-browse-artist="'+artist.id+'">'+buddyPortrait(buddy.id,'artist',artist)+'<b>'+esc(artist.name)+'</b><span class="buddy-source-label">'+icon('user',13)+' '+esc(name(buddy.id))+'</span><span>'+esc([artist.country,artist.disambiguation].filter(Boolean).join(' · '))+'</span></button>').join('')+'</div>':sources().some(b=>b.online&&(!cache.has(b.id)||cache.get(b.id).loading))?'<div class="loading">Opening shared libraries…</div>':'<div class="empty"><h3>'+(sources().some(b=>b.online)?'No shared artists found':'No buddy libraries online yet')+'</h3><p>'+(term?'Try another artist name.':'Connect a buddy and ask them to choose which artists to share.')+'</p></div>';
     $('#buddy-browser-more',el).innerHTML=more.join('');
     $$('[data-browse-buddy]',el).forEach(button=>button.onclick=()=>buddyArtist(+button.dataset.browseBuddy,+button.dataset.browseArtist));
     $$('[data-buddy-more]',el).forEach(button=>button.onclick=()=>loadOne(+button.dataset.buddyMore,false,epoch));
@@ -206,6 +209,7 @@ async function buddyPolicy(buddy, joining) {
 }
 
 async function buddyArtist(bid, aid) {
+  if(location.hash.startsWith('#/buddy-library')){location.hash='#/buddy-library/'+bid+'/artist/'+aid;return;}
   const m=modal('Shared by '+esc(S.buddyNames?.[bid]||'your buddy'),'<div class="loading">Opening albums</div>',{cls:'xwide'});
   try {
     const data=await GET('/buddies/'+bid+'/artist/'+aid);if(!m.isConnected)return;
@@ -214,6 +218,23 @@ async function buddyArtist(bid, aid) {
     $('#buddy-copy-artist',m).onclick=()=>buddyCopyArtist(bid,data,m);
   }catch(error){if(m.isConnected)$('.body',m).innerHTML='<div class="notice warn">'+esc(error.message)+'</div>';}
 }
+
+page(/^\/buddy-library\/(\d+)\/artist\/(\d+)$/, async (match,el,refresh)=>{
+  if(refresh)return;
+  if(!buddiesEnabled()){el.innerHTML='<div class="page empty"><h1>Audarr Buddies is off</h1><a class="btn" href="#/settings/general">Open settings</a></div>';return;}
+  const bid=+match[1],aid=+match[2],route=location.hash;
+  const active=()=>el.isConnected&&location.hash===route;
+  el.innerHTML='<div class="page buddy-page buddy-library-page"><a class="btn" href="#/buddy-library/'+bid+'">← Back to shared library</a><div id="buddy-artist-page" class="loading">Opening albums…</div></div>';
+  try{
+    const [data,state]=await Promise.all([GET('/buddies/'+bid+'/artist/'+aid),GET('/buddies')]);if(!active())return;
+    const buddy=state.buddies.find(row=>row.id===bid);const source=buddy?.name||'Your buddy';
+    (S.buddyNames||(S.buddyNames={}))[bid]=source;
+    const box=$('#buddy-artist-page',el);box.className='';
+    box.innerHTML='<header class="buddy-artist-heading">'+buddyPortrait(bid,'artist',data.artist)+'<div><p class="eyebrow">SHARED BY '+esc(source)+'</p><h1>'+esc(data.artist.name)+'</h1><p class="muted">'+data.albums.length+' albums · '+data.albums.reduce((n,album)=>n+album.available,0)+' available songs</p><div class="btns"><button class="btn primary" id="buddy-copy-artist">Choose albums to copy…</button><a class="btn" href="#/buddy-library">All buddy libraries</a></div></div></header><h2>Albums</h2><div class="buddy-grid buddy-albums">'+data.albums.map(album=>'<button class="buddy-card" data-buddy-album="'+album.id+'">'+buddyPortrait(bid,'album',album)+'<b>'+esc(album.title)+'</b><span>'+esc((album.release_date||'').slice(0,4))+' · '+album.available+'/'+album.track_count+' songs</span></button>').join('')+'</div>';
+    $$('[data-buddy-album]',box).forEach(button=>button.onclick=()=>buddyAlbum(bid,+button.dataset.buddyAlbum));
+    $('#buddy-copy-artist',box).onclick=()=>buddyCopyArtist(bid,data);
+  }catch(error){if(active())$('#buddy-artist-page',el).innerHTML='<div class="notice warn">'+esc(error.message)+'</div>';}
+});
 
 function buddyDestination() {
   return '<div class="section"><h3>Save to your library</h3>'+formHtml([

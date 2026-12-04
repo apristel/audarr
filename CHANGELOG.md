@@ -2,6 +2,12 @@
 
 ## [0.9.11] — 2026-12-04
 
+### Corrected 0.9.11 build
+
+- The Windows installer now waits for the installed version to respond before reporting success, keeps the existing service account, stops only Audarr processes, and records progress/failures in `C:\ProgramData\Audarr\logs\installer.log`. A real Windows service update test covers installer handoff, restart, settings, existing files and shortcuts.
+- **Explore → Buddy Browser** opens a visual shared library immediately, without searching first. Browse all buddies or one, open full artist pages, then explore albums and tracks. **Manage → Buddies** holds connections, names and sharing permissions. Both menu items remain hidden while Buddies is disabled.
+- This build replaces the earlier 0.9.11 installer and image. If you installed the first 0.9.11 build, run the refreshed installer once or recreate Docker from the refreshed image to receive these corrections; the version number is unchanged.
+
 ### Windows: one manual upgrade is required
 
 **Running 0.9.10 or earlier? Download and run [AudarrSetup-0.9.11.exe](https://github.com/apristel/audarr/releases/download/v0.9.11/AudarrSetup-0.9.11.exe) over your existing installation once.** Keep the same installation and data folders. Your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**; the old updater cannot repair itself reliably.
