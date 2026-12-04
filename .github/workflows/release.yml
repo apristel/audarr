@@ -113,10 +113,16 @@ jobs:
           name: windows-release
           path: windows/dist
       - name: Set validated version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPLACE_RELEASE: ${{ inputs.replace_release }}
         run: |
           VERSION=$(python -c 'from audarr.config import VERSION; print(VERSION)')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=v$VERSION" >> "$GITHUB_ENV"
+          if [[ "$REPLACE_RELEASE" == true ]]; then
+            test "$(gh release view --json tagName --jq .tagName)" = "v$VERSION"
+          fi
       - name: Build validated image
         run: docker build -t "ghcr.io/apristel/audarr:$VERSION" .
       - name: Publish Docker image
