@@ -59,7 +59,7 @@ code, .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, 
 #search { flex: 1; max-width: 460px; position: relative; }
 #search input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 7px 14px 7px 34px; outline: none; }
 #search input:focus { border-color: var(--accent); }
-#search svg { position: absolute; left: 11px; top: 9px; opacity: .55; }
+#search > svg { position: absolute; left: 11px; top: 9px; opacity: .55; }
 #search .drop { position: absolute; top: 40px; left: 0; right: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); max-height: 420px; overflow: auto; display: none; }
 #search .drop a { display: flex; gap: 10px; align-items: center; padding: 8px 12px; color: var(--text); }
 #search .drop a:hover, #search .drop a.sel { background: var(--accent-soft); text-decoration: none; }

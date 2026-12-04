@@ -46,6 +46,20 @@ class SearchAndBatch(unittest.TestCase):
             self.assertTrue(buddy_search.connected('Artist')['disabled']);remote.assert_not_called()
         with self.assertRaises(ValueError):buddies.enabled()
 
+    def test_0911_operation_response_falls_back_but_other_errors_do_not(self):
+        legacy=mock.Mock(side_effect=[buddies.BuddyUnavailable('This operation is not available to buddies'),
+                                     {'records':[{'id':1,'name':'Legacy artist'}],'total':1}])
+        with mock.patch.object(buddies,'public',return_value={'name':'X1','online':True}),mock.patch.object(buddies,'request',legacy):
+            result=buddy_search.connected('Legacy')['buddies'][0]
+        self.assertEqual(result['error'],'')
+        self.assertEqual(result['artists'][0]['name'],'Legacy artist')
+        self.assertIn('update',result['limited'])
+        self.assertEqual([call.args[1] for call in legacy.call_args_list],['search','catalog'])
+        with mock.patch.object(buddies,'public',return_value={'name':'X1','online':True}),mock.patch.object(buddies,'request',side_effect=buddies.BuddyUnavailable('Both people must approve this connection first')) as denied:
+            result=buddy_search.connected('Legacy')['buddies'][0]
+        self.assertTrue(result['error'])
+        denied.assert_called_once()
+
     def test_batch_is_an_explicit_durable_job_and_does_not_start_transfers_on_enqueue(self):
         body={**self.settings,'artists':[{'buddy_id':self.bid,'artist_id':self.artist}]*2}
         result=buddy_batch.enqueue(body)
