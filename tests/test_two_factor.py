@@ -3,6 +3,7 @@ import base64
 import concurrent.futures
 import copy
 import json
+import re
 import tempfile
 import threading
 import unittest
@@ -207,6 +208,35 @@ class TwoFactor(unittest.TestCase):
         self.assertEqual(self.call('/login',{'username':'owner','password':'correct password'},headers={'Origin':'https://evil.example'})[0],403)
         self.assertEqual(self.call('/api/v1/security/two-factor/start',{'password':'correct password'},headers={'Sec-Fetch-Site':'cross-site'})[0],403)
         self.assertFalse(two_factor.enabled())
+
+    def login_page_token(self):
+        with urllib.request.urlopen(self.base+'/login',timeout=10) as response:
+            html=response.read().decode()
+            cookie=response.headers['Set-Cookie'].split(';')[0]
+        token=re.search(r'name="login_csrf" value="([^"]+)"',html)[1]
+        self.assertNotIn('__LOGIN_CSRF__',html)
+        return token,cookie
+
+    def test_login_page_token_handles_rewritten_browser_headers_without_bypassing_2fa(self):
+        setup,codes,cookie=self.enable()
+        token,csrf_cookie=self.login_page_token()
+        headers={'Origin':'https://browser-proxy.example','Sec-Fetch-Site':'cross-site'}
+        status,data,response=self.call('/api/v1/login',{'username':'owner','password':'correct password','login_csrf':token},cookie=csrf_cookie,headers=headers)
+        self.assertEqual(status,200);self.assertTrue(data['two_factor_required']);self.assertNotIn('Set-Cookie',response)
+        status,data,response=self.call('/api/v1/login',{'challenge':data['challenge'],'code':codes[0],'login_csrf':token},cookie=csrf_cookie,headers=headers)
+        self.assertEqual(status,200);self.assertTrue(data['ok']);self.assertIn('audarr_session=',response['Set-Cookie'])
+
+    def test_signed_login_token_requires_the_matching_cookie_and_expires(self):
+        token,cookie=self.login_page_token()
+        body={'username':'owner','password':'correct password','login_csrf':token}
+        headers={'Origin':'https://browser-proxy.example','Sec-Fetch-Site':'cross-site'}
+        self.assertEqual(self.call('/api/v1/login',body,headers=headers)[0],403)
+        self.assertEqual(self.call('/api/v1/login',body,cookie='audarr_login_csrf='+api._login_csrf_token(),headers=headers)[0],403)
+        bad=token[:-1]+('a' if token[-1]!='a' else 'b')
+        self.assertEqual(self.call('/api/v1/login',{**body,'login_csrf':bad},cookie='audarr_login_csrf='+bad,headers=headers)[0],403)
+        self.assertEqual(self.call('/api/v1/login',body,cookie=cookie,headers=headers)[0],200)
+        self.clock_mock.return_value+=1801
+        self.assertEqual(self.call('/api/v1/login',body,cookie=cookie,headers=headers)[0],403)
 
     def test_same_origin_login_works_behind_a_proxy_with_an_internal_host_header(self):
         headers={'Origin':'https://music.example.com','X-Forwarded-Host':'music.example.com','Sec-Fetch-Site':'same-origin'}

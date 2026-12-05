@@ -68,6 +68,25 @@ _FAILS = {}                                          # ip -> [failure times]; 10
 _CHALLENGES = {}                                     # short-lived password-verified logins; never an app session
 
 
+def _login_csrf_token():
+    value = secrets.token_urlsafe(32) + '.' + str(int(time.time()) + 1800)
+    signature = hmac.new(config.get('host')['session_secret'].encode(), ('login-csrf|' + value).encode(), hashlib.sha256).hexdigest()
+    return value + '.' + signature
+
+
+def _valid_login_csrf(token):
+    if not isinstance(token, str) or len(token) > 200:
+        return False
+    try:
+        nonce, expiry, signature = token.split('.')
+        if not nonce or not time.time() < int(expiry) <= time.time() + 1800:
+            return False
+        expected = hmac.new(config.get('host')['session_secret'].encode(), ('login-csrf|' + nonce + '.' + expiry).encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(signature, expected)
+    except (ValueError, TypeError):
+        return False
+
+
 def _locked(ip):
     now = time.time()
     _FAILS[ip] = [t for t in _FAILS.get(ip, []) if now - t < 900]
@@ -231,15 +250,6 @@ class Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
         try:
             if path in ('/login', '/api/v1/login') and method == 'POST':
-                origin = self.headers.get('Origin')
-                hosts = {(self.headers.get('Host') or '').lower()}
-                if is_local(self.client_address[0]):
-                    forwarded_host = (self.headers.get('X-Forwarded-Host') or '').split(',')[0].strip().lower()
-                    if forwarded_host:
-                        hosts.add(forwarded_host)
-                if ((self.headers.get('Sec-Fetch-Site') or '').lower() == 'cross-site'
-                        or (origin and urllib.parse.urlsplit(origin).netloc.lower() not in hosts)):
-                    return self._send(403, {'error': 'Cross-site sign-in refused.'})
                 return self._login()
             if path == '/logout':
                 return self._send(302, '', headers={'Location': config.get('host')['url_base'] + '/login',
@@ -337,6 +347,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def _login(self):
         b = self._body()
+        origin = self.headers.get('Origin')
+        hosts = {(self.headers.get('Host') or '').lower()}
+        if is_local(self.client_address[0]):
+            forwarded_host = (self.headers.get('X-Forwarded-Host') or '').split(',')[0].strip().lower()
+            if forwarded_host:
+                hosts.add(forwarded_host)
+        cross_site = ((self.headers.get('Sec-Fetch-Site') or '').lower() == 'cross-site'
+                      or (origin and urllib.parse.urlsplit(origin).netloc.lower() not in hosts))
+        token = b.get('login_csrf')
+        token_ok = (_valid_login_csrf(token) and hmac.compare_digest(token.encode(), self._cookies().get('audarr_login_csrf', '').encode()))
+        if (token is not None and not token_ok) or (cross_site and not token_ok):
+            return self._send(403, {'error': 'This sign-in page expired or could not be verified. Refresh the page and try again.'})
         with config._lock:
             return self._login_locked(b)
 
@@ -400,18 +422,26 @@ class Handler(BaseHTTPRequestHandler):
         ctype = STATIC_TYPES.get(os.path.splitext(full)[1].lower()) or mimetypes.guess_type(full)[0] or 'application/octet-stream'
         with open(full, 'rb') as f:
             data = f.read()
+        headers = {}
         if full.endswith('index.html') or full.endswith('login.html'):
             data = data.replace(b'__URL_BASE__', config.get('host')['url_base'].encode())
             # cache-busting: scripts/styles are versioned by their newest change, so updates show up immediately
             v = int(max(os.path.getmtime(os.path.join(WEB, f)) for f in os.listdir(WEB) if f.endswith(('.js', '.css'))))
             data = data.replace(b'__V__', str(v).encode())
             cache = 'no-cache'
+            if full.endswith('login.html'):
+                token = self._cookies().get('audarr_login_csrf', '')
+                if not _valid_login_csrf(token):
+                    token = _login_csrf_token()
+                data = data.replace(b'__LOGIN_CSRF__', token.encode())
+                secure = '; Secure' if (self.headers.get('X-Forwarded-Proto') == 'https' or 'https' in self.headers.get('CF-Visitor', '')) else ''
+                headers['Set-Cookie'] = 'audarr_login_csrf=%s; Path=/; Max-Age=1800; HttpOnly; SameSite=Lax%s' % (token, secure)
         elif full.endswith(('sw.js', '.webmanifest')):
             cache = 'no-cache'                                # service worker updates must be picked up at once
         else:
             cache = 'public, max-age=300'
         self._send(200, data, ctype + ('; charset=utf-8' if ctype.startswith('text') or 'javascript' in ctype else ''),
-                   {'Cache-Control': cache})
+                   {**headers, 'Cache-Control': cache})
 
 
 # ================================================================== two-factor authentication

@@ -72,10 +72,10 @@ test('replacement and disabling send both factors; replacement shows codes immed
 
 function loginFixture(){
   const nodes={};for(const id of ['f','err','go','p','eye','code','password-step','two-factor-step','golabel','r','start-over','use-recovery','code-label','two-factor-help'])nodes[id]={value:'',checked:true,required:true,hidden:false,textContent:'',classList:{remove(){},add(){}},focus(){},select(){}};
-  nodes.f.username={value:'owner',required:true};nodes.p.value='private password';
+  nodes.f.username={value:'owner',required:true};nodes.f.login_csrf={value:'test-login-token'};nodes.p.value='private password';
   const calls=[],location={search:'',hash:'',href:''};let response={two_factor_required:true,challenge:'challenge-token'};
   const ctx=vm.createContext({document:{getElementById:id=>nodes[id]},window:{fetch:true},navigator:{},location,
-    fetch:async(url,options)=>{calls.push(JSON.parse(options.body));return {ok:true,json:async()=>response};}});
+    fetch:async(url,options)=>{assert.equal(url,'/api/v1/login');calls.push(JSON.parse(options.body));return {ok:true,json:async()=>{if(ctx.badJson)throw new SyntaxError('Unexpected token <');return response;}};}});
   const html=fs.readFileSync(path.join(__dirname,'../web/login.html'),'utf8').replaceAll('__URL_BASE__','');vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);
   return {ctx,nodes,calls,location,set response(value){response=value;},submit:async()=>{nodes.f.onsubmit({preventDefault(){}});await new Promise(setImmediate);}};
 }
@@ -86,6 +86,7 @@ test('password challenge never navigates; code step clears password and sends no
   assert.equal(f.nodes.p.required,false);assert.equal(f.nodes.code.required,true);
   f.nodes.code.value='123456';f.response={ok:true};await f.submit();
   assert.equal(f.calls[1].challenge,'challenge-token');assert.equal(f.calls[1].code,'123456');assert.equal(f.calls[1].password,undefined);
+  assert.equal(f.calls[0].login_csrf,'test-login-token');assert.equal(f.calls[1].login_csrf,'test-login-token');
   assert.equal(f.location.href,'/');
 });
 
@@ -94,4 +95,11 @@ test('login supports recovery-code entry and starting over returns to password s
   assert.equal(f.nodes.code.inputMode,'text');assert.match(f.nodes['code-label'].textContent,/Recovery/);
   f.nodes['start-over'].onclick();assert.equal(f.nodes['password-step'].hidden,false);assert.equal(f.nodes['two-factor-step'].hidden,true);
   assert.equal(f.nodes.code.value,'');assert.equal(f.nodes.code.required,false);assert.equal(f.nodes.p.required,true);
+});
+
+test('HTML proxy responses show a useful error instead of a raw JSON parsing exception',async()=>{
+  const f=loginFixture();f.ctx.badJson=true;await f.submit();
+  assert.match(f.nodes.err.textContent,/unexpected reply from the server or proxy/);
+  assert.doesNotMatch(f.nodes.err.textContent,/Unexpected token/);
+  assert.equal(f.nodes.go.disabled,false);assert.equal(f.location.href,'');
 });

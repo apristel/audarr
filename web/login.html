@@ -84,6 +84,7 @@
 <div class="glow"></div>
 <div class="vinyl" aria-hidden="true"></div>
 <form class="card" id="f" method="post" action="__URL_BASE__/login" autocomplete="on">
+  <input type="hidden" name="login_csrf" value="__LOGIN_CSRF__">
   <div class="brand">
     <img src="__URL_BASE__/logo.svg" alt="">
     <h1>Audarr</h1>
@@ -147,10 +148,15 @@
     if (!window.fetch) return true;                       // very old browsers: plain form post
     e.preventDefault();
     err.textContent = ''; go.disabled = true; document.getElementById('golabel').textContent = 'Signing in…';
-    fetch(B + '/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(challenge ? { challenge: challenge, code: code.value.trim() } : { username: f.username.value, password: p.value, remember: document.getElementById('r').checked }) })
+    var payload = challenge ? { challenge: challenge, code: code.value.trim() } : { username: f.username.value, password: p.value, remember: document.getElementById('r').checked };
+    payload.login_csrf = f.login_csrf.value;
+    fetch(B + '/api/v1/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(payload) })
       .then(async function (r) {
-        var data = await r.json();
+        var data;
+        try { data = await r.json(); }
+        catch (_) { throw new Error('Audarr received an unexpected reply from the server or proxy. Refresh the page and try again.'); }
+        if (!data || typeof data !== 'object') throw new Error('Unexpected sign-in response. Refresh the page and try again.');
         if (!r.ok) throw new Error(data.error || 'Sign-in failed (' + r.status + ').');
         if (data.two_factor_required) {
           challenge = data.challenge; p.value = ''; f.username.required = false; p.required = false; code.required = true;
