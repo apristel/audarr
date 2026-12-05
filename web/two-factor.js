@@ -18,7 +18,7 @@ function twoFactorDialog(action) {
       if (savingCodes && !saved) { $('#two-factor-error',m).textContent='Save your recovery codes, then check the confirmation below.';return false; }
       return true;
     },
-    onClose:()=>{ if(token)POST('/security/two-factor/cancel',{setup_token:token}).catch(()=>{}); if(savingCodes||action==='disable')refreshPage(); }
+    onClose:()=>{ S.authTransition=false;if(token)POST('/security/two-factor/cancel',{setup_token:token}).catch(()=>{}); if(savingCodes||action==='disable')refreshPage(); }
   });
   const body=$('.body',m), next=$('#two-factor-next',m);
   const errorHtml='<p id="two-factor-error" class="err" role="alert" aria-live="polite"></p>';
@@ -38,7 +38,7 @@ function twoFactorDialog(action) {
   };
   let step=starting?'password':'manage';
   next.onclick=async()=>{
-    if(busy)return;busy=true;next.disabled=true;$('#two-factor-error',m).textContent='';
+    if(busy)return;busy=true;S.authTransition=true;next.disabled=true;$('#two-factor-error',m).textContent='';
     try {
       if(step==='password') {
         const result=await POST('/security/two-factor/start',{password:$('#two-factor-password',m).value});
@@ -56,7 +56,7 @@ function twoFactorDialog(action) {
         try {S.config=await GET('/config');} catch { /* The completed security operation is already saved. */ }
       }
     } catch(error) {$('#two-factor-error',m).textContent=error.message;}
-    finally {busy=false;next.disabled=false;}
+    finally {busy=false;if(!savingCodes)S.authTransition=false;next.disabled=false;}
   };
   m.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!savingCodes){e.preventDefault();next.click();}});
   $('#two-factor-password',m).focus();

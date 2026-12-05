@@ -36,12 +36,14 @@ test('recovery codes stay visible if refreshing settings fails and closing requi
   const f=fixture();f.start();await f.next();f.nodes['#two-factor-code'].value='123456';f.ctx.failGet=true;await f.next();
   assert.match(f.nodes['.body'].innerHTML,/AAAA-BBBB-CCCC-DDDD-EEEE/);
   assert.match(f.nodes['.body'].innerHTML,/shown only now/);
+  assert.equal(f.ctx.S.authTransition,true);
   assert.equal(f.modal.opts.canClose(),false);
   assert.match(f.nodes['#two-factor-error'].textContent,/Save your recovery codes/);
   f.nodes['#two-factor-saved'].onchange({target:{checked:true}});
   assert.equal(f.nodes['#two-factor-done'].disabled,false);
   assert.equal(f.modal.opts.canClose(),true);
   f.nodes['#two-factor-done'].onclick();assert.equal(f.modal.isConnected,false);
+  assert.equal(f.ctx.S.authTransition,false);
   assert.ok(f.messages.includes('refresh'));
 });
 

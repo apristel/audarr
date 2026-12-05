@@ -4,6 +4,16 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 
+test('background 401 during a 2FA session change cannot navigate away from recovery codes',async()=>{
+  const f=fixture();f.ctx.fetch=async()=>({status:401});
+  f.run('S.authTransition=true');
+  await assert.rejects(f.run('GET("/stats")'),/Not logged in/);
+  assert.equal(f.ctx.location.href,undefined);
+  f.run('S.authTransition=false');
+  await assert.rejects(f.run('GET("/stats")'),/Not logged in/);
+  assert.equal(f.ctx.location.href,'/login');
+});
+
 test('navigation keeps protected recovery-code dialogs without looping or freezing',async()=>{
   const f=fixture();
   f.run('modalStack.push({_canClose:()=>false,remove(){throw Error("Must preserve recovery codes");}})');

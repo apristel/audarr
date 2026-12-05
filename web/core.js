@@ -16,7 +16,7 @@ async function api(path, opts) {
   let r;
   try { r = await fetch(B + '/api/v1' + path, init); }
   catch (e) { throw new Error('Cannot reach Audarr — is it running?'); }
-  if (r.status === 401) { location.href = B + '/login'; throw new Error('Not logged in'); }
+  if (r.status === 401) { if (!S.authTransition) location.href = B + '/login'; throw new Error('Not logged in'); }
   let data = null;
   const txt = await r.text();
   try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = txt; }
