@@ -1,10 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [0.9.17] — 2026-12-05
 
 - Add optional authenticator two-factor authentication under **Settings → General**: confirm the current password, scan a locally generated QR code (or enter its setup key), verify a six-digit code, and save ten single-use recovery codes.
 - Require password and authenticator or recovery code before signing in when 2FA is on, including on the LAN. Enabling 2FA ends other browser sessions. Existing API-key integrations keep working.
-- Add recovery-code replacement and authenticated 2FA disabling, with replay protection, expiring setup/login challenges and attempt limits. Authenticator secrets and recovery hashes are excluded from settings responses. [Setup guide](docs/two-factor-authentication.md).
+- Add recovery-code replacement and authenticated 2FA disabling, with replay protection, expiring setup/login challenges and attempt limits. Authenticator secrets and recovery hashes are excluded from settings responses. [Setup guide](https://github.com/apristel/audarr/blob/v0.9.17/docs/two-factor-authentication.md).
+- Keep recovery codes visible through background session changes and require acknowledgment before closing their dialog. Preserve them if a settings refresh fails; avoid freezing navigation while the dialog is protected.
+- Fix sign-in from browsers and proxies that rewrite origin headers. Use a signed login-page token tied to an HTTP-only cookie, while rejecting forged or expired tokens. Show a useful error if the server or proxy returns HTML instead of JSON.
+
+### Upgrade
+
+2FA is **off by default**. Enable it in **Settings → General** after updating. Existing passwords, libraries, Google connections, buddy connections and API keys are retained; API-key integrations continue to work. No database migration from 0.9.16. Private 0.9.17 preview users keep their existing 2FA enrollment and remaining recovery codes.
+
+Windows 0.9.11+: use **System → Updates**. Windows 0.9.10 or earlier: run the latest installer over the existing installation once, keeping the same folders. Docker: pull `ghcr.io/apristel/audarr:0.9.17` or `:latest` and recreate with the existing mounts.
 
 ## [0.9.16] — 2026-12-04
 

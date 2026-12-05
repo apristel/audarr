@@ -70,5 +70,7 @@ if((Get-FileHash $sentinel).Hash -ne $sentinelHash){throw 'Existing music change
 foreach($shortcut in @((Join-Path $env:PUBLIC 'Desktop\Audarr.lnk'),(Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Audarr\Open Audarr.lnk'))){
     if(-not(Test-Path -LiteralPath $shortcut)){throw "Missing shortcut: $shortcut"}
 }
+& (Join-Path $installDir 'python\python.exe') -c "import io,qrcode; b=io.BytesIO(); qrcode.make('Audarr installer QR smoke test').save(b,format='PNG'); assert b.getvalue().startswith(bytes.fromhex('89504e470d0a1a0a'))"
+if($LASTEXITCODE -ne 0){throw 'Installed authenticator QR generation failed'}
 Get-Content (Join-Path $dataDir 'logs\installer.log')
 Write-Output "Verified real Windows service update to $version; settings, music and shortcuts preserved."

@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.16-9a7be6?style=flat-square" alt="v0.9.16">
+  <img src="https://img.shields.io/badge/version-0.9.17-9a7be6?style=flat-square" alt="v0.9.17">
 </p>
 
 <p align="center">
@@ -87,7 +87,14 @@ The rest follows from getting the artist right:
 
 ## Features
 
-### New in 0.9.16
+### New in 0.9.17
+
+- **Optional authenticator 2FA:** scan a QR code with your authenticator app, confirm a code, and save ten single-use recovery codes. No Google Cloud registration or external authentication service is needed.
+- **Straightforward recovery:** use a recovery code with your password if your phone is unavailable; replace codes or turn off 2FA with password-and-code verification.
+- Sign-in works with reverse proxies and browser gateways, with signed login-page tokens and clearer connection errors. Existing API-key integrations keep working.
+- [Authenticator setup and recovery guide](docs/two-factor-authentication.md)
+
+### Included in 0.9.16
 
 - **Library health:** review missing or damaged files, incomplete albums, possible duplicates, tag issues and artwork without automatic changes.
 - **Edition preferences and search details:** choose the edition you want, preview tracklist changes, and understand saved release-search decisions.
@@ -128,13 +135,13 @@ Search result icons no longer overlap headings, and artist search handles older 
 - Cleaner album details, artwork upload/URL previews, and optional **cover embedding** into supported track files.
 - Windows updater recovery, **Restart Audarr**, and desktop/Start menu shortcuts.
 
-In development: optional [authenticator two-factor authentication](docs/two-factor-authentication.md), with QR setup and single-use recovery codes. This is not included in 0.9.16.
+- Optional [authenticator two-factor authentication](docs/two-factor-authentication.md), with QR setup and single-use recovery codes.
 
 [Getting started and feature guide](docs/getting-started.md)
 
 ### Windows upgrade notice: 0.9.10 and earlier
 
-**Manually run [AudarrSetup-0.9.16.exe](https://github.com/apristel/audarr/releases/download/v0.9.16/AudarrSetup-0.9.16.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
+**Manually run [AudarrSetup-0.9.17.exe](https://github.com/apristel/audarr/releases/download/v0.9.17/AudarrSetup-0.9.17.exe) over your existing installation once.** Keep the same installation and data folders; your library, settings and buddy connections are preserved. Use in-app updates from **0.9.11 onward**.
 
 If the old updater is stuck at “already installing,” press **Win + R**, enter **services.msc**, find **Audarr**, and choose **Restart**, then run the downloaded installer. Restarting alone does not install the update. Sign-in mode users can sign out and back into Windows first.
 
