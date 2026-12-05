@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Add optional authenticator two-factor authentication under **Settings → General**: confirm the current password, scan a locally generated QR code (or enter its setup key), verify a six-digit code, and save ten single-use recovery codes.
+- Require password and authenticator or recovery code before signing in when 2FA is on, including on the LAN. Enabling 2FA ends other browser sessions. Existing API-key integrations keep working.
+- Add recovery-code replacement and authenticated 2FA disabling, with replay protection, expiring setup/login challenges and attempt limits. Authenticator secrets and recovery hashes are excluded from settings responses. [Setup guide](docs/two-factor-authentication.md).
+
 ## [0.9.16] — 2026-12-04
 
 - **Library health:** scan existing files for missing, empty, changed or unreadable files, incomplete albums, possible duplicate tracks, tag issues, missing artwork and edition mismatches. Review findings without automatically changing your music.

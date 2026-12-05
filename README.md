@@ -128,6 +128,8 @@ Search result icons no longer overlap headings, and artist search handles older 
 - Cleaner album details, artwork upload/URL previews, and optional **cover embedding** into supported track files.
 - Windows updater recovery, **Restart Audarr**, and desktop/Start menu shortcuts.
 
+In development: optional [authenticator two-factor authentication](docs/two-factor-authentication.md), with QR setup and single-use recovery codes. This is not included in 0.9.16.
+
 [Getting started and feature guide](docs/getting-started.md)
 
 ### Windows upgrade notice: 0.9.10 and earlier

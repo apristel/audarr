@@ -358,12 +358,17 @@ page(/^\/settings\/general$/, async (m, el) => {
       { k: 'password', label: 'Password', type: 'password', ph: h.password_set ? '•••••••• (unchanged)' : 'not set', help: h.password_set ? 'Leave empty to keep the current password.' : 'Login is not enforced until a password is set.' },
       { k: 'api_key', label: 'API key', ro: true, extra: '<div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-act="key-copy">' + icon('copy', 14) + ' Copy</button><button class="btn sm" type="button" data-act="key-new">' + icon('refresh', 14) + ' Regenerate</button></div>', help: 'For other apps: send it as the X-Api-Key header (or ?apikey=).' }
     ]), flat({ host: h })) + '</div>' +
+    twoFactorPanel(h) +
     '<div class="section"><h3>Audarr Buddies</h3><p class="muted">Share music with people you invite. Both servers connect outward through an encrypted relay; no router changes are needed. Each buddy sees only the artists you choose. Copies are always manual.</p>' +
     formHtml(pref('buddies', [{k:'enabled',label:'Enable Audarr Buddies',type:'checkbox',help:'Off by default. The Buddies tab appears only while enabled. Turning this off closes buddy connections and pauses transfers.'}]), flat({buddies:S.config.buddies || {}})) +
     '<details><summary>Advanced: relay service</summary>' + formHtml(pref('buddies', [{k:'relay_url',label:'Buddy relay',help:'Both buddies must use the same trusted HTTPS relay. Your music and library stay encrypted between your instances.'}]), flat({buddies:S.config.buddies || {}})) + '</details></div>' +
     '<div class="section"><h3>Logging & backups</h3>' + formHtml(pref('host', [{ k: 'log_level', label: 'Log level', type: 'select', options: [['info', 'Info'], ['debug', 'Debug'], ['warning', 'Warning']] }]), flat({ host: h })) +
     formHtml(pref('backup', [{ k: 'interval_days', label: 'Backup every (days)', type: 'number' }, { k: 'retention_days', label: 'Keep backups (days)', type: 'number' }]), flat({ backup: S.config.backup })) + '</div>');
   ACT['set-save'] = async () => { await saveSection('host', el); const v = readForm($('.page', el)); await PUT('/config/backup', v.backup || {}); await PUT('/config/buddies', v.buddies || {}); S.config = await GET('/config'); renderNav(); pollStatus(); };
+  if (h.two_factor_enabled) {
+    ['auth_method','auth_required','username','password'].forEach(key=>{const field=$('[name="host.'+key+'"]',el);if(field)field.disabled=true;});
+    $('.two-factor-panel',el).insertAdjacentHTML('beforeend','<p class="muted small">To change your login method, username or password, turn off 2FA with your password and a code first, then set it up again.</p>');
+  }
 });
 ACT['key-copy'] = () => { const v = $('input[name="host.api_key"]').value; navigator.clipboard ? navigator.clipboard.writeText(v).then(() => toast('API key copied')) : prompt('API key', v); };
 ACT['key-new'] = async () => {

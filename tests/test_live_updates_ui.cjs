@@ -4,6 +4,14 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 
+test('navigation keeps protected recovery-code dialogs without looping or freezing',async()=>{
+  const f=fixture();
+  f.run('modalStack.push({_canClose:()=>false,remove(){throw Error("Must preserve recovery codes");}})');
+  await f.run('route()');
+  assert.equal(f.run('modalStack.length'),1);
+  assert.match(f.nodes['#main'].innerHTML,/Page not found/);
+});
+
 function fixture() {
   const nodes={},timers=new Map(),events={},requests=[];let next=0;
   function node(id='') {

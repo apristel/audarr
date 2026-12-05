@@ -7,6 +7,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import sys
@@ -16,7 +17,7 @@ from tempfile import NamedTemporaryFile
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (buddies, clients, config, db, discover, importer, indexers, jobs, library, metadata, music_sources, naming, notify, quality, search, youtube_oauth)
+from . import (buddies, clients, config, db, discover, importer, indexers, jobs, library, metadata, music_sources, naming, notify, quality, search, two_factor, youtube_oauth)
 from .util import HttpError, http, inside, last_part, log, norm
 
 L = log('api')
@@ -59,11 +60,12 @@ def need(body, *keys):
 # ================================================================== auth
 def _sign(user, exp):
     h = config.get('host')
-    sec = (h['session_secret'] + '|' + (h.get('password_hash') or '')).encode()   # new password -> old sessions end
+    sec = (h['session_secret'] + '|' + (h.get('password_hash') or '') + ('|' + two_factor.revision() if two_factor.revision() else '')).encode()
     return hmac.new(sec, ('%s|%d' % (user, exp)).encode(), hashlib.sha256).hexdigest()
 
 
 _FAILS = {}                                          # ip -> [failure times]; 10 failures in 15 min locks that address
+_CHALLENGES = {}                                     # short-lived password-verified logins; never an app session
 
 
 def _locked(ip):
@@ -142,6 +144,8 @@ class Handler(BaseHTTPRequestHandler):
         h = config.get('host')
         if self._api_key_ok():
             return True
+        if two_factor.enabled():
+            return valid_session(self._cookies().get('audarr_session', ''))
         if h['auth_method'] == 'none' or not h.get('password_hash'):
             return self._is_local()                         # no login configured: home network only, never the internet
         if h['auth_required'] == 'disabled_for_local' and self._is_local():
@@ -167,6 +171,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('X-Content-Type-Options', 'nosniff')
+        if self._path() in ('/login', '/api/v1/login') or self._path().startswith('/api/v1/security/two-factor'):
+            self.send_header('Cache-Control', 'no-store')
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -225,6 +231,15 @@ class Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
         try:
             if path in ('/login', '/api/v1/login') and method == 'POST':
+                origin = self.headers.get('Origin')
+                hosts = {(self.headers.get('Host') or '').lower()}
+                if is_local(self.client_address[0]):
+                    forwarded_host = (self.headers.get('X-Forwarded-Host') or '').split(',')[0].strip().lower()
+                    if forwarded_host:
+                        hosts.add(forwarded_host)
+                if ((self.headers.get('Sec-Fetch-Site') or '').lower() == 'cross-site'
+                        or (origin and urllib.parse.urlsplit(origin).netloc.lower() not in hosts)):
+                    return self._send(403, {'error': 'Cross-site sign-in refused.'})
                 return self._login()
             if path == '/logout':
                 return self._send(302, '', headers={'Location': config.get('host')['url_base'] + '/login',
@@ -322,24 +337,57 @@ class Handler(BaseHTTPRequestHandler):
 
     def _login(self):
         b = self._body()
+        with config._lock:
+            return self._login_locked(b)
+
+    def _session_cookie(self, remember=True):
+        host = config.get('host')
+        secure = '; Secure' if (self.headers.get('X-Forwarded-Proto') == 'https' or 'https' in self.headers.get('CF-Visitor', '')) else ''
+        return 'audarr_session=%s; Path=%s; HttpOnly; SameSite=Lax%s%s' % (
+            urllib.parse.quote(make_session(host['username'])), '/', secure,
+            '; Max-Age=%d' % (30 * 86400) if remember else '')
+
+    def _login_locked(self, b):
         h = config.get('host')
         ip = self._client_ip()
         if _locked(ip):
             return self._send(429, {'error': 'Too many failed sign-ins — try again in 15 minutes'})
-        if b.get('username') == h['username'] and config.check_password(b.get('password') or '', h['password_hash']):
-            remember = b.get('remember') not in (False, 'false', '0', '', None) if 'remember' in b else True
-            secure = '; Secure' if (self.headers.get('X-Forwarded-Proto') == 'https' or self.headers.get('CF-Visitor', '').find('https') >= 0) else ''
-            ck = 'audarr_session=%s; Path=/; HttpOnly; SameSite=Lax%s%s' % (
-                urllib.parse.quote(make_session(h['username'])), secure,
-                '; Max-Age=%d' % (30 * 86400) if remember else '')       # unticked: ends with the browser session
+        now = time.time()
+        for token in list(_CHALLENGES):
+            if _CHALLENGES[token]['expires'] < now:
+                _CHALLENGES.pop(token, None)
+        remember = b.get('remember') not in (False, 'false', '0', '', None) if 'remember' in b else True
+        authenticated = False
+        if b.get('challenge'):
+            token = b['challenge'] if isinstance(b['challenge'], str) else ''
+            pending = _CHALLENGES.get(token)
+            if (two_factor.enabled() and pending and pending['ip'] == ip and pending['attempts'] < 5
+                    and hmac.compare_digest(pending['fingerprint'], two_factor.fingerprint())):
+                pending['attempts'] += 1
+                authenticated = two_factor.verify(b.get('code'))
+                remember = pending['remember']
+                if authenticated or pending['attempts'] >= 5:
+                    _CHALLENGES.pop(token, None)
+        elif (isinstance(b.get('password'), str) and b.get('username') == h['username']
+              and config.check_password(b['password'], h['password_hash'])):
+            if two_factor.enabled():
+                if len(_CHALLENGES) >= 1000:
+                    _CHALLENGES.pop(next(iter(_CHALLENGES)))
+                token = secrets.token_urlsafe(32)
+                _CHALLENGES[token] = {'expires': now+300, 'ip': ip, 'remember': remember,
+                                      'fingerprint': two_factor.fingerprint(), 'attempts': 0}
+                return self._send(200, {'two_factor_required': True, 'challenge': token, 'expires_in': 300})
+            authenticated = True
+        if authenticated:
+            ck = self._session_cookie(remember)
             if 'json' in (self.headers.get('Content-Type') or ''):
                 return self._send(200, {'ok': True}, headers={'Set-Cookie': ck})
             return self._send(302, '', headers={'Location': h['url_base'] + '/', 'Set-Cookie': ck})
         _FAILS.setdefault(ip, []).append(time.time())
-        L.warning('Failed sign-in for "%s" from %s', str(b.get('username'))[:40], ip)
+        L.warning('Failed sign-in from %s', ip)
         time.sleep(1)
         if 'json' in (self.headers.get('Content-Type') or ''):
-            return self._send(401, {'error': 'Invalid username or password'})
+            return self._send(401, {'error': 'Invalid or expired verification code. Try again or start over.' if b.get('challenge') else 'Invalid username or password'})
         return self._send(302, '', headers={'Location': h['url_base'] + '/login?failed=1'})
 
     def _static(self, rel):
@@ -364,6 +412,36 @@ class Handler(BaseHTTPRequestHandler):
             cache = 'public, max-age=300'
         self._send(200, data, ctype + ('; charset=utf-8' if ctype.startswith('text') or 'javascript' in ctype else ''),
                    {'Cache-Control': cache})
+
+
+# ================================================================== two-factor authentication
+@route('GET', '/security/two-factor')
+def two_factor_status(h, q, b):
+    return two_factor.status()
+
+
+@route('POST', '/security/two-factor/{action}')
+def two_factor_manage(h, q, b, action):
+    if action not in ('start', 'confirm', 'cancel', 'disable', 'recovery'):
+        raise ApiError(404, 'Unknown two-factor action')
+    with config._lock:
+        ip = h._client_ip()
+        if _locked(ip):
+            raise ApiError(429, 'Too many failed attempts — try again in 15 minutes')
+        try:
+            if action == 'start':
+                return two_factor.start(b.get('password'))
+            if action == 'cancel':
+                two_factor.cancel(b.get('setup_token'))
+                return {'ok': True}
+            if action == 'confirm':
+                result = {'recovery_codes': two_factor.confirm(b.get('setup_token'), b.get('code'))}
+            else:
+                result = two_factor.manage(action, b.get('password'), b.get('code'))
+        except ValueError as error:
+            _FAILS.setdefault(ip, []).append(time.time())
+            raise ApiError(400, str(error))
+        return json.dumps({**two_factor.status(), **result}).encode(), 'application/json', {'Set-Cookie': h._session_cookie()}
 
 
 # ================================================================== system
@@ -1487,6 +1565,12 @@ def config_put(h, q, b, section):
             except ImportError:
                 raise ApiError(400, 'Install the Audarr requirements or update your container to use Buddies')
     if section == 'host':
+        if two_factor.enabled():
+            hs = config.get('host')
+            if b.get('password') or ('username' in b and b['username'] != hs['username']):
+                raise ApiError(409, 'Turn off two-factor authentication before changing the username or password, then set it up again.')
+            if ('auth_method' in b and b['auth_method'] != 'forms') or ('auth_required' in b and b['auth_required'] != 'enabled'):
+                raise ApiError(409, 'Two-factor authentication requires the login page and authentication on all networks.')
         if b.get('password'):
             if len(b['password']) < 6:
                 raise ApiError(400, 'password must be at least 6 characters')
@@ -1504,7 +1588,7 @@ def config_put(h, q, b, section):
                 and not re.search(r'(?i)\{track title', b['standard_track_format']):
             raise ApiError(400, 'track format needs {track:00} or {Track Title}')
     config.update(section, b)
-    if section == 'host' and (b.get('password') or 'username' in b):
+    if section == 'host' and (b.get('password') or 'username' in b) and (not two_factor.enabled() or valid_session(h._cookies().get('audarr_session', ''))):
         # Keep the authorized browser signed in, including first-run security setup.
         hs = config.get('host')
         ck = 'audarr_session=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d' % (urllib.parse.quote(make_session(hs['username'])), 30 * 86400)

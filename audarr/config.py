@@ -177,6 +177,9 @@ def public(section=None):
     c = copy.deepcopy(get())
     c['host'].pop('password_hash', None)
     c['host'].pop('session_secret', None)
+    mfa = c['host'].pop('_two_factor', {})
+    c['host']['two_factor_enabled'] = bool(mfa.get('secret'))
+    c['host']['recovery_codes_remaining'] = len(mfa.get('recovery', []))
     c['host']['password_set'] = bool(get('host').get('password_hash'))
     return c[section] if section else c
 

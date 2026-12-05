@@ -17,7 +17,7 @@
   html, body { margin: 0; height: 100%; }
   body {
     font: 15px/1.5 Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: var(--text);
-    background: #0f1114; display: flex; align-items: center; justify-content: center; overflow: hidden;
+    background: #0f1114; display: flex; align-items: center; justify-content: center; overflow: auto;
     padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
   }
   /* soft moving light behind everything */
@@ -89,6 +89,7 @@
     <h1>Audarr</h1>
     <p>Your music, sorted.</p>
   </div>
+  <div id="password-step">
   <label for="u">Username</label>
   <div class="field">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
@@ -105,6 +106,14 @@
   <div class="row">
     <label class="remember"><input type="checkbox" id="r" name="remember" checked> Keep me signed in</label>
   </div>
+  </div>
+  <div id="two-factor-step" hidden>
+    <p id="two-factor-help">Enter the six-digit code from your authenticator app.</p>
+    <label for="code" id="code-label">Authenticator code</label>
+    <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="40" spellcheck="false" style="padding-left:14px" aria-describedby="two-factor-help">
+    <button type="button" id="use-recovery" class="eye" style="position:static;transform:none;margin-top:10px">Use a recovery code</button>
+    <button type="button" id="start-over" class="eye" style="position:static;transform:none">Back to sign in</button>
+  </div>
   <button class="go" type="submit" id="go"><span class="spinner"></span><span id="golabel">Sign in</span></button>
   <div class="err" id="err" role="alert"></div>
   <div class="foot">Music collection manager · <a href="https://github.com/apristel/audarr" target="_blank" rel="noopener">by apristel</a></div>
@@ -113,6 +122,24 @@
 (function () {
   var B = '__URL_BASE__', f = document.getElementById('f'), err = document.getElementById('err'),
       go = document.getElementById('go'), p = document.getElementById('p'), eye = document.getElementById('eye');
+  var challenge = '', recovery = false, code = document.getElementById('code');
+  function reset() {
+    challenge = ''; recovery = false; code.value = ''; code.inputMode = 'numeric'; p.value = '';
+    document.getElementById('code-label').textContent = 'Authenticator code';
+    document.getElementById('two-factor-help').textContent = 'Enter the six-digit code from your authenticator app.';
+    document.getElementById('use-recovery').textContent = 'Use a recovery code';
+    document.getElementById('password-step').hidden = false;
+    document.getElementById('two-factor-step').hidden = true;
+    f.username.required = true; p.required = true; code.required = false;
+    go.disabled = false; document.getElementById('golabel').textContent = 'Sign in'; err.textContent = ''; p.focus();
+  }
+  document.getElementById('start-over').onclick = reset;
+  document.getElementById('use-recovery').onclick = function () {
+    recovery = !recovery; code.value = ''; err.textContent = ''; code.inputMode = recovery ? 'text' : 'numeric';
+    document.getElementById('code-label').textContent = recovery ? 'Recovery code' : 'Authenticator code';
+    document.getElementById('two-factor-help').textContent = recovery ? 'Enter one of the recovery codes you saved. Each code works once.' : 'Enter the six-digit code from your authenticator app.';
+    this.textContent = recovery ? 'Use authenticator instead' : 'Use a recovery code'; code.focus();
+  };
   if (location.search.indexOf('failed') >= 0) err.textContent = 'Incorrect username or password.';
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register(B + '/sw.js', { scope: B + '/' }).catch(function () {});
   eye.onclick = function () { p.type = p.type === 'password' ? 'text' : 'password'; eye.title = p.type === 'password' ? 'Show password' : 'Hide password'; p.focus(); };
@@ -121,15 +148,21 @@
     e.preventDefault();
     err.textContent = ''; go.disabled = true; document.getElementById('golabel').textContent = 'Signing in…';
     fetch(B + '/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: f.username.value, password: p.value, remember: document.getElementById('r').checked }) })
-      .then(function (r) {
-        if (r.ok) { location.href = B + '/' + (location.hash || ''); return; }
-        throw new Error(r.status === 401 ? 'Incorrect username or password.' : 'Sign-in failed (' + r.status + ').');
+      body: JSON.stringify(challenge ? { challenge: challenge, code: code.value.trim() } : { username: f.username.value, password: p.value, remember: document.getElementById('r').checked }) })
+      .then(async function (r) {
+        var data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Sign-in failed (' + r.status + ').');
+        if (data.two_factor_required) {
+          challenge = data.challenge; p.value = ''; f.username.required = false; p.required = false; code.required = true;
+          document.getElementById('password-step').hidden = true; document.getElementById('two-factor-step').hidden = false;
+          go.disabled = false; document.getElementById('golabel').textContent = 'Verify & sign in'; code.focus(); return;
+        }
+        if (data.ok) location.href = B + '/' + (location.hash || '');
       })
       .catch(function (x) {
-        go.disabled = false; document.getElementById('golabel').textContent = 'Sign in';
+        go.disabled = false; document.getElementById('golabel').textContent = challenge ? 'Verify & sign in' : 'Sign in';
         err.textContent = x.message.indexOf('Failed to fetch') >= 0 ? 'Cannot reach Audarr.' : x.message;
-        f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); p.select();
+        f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); (challenge ? code : p).select();
       });
   };
 })();

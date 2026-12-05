@@ -160,16 +160,19 @@ function modal(title, body, opts) {
   const f = o.querySelector('input:not([type=checkbox]):not([readonly]), select, textarea');
   if (f && !opts.noFocus) setTimeout(() => f.focus(), 30);
   if (opts.onClose) o._onClose = opts.onClose;
+  if (opts.canClose) o._canClose = opts.canClose;
   return o;
 }
 function closeModal(o) {
   o = o || modalStack[modalStack.length - 1];
   if (!o) return;
+  if (o._canClose && !o._canClose()) return false;
   modalStack = modalStack.filter(x => x !== o);
   const onClose = o._onClose;
   o._onClose = null;
   o.remove();
   if (onClose) onClose();
+  return true;
 }
 // Moving to the next step is not cancelling or completing the whole flow.
 function advanceModal(o, openNext) {
@@ -383,7 +386,7 @@ async function refreshLivePage() {
 async function route() {
   const seq = ++renderSeq;
   document.body.classList.remove('nav-open');
-  while (modalStack.length) closeModal();
+  while (modalStack.length) { if (closeModal() === false) break; }
   const h = (location.hash || '#/').slice(1) || '/';
   renderNav();
   // Give each route its own node: late requests cannot overwrite a different page.

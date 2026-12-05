@@ -3,3 +3,4 @@ cryptography==50.0.2
 websocket-client==1.9.2
 Pillow==13.0.0
 mutagen==1.48.1
+qrcode==8.2
