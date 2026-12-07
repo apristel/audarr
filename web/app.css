@@ -56,10 +56,41 @@ code, .mono { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, 
 #top .brand { display: flex; align-items: center; gap: 10px; width: calc(var(--side) - 16px); font-weight: 700; font-size: 18px; letter-spacing: .2px; }
 #top .brand img { width: 30px; height: 30px; }
 #top .brand small { color: var(--dim); font-weight: 500; font-size: 11px; margin-left: 2px; }
-#search { flex: 1; max-width: 460px; position: relative; }
-#search input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 7px 14px 7px 34px; outline: none; }
+#search { flex: 1; min-width: 0; max-width: 460px; position: relative; }
+#search input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 7px 42px 7px 34px; outline: none; }
 #search input:focus { border-color: var(--accent); }
 #search > svg { position: absolute; left: 11px; top: 9px; opacity: .55; }
+#identify-song { position: absolute; inset: 0 0 0 auto; width: 40px; border-radius: 20px; }
+.recognition-track { display: grid; gap: 4px; margin: 0 0 16px; overflow-wrap: anywhere; }
+.recognition-track strong { font-size: 1.35rem; }
+.recognition-actions { gap: 8px; margin-top: 12px; }
+.recognition-visual { display: grid; place-items: center; min-height: 108px; margin: 16px 0 10px; border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(ellipse at center, var(--accent-soft), transparent 72%), var(--panel2); }
+.recognition-wave { display: flex; align-items: center; justify-content: center; gap: clamp(5px, 2vw, 9px); height: 64px; }
+.recognition-wave i { width: 5px; height: 50%; border-radius: 4px; background: var(--accent); transform-origin: center; animation: recognition-wave .9s ease-in-out infinite alternate; }
+.recognition-wave i:nth-child(3n) { height: 80%; animation-delay: -.5s; }
+.recognition-wave i:nth-child(3n + 1) { animation-delay: -.8s; }
+.recognition-wave i:nth-child(3n + 2) { height: 68%; animation-delay: -.2s; }
+.recognition-wave i:first-child, .recognition-wave i:last-child { height: 29%; opacity: .65; }
+[data-phase="matching"] .recognition-wave { animation: recognition-match-pulse 1.2s ease-in-out infinite alternate; }
+[data-phase="matching"] .recognition-wave i { animation-play-state: paused; }
+@keyframes recognition-wave { from { transform: scaleY(.27); } to { transform: scaleY(1); } }
+@keyframes recognition-match-pulse { from { opacity: .45; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .recognition-wave, .recognition-wave i { animation: none !important; } }
+.recognition-artist-matches { display: grid; gap: 8px; }
+.recognition-artist-search { gap: 8px; }
+.recognition-artist-search input { min-width: 0; }
+.recognition-artist-match { flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; overflow-wrap: anywhere; }
+.recognition-artist-match small:empty { display: none; }
+.recognition-status:empty { display: none; }
+[data-mic-help] > div { min-width: 0; }
+[data-mic-help] p { margin: 0 0 8px; }
+[data-browser-link] { width: 100%; margin-top: 8px; }
+.recognition-history { list-style: none; padding: 0; margin: 0 0 12px; }
+.recognition-history li + li { border-top: 1px solid var(--line); }
+.recognition-history-song { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 48px; background: transparent; border: 0; border-radius: 6px; color: inherit; font: inherit; text-align: left; padding: 10px; cursor: pointer; }
+.recognition-history-song:hover, .recognition-history-song:focus-visible { background: var(--accent-soft); }
+.recognition-history-song span { display: grid; gap: 3px; overflow-wrap: anywhere; }
+[data-history-back] { margin-bottom: 16px; }
 #search .drop { position: absolute; top: 40px; left: 0; right: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); max-height: 420px; overflow: auto; display: none; }
 #search .drop a { display: flex; gap: 10px; align-items: center; padding: 8px 12px; color: var(--text); }
 #search .drop a:hover, #search .drop a.sel { background: var(--accent-soft); text-decoration: none; }

@@ -131,16 +131,19 @@ page(/^\/usenet\?term=(.*)$/, async (m,el,refresh)=>{
   }catch(error){if(el.isConnected)$('#usenet-results',el).innerHTML='<div class="notice warn">'+esc(error.message)+'</div>';}
 });
 
-page(/^\/add(?:\?term=(.*))?$/, async (m, el) => {
+page(/^\/add(?:\?(.*))?$/, async (m, el) => {
+  const params = new URLSearchParams(m[1]);
   el.innerHTML = '<div class="page"><h1>Add New Artist</h1><div class="row" style="max-width:760px"><input type="search" id="addq" placeholder="Artist name, or mbid:… (MusicBrainz id)" style="font-size:16px;padding:11px 14px"><button class="btn primary" data-act="add-search">' + icon('search', 16) + ' Search</button></div>' +
     '<div class="help dim" style="margin-top:6px">Searches MusicBrainz. Tip: albums are filtered by the metadata profile you choose (e.g. studio albums only).</div><div id="addres" style="margin-top:20px"></div></div>';
   const q = $('#addq', el);
+  if (params.has('album')) q.dataset.albumChoice = params.get('album');
   q.addEventListener('keydown', e => { if (e.key === 'Enter') ACT['add-search'](); });
-  if (m[1]) { q.value = decodeURIComponent(m[1]); ACT['add-search'](); } else q.focus();
+  if (params.get('term')) { q.value = params.get('term'); ACT['add-search'](); } else q.focus();
 });
 let addSearchRequest = 0;
 ACT['add-search'] = async () => {
   const t = $('#addq').value.trim(); if (!t) return;
+  const albumChoice = libraryOnly() ? undefined : $('#addq').dataset.albumChoice;
   const box = $('#addres');
   const request = ++addSearchRequest;
   box.innerHTML = '<div class="loading">Searching MusicBrainz</div>';
@@ -157,9 +160,18 @@ ACT['add-search'] = async () => {
     '<div style="flex:1;min-width:0"><b style="font-size:16px">' + esc(a.name) + '</b> ' + (a.disambiguation ? '<span class="muted">(' + esc(a.disambiguation) + ')</span>' : '') +
     '<div class="muted small">' + [a.type, a.country, a.begin ? 'since ' + a.begin.slice(0, 4) : ''].filter(Boolean).map(esc).join(' · ') + ' · <a href="https://musicbrainz.org/artist/' + a.mbid + '" target="_blank" rel="noopener">MusicBrainz</a></div></div>' +
     '<span class="pill" title="Search relevance">' + a.score + '%</span>' +
-    (a.in_library ? '<a class="btn" href="#/artist/' + a.in_library + '">' + icon('check', 16) + ' In library</a>' : '<button class="btn primary" data-act="add-open" data-i="' + i + '">' + icon('add', 16) + ' Add</button>') + '</div>').join('') + '</div>';
+    (a.in_library && albumChoice === undefined ? '<a class="btn" href="#/artist/' + a.in_library + '">' + icon('check', 16) + ' In library</a>' :
+      '<button class="btn primary" data-act="add-open" data-i="' + i + '">' + icon('add', 16) + (albumChoice === undefined ? ' Add' : ' Choose album…') + '</button>') + '</div>').join('') + '</div>';
 };
-ACT['add-open'] = b => addArtistModal(window._addres[+b.dataset.i]);
+ACT['add-open'] = b => {
+  const artist = window._addres[+b.dataset.i];
+  const albumChoice = libraryOnly() ? undefined : $('#addq').dataset.albumChoice;
+  if (artist.in_library && albumChoice !== undefined) {
+    return artistDownloadChoices({id: artist.in_library, name: artist.name}, 'albums',
+      () => { location.hash = '#/artist/' + artist.in_library; }, {filter: albumChoice});
+  }
+  return addArtistModal(artist, {albumChoice});
+};
 function addArtistModal(a, opts) {
   opts = Object.assign({}, opts || {});
   if (libraryOnly()) opts.browseOnly = true;
@@ -173,13 +185,24 @@ function addArtistModal(a, opts) {
     { k: 'metadata_profile_id', label: 'Metadata profile', type: 'select', options: S.mprofiles.map(p => [p.id, p.name]), def: last.metadata_profile_id || S.mprofiles[0].id, help: 'Decides which release types count as albums (studio, EPs, live, compilations…).' },
     { k: 'search', label: 'Start search for missing albums', type: 'checkbox', def: true }
   ];
+  if (!opts.browseOnly && opts.albumChoice !== undefined) {
+    const mode = fields.find(field => field.k === 'add_mode');
+    mode.def = 'albums';
+    mode.options = [['albums', 'Choose an album']];
+    mode.help = 'Review the album before starting a search.';
+  }
   if (opts.browseOnly) {
     for (let i = fields.length - 1; i >= 0; i--) {
       if (['add_mode', 'monitor_new', 'search'].includes(fields[i].k)) fields.splice(i, 1);
     }
   }
-  const m = modal('Add ' + esc(a.name), '<div class="row" style="margin-bottom:16px"><img src="' + B + '/api/v1/mediacover/lookup?name=' + encodeURIComponent(a.name) + '" style="width:80px;height:80px;border-radius:8px;object-fit:cover" onerror="this.remove()"><div><b style="font-size:18px">' + esc(a.name) + '</b><div class="muted">' + esc(a.disambiguation || a.type || '') + '</div></div></div>' + formHtml(fields) +
-    (opts.browseOnly ? '' : '<details style="margin-top:16px"><summary>Advanced: monitoring rules</summary>' + formHtml([
+  const settings = formHtml(fields);
+  const recognitionOptions = opts.recognition ? '<p>' + (opts.browseOnly
+    ? 'Save this artist and load their discography for browsing. Downloads stay off until you choose music to get.'
+    : 'Add this artist, then confirm the album to search for.') + '</p>' +
+    '<details><summary>Music folder and profiles</summary>' + settings + '</details>' : settings;
+  const m = modal('Add ' + esc(a.name), '<div class="row" style="margin-bottom:16px"><img src="' + B + '/api/v1/mediacover/lookup?name=' + encodeURIComponent(a.name) + '" style="width:80px;height:80px;border-radius:8px;object-fit:cover" onerror="this.remove()"><div><b style="font-size:18px">' + esc(a.name) + '</b><div class="muted">' + esc(a.disambiguation || a.type || '') + '</div></div></div>' + recognitionOptions +
+    (opts.browseOnly ? '' : '<details' + (opts.recognition ? ' hidden' : ' style="margin-top:16px"') + '><summary>Advanced: monitoring rules</summary>' + formHtml([
       {k:'monitor',label:'Monitor',type:'select',def:'all',options:[['all','All albums'],['future','Future albums only'],['missing','Missing albums'],['existing','Existing albums'],['first','First album'],['latest','Latest album'],['none','None']],help:'Optional limits for the All albums option. Album and song pickers use your explicit selections instead.'}
     ]) + '</details>'), {
     footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>' + icon('add', 16) + ' Add ' + esc(a.name) + '</button>', noFocus: true
@@ -192,7 +215,7 @@ function addArtistModal(a, opts) {
       $('#f_monitor_new', m).disabled = picking;
       $('#f_monitor_new', m).value = picking ? 'none' : 'all';
       $('#f_monitor', m).disabled = picking;
-      m.querySelector('[data-ok]').textContent = picking ? 'Add and choose' : 'Add ' + a.name;
+      m.querySelector('[data-ok]').textContent = picking ? (opts.recognition ? 'Continue to album' : 'Add and choose') : 'Add ' + a.name;
     };
     $('#f_add_mode', m).onchange = updateChoice;
     updateChoice();
@@ -205,7 +228,8 @@ function addArtistModal(a, opts) {
       const r = opts.path ? await POST('/libraryimport', Object.assign(body, { path: opts.path })) : await POST('/artist', body);
       closeModal(m); toast('Added ' + a.name + ' — fetching the discography'); S.artists = null;
       const finish = () => { if (opts.done) opts.done(r); else location.hash = '#/artist/' + r.id; };
-      if (!opts.browseOnly && ['albums', 'songs'].includes(v.add_mode)) artistDownloadChoices(r, v.add_mode, finish);
+      if (!opts.browseOnly && ['albums', 'songs'].includes(v.add_mode)) artistDownloadChoices(r, v.add_mode, finish,
+        {filter: opts.albumChoice, suggestedAlbum: opts.recognition ? opts.albumChoice : undefined});
       else finish();
     } catch (err) { button.disabled = false; toast(err.message, 'err'); }
   };
@@ -227,7 +251,7 @@ function artistDownloadChoices(added, mode, finish, state) {
   const selected = state.selected || new Set();
   state.selected = selected;
   const m = modal('Choose ' + (mode === 'songs' ? 'songs from an album' : 'albums') + ' · ' + esc(added.name),
-    '<p>' + (mode === 'songs' ? 'Artist added for browsing. Pick an album, then choose songs and review releases. Whole albums and new releases stay unmonitored.' : 'Artist added. Choose what you want below. Albums you leave unchecked stay unmonitored, and new albums will not be added automatically.') + '</p><div id="add-album-choices" class="loading">Fetching albums and tracklists from MusicBrainz…</div>', {
+    '<p>' + (mode === 'songs' ? 'Artist added for browsing. Pick an album, then choose songs and review releases. Whole albums and new releases stay unmonitored.' : state.existingArtist ? 'Confirm which albums you want to monitor or search for.' : 'Artist added. Choose what you want below. Albums you leave unchecked stay unmonitored, and new albums will not be added automatically.') + '</p><div id="add-album-choices" class="loading">Fetching albums and tracklists from MusicBrainz…</div>', {
       cls: 'wide', footer: '<button class="btn" data-close>Done</button>',
       onClose: () => { clearTimeout(timer); finish(); }
     });
@@ -290,6 +314,11 @@ function artistDownloadChoices(added, mode, finish, state) {
       $('#add-album-filter', m).oninput = render;
       $('#add-album-filter', m).value = state.filter || '';
       if (mode === 'albums') {
+        if (state.suggestedAlbum) {
+          const exact = artist.albums.filter(album => album.title.trim().toLowerCase() === state.suggestedAlbum.trim().toLowerCase());
+          if (exact.length === 1) selected.add(exact[0].id);
+          state.suggestedAlbum = undefined;
+        }
         $('#add-albums-search', m).checked = state.search !== false;
         $('#add-albums-all', m).onclick = () => { visible().forEach(al => selected.add(al.id)); render(); };
         $('#add-albums-clear', m).onclick = () => { selected.clear(); render(); };
@@ -298,7 +327,7 @@ function artistDownloadChoices(added, mode, finish, state) {
           try {
             const ids = [...selected];
             await PUT('/album/monitor', {ids, monitored:true});
-            await PUT('/artist/' + added.id, {monitored:true, monitor_new:'none'});
+            await PUT('/artist/' + added.id, {monitored:true});
             if ($('#add-albums-search', m).checked) {
               for (const id of ids) await POST('/command', {name:'AlbumSearch', album_id:id});
             }

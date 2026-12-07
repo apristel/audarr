@@ -136,6 +136,9 @@ jobs:
       - name: Smoke test packaged application
         shell: bash
         run: |
+          docker run --rm "ghcr.io/apristel/audarr:$VERSION" songrec audio-file-to-recognized-song --help
+          docker run --rm "ghcr.io/apristel/audarr:$VERSION" ffmpeg -version
+          docker run --rm "ghcr.io/apristel/audarr:$VERSION" python -c 'from audarr import recognition; assert all(recognition.tools())'
           docker run --rm "ghcr.io/apristel/audarr:$VERSION" python -c 'import io,qrcode; b=io.BytesIO(); qrcode.make("Audarr QR smoke test").save(b,format="PNG"); assert b.getvalue().startswith(bytes.fromhex("89504e470d0a1a0a"))'
           docker run --rm "ghcr.io/apristel/audarr:$VERSION" python -c 'from pathlib import Path; assert Path("web/AudarrSyncSetup.exe").stat().st_size > 1000000; assert Path("web/audarrsync-0.1.0-py3-none-any.whl").stat().st_size > 10000'
           docker run --rm "ghcr.io/apristel/audarr:$VERSION" python -c 'from audarr import youtube_oauth, youtube_readonly, artwork; import ytmusicapi, mutagen; from PIL import Image; import io; b=io.BytesIO(); Image.new("RGB",(10,10)).save(b,format="PNG"); assert artwork.normalize(b.getvalue())[1]==(10,10); from audarr.config import VERSION; print(VERSION)'

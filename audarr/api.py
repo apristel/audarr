@@ -190,7 +190,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('X-Content-Type-Options', 'nosniff')
-        if self._path() in ('/login', '/api/v1/login') or self._path().startswith('/api/v1/security/two-factor'):
+        path = self._path()
+        if path in ('/login', '/api/v1/login') or path.startswith(('/api/v1/security/two-factor',
+                                                                 '/api/v1/music/identify/history')):
             self.send_header('Cache-Control', 'no-store')
         for k, v in (headers or {}).items():
             self.send_header(k, v)
@@ -297,6 +299,8 @@ class Handler(BaseHTTPRequestHandler):
             if audio and method == 'GET':
                 from . import playback
                 return playback.stream(self, int(audio[1]))
+            if path == '/api/v1/music/identify' and method == 'POST':
+                return self._identify_song()
             for m, rx, fn in ROUTES:
                 if m == method:
                     mt = rx.match(path[len('/api/v1'):])
@@ -326,6 +330,48 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             L.error('API error %s %s: %s\n%s', method, path, e, traceback.format_exc(limit=6))
             return self._send(500, {'error': 'Internal error: %s' % e})
+
+    def _identify_song(self):
+        from . import recognition
+
+        length = _int(self.headers.get('Content-Length'), 0)
+        audio_format = recognition.FORMATS.get(self.headers.get_content_type())
+        if self.headers.get('Transfer-Encoding') or length <= 0 or length > recognition.MAX_BYTES or not audio_format:
+            self.close_connection = True
+            if length > recognition.MAX_BYTES:
+                raise ApiError(413, 'The recording is too large. Try a shorter sample.')
+            if not audio_format:
+                raise ApiError(415, 'This browser’s audio format is unsupported.')
+            raise ApiError(400, 'A microphone recording is required.')
+        ffmpeg, songrec = recognition.tools()
+        if not ffmpeg or not songrec:
+            self.close_connection = True
+            raise ApiError(503, 'Song recognition requires FFmpeg and SongRec on the Audarr server.')
+        if not recognition.SLOTS.acquire(blocking=False):
+            self.close_connection = True
+            raise ApiError(429, 'Song recognition is busy. Try again in a moment.')
+        try:
+            previous_timeout = self.connection.gettimeout()
+            self.connection.settimeout(10)
+            try:
+                sample = self.rfile.read(length)
+            except TimeoutError as error:
+                self.close_connection = True
+                raise ApiError(408, 'The recording took too long to upload.') from error
+            finally:
+                self.connection.settimeout(previous_timeout)
+            if len(sample) != length:
+                self.close_connection = True
+                raise ApiError(400, 'The recording upload was incomplete.')
+            track = recognition.identify(sample, audio_format, ffmpeg, songrec)
+            if track:
+                recognition.save_match(track)
+            return self._send(200, {'track': track, 'matches': recognition.library_matches(track) if track else []},
+                              headers={'Cache-Control': 'no-store'})
+        except recognition.RecognitionError as error:
+            raise ApiError(error.status, str(error)) from error
+        finally:
+            recognition.SLOTS.release()
 
     def _rip_agent(self, method, path, query):
         from . import ripping
@@ -1032,6 +1078,38 @@ def trackfile_delete(h, q, b):
 
 
 # ================================================================== songs / browse-only external libraries
+@route('GET', '/music/identify')
+def music_identify_status(h, q, b):
+    from . import recognition
+    return {'available': all(recognition.tools()), 'capture_seconds': recognition.CAPTURE_SECONDS}
+
+
+@route('GET', '/music/identify/history')
+def music_identify_history(h, q, b):
+    from . import recognition
+
+    before = q.get('before')
+    if before is None:
+        return recognition.history()
+    if not re.fullmatch(r'[0-9]{1,19},[0-9]{1,19}', before):
+        raise ApiError(400, 'Invalid song history cursor.')
+    cursor = tuple(map(int, before.split(',')))
+    if any(value >= 2**63 for value in cursor):
+        raise ApiError(400, 'Invalid song history cursor.')
+    return recognition.history(cursor)
+
+
+@route('GET', '/music/identify/history/{match_id}')
+def music_identify_history_match(h, q, b, match_id):
+    from . import recognition
+
+    match_id = _int(match_id, 0)
+    track = recognition.saved_match(match_id) if 0 < match_id < 2**63 else None
+    if not track:
+        raise ApiError(404, 'Song history entry not found.')
+    return {'track': track, 'matches': recognition.library_matches(track)}
+
+
 @route('GET', '/discover')
 def discover_feed(h, q, b):
     return discover.feed()

@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 SCHEMA = [
     # ---- v1
@@ -186,6 +186,18 @@ SCHEMA = [
     # ---- v19: distinguish receive-only sync computers from music-sharing buddies
     """
     ALTER TABLE buddies ADD COLUMN kind TEXT NOT NULL DEFAULT 'buddy';
+    """,
+    # ---- v20: song recognition history, without recordings or fingerprints
+    """
+    CREATE TABLE IF NOT EXISTS song_recognition_history (
+        id INTEGER PRIMARY KEY,
+        artist TEXT NOT NULL, title TEXT NOT NULL, album TEXT NOT NULL,
+        artist_key TEXT NOT NULL, title_key TEXT NOT NULL,
+        identified_at INTEGER NOT NULL,
+        UNIQUE (artist_key, title_key)
+    );
+    CREATE INDEX IF NOT EXISTS song_recognition_recent
+        ON song_recognition_history (identified_at DESC, id DESC);
     """,
 ]
 

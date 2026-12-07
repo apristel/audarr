@@ -14,10 +14,11 @@ function chooseSongs(songs, title, options) {
   options = options || {};
   const queued = options.queued || new Set();
   const selected = new Set(options.selectedIds || []);
-  const m = modal('Choose songs · ' + esc(title),
-    '<p class="muted">Select the songs you want, then find available releases. Nothing downloads until you choose a release. This does not turn on monitoring.</p>' +
+  const m = modal((options.single ? 'Choose a song · ' : 'Choose songs · ') + esc(title),
+    '<p class="muted">' + (options.single ? 'Confirm the song and album, then choose a release. Only the selected song will be imported.' :
+      'Select the songs you want, then find available releases. Nothing downloads until you choose a release. This does not turn on monitoring.') + '</p>' +
     '<input type="search" id="songfilter" placeholder="Filter songs or albums" aria-label="Filter songs or albums">' +
-    '<div class="row wrap" style="margin:12px 0"><button class="btn sm" id="songs-all">Select visible</button><button class="btn sm" id="songs-clear">Clear selection</button><span id="songcount" role="status"></span></div><div id="songrows"></div>',
+    '<div class="row wrap" style="margin:12px 0">' + (options.single ? '' : '<button class="btn sm" id="songs-all">Select visible</button><button class="btn sm" id="songs-clear">Clear selection</button>') + '<span id="songcount" role="status"></span></div><div id="songrows"></div>',
     {cls:'xwide', onClose:options.onDone, footer:'<button class="btn" id="songs-back">' + (options.onBack ? esc(options.backLabel || 'Back') : 'Cancel') + '</button><button class="btn primary" id="songs-review" disabled>Find releases</button>'});
   $('#songfilter', m).value = options.filter || '';
   const state = () => ({selectedIds:[...selected],filter:$('#songfilter', m).value,queued});
@@ -28,9 +29,11 @@ function chooseSongs(songs, title, options) {
   const render = () => {
     const rows = visible();
     $('#songrows', m).innerHTML = rows.length ? '<div class="tablewrap"><table class="t"><thead><tr><th></th><th>Song</th><th>Album</th><th>Status</th></tr></thead><tbody>' + rows.map(s =>
-      '<tr><td><input type="checkbox" data-song="' + s.id + '" aria-label="Select ' + esc(s.title) + '" ' + (selected.has(s.id) ? 'checked' : '') + '></td><td><b>' + esc(s.title) + '</b></td><td>' + esc(s.album) + '</td><td>' + (s.track_file_id ? '<span class="pill ok">In library</span>' : '<span class="dim">Missing</span>') + '</td></tr>').join('') + '</tbody></table></div>' :
+      '<tr><td><input ' + (options.single ? 'type="radio" name="recognized-song"' : 'type="checkbox"') +
+      ' data-song="' + s.id + '" aria-label="Select ' + esc(s.title + (options.single && s.album ? ' · ' + s.album : '')) + '" ' + (selected.has(s.id) ? 'checked' : '') + '></td><td><b>' + esc(s.title) + '</b></td><td>' + esc(s.album) + '</td><td>' + (s.track_file_id ? '<span class="pill ok">In library</span>' : '<span class="dim">Missing</span>') + '</td></tr>').join('') + '</tbody></table></div>' :
       '<div class="empty">No songs found. If the artist is still loading, refresh the artist and try again.</div>';
     $$('[data-song]', m).forEach(input => input.onchange = () => {
+      if (options.single) selected.clear();
       input.checked ? selected.add(+input.dataset.song) : selected.delete(+input.dataset.song); update();
     });
     update();
@@ -41,8 +44,10 @@ function chooseSongs(songs, title, options) {
     $('#songs-review', m).textContent = new Set(songs.filter(s => selected.has(s.id)).map(s => s.album_id)).size > 1 ? 'Review selected songs' : 'Find releases';
   };
   $('#songfilter', m).oninput = render;
-  $('#songs-all', m).onclick = () => { visible().forEach(s => selected.add(s.id)); render(); };
-  $('#songs-clear', m).onclick = () => { selected.clear(); render(); };
+  if (!options.single) {
+    $('#songs-all', m).onclick = () => { visible().forEach(s => selected.add(s.id)); render(); };
+    $('#songs-clear', m).onclick = () => { selected.clear(); render(); };
+  }
   $('#songs-back', m).onclick = () => options.onBack ? advanceModal(m, () => options.onBack(state())) : closeModal(m);
   $('#songs-review', m).onclick = async e => {
     const button = e.currentTarget; button.disabled = true;
@@ -505,7 +510,7 @@ function youtubeTracks(el, collection) {
     }
     youtubeFindArtist(track, artist => {
       if (!active()) return;
-      youtubeLoadArtist(artist, async (songs, loading) => {
+      loadArtistSongs(artist, async (songs, loading) => {
         if (!active()) return;
         const refreshed = await GET('/music/collections/' + collection.id);
         if (!active() || !loading.isConnected) return;
@@ -727,10 +732,11 @@ function youtubeFindArtist(track, onArtist, active, {addOnly = false} = {}) {
   if (query.value) search();
 }
 
-function youtubeLoadArtist(artist, onLoaded) {
+function loadArtistSongs(artist, onLoaded, options = {}) {
   let timer;
-  const m = modal('Matching songs · ' + esc(artist.name), '<p>Your playlist selection is saved. Loading albums and tracklists; no downloads are started.</p><div id="yt-match-progress" class="loading">Loading artist…</div>',
-    {cls:'wide',footer:'<button class="btn" data-close>Back to playlist</button>',onClose:() => clearTimeout(timer)});
+  const m = modal(esc(options.title || ('Matching songs · ' + artist.name)),
+    '<p>' + (options.title ? 'Loading the artist’s albums and tracklists.' : 'Your playlist selection is saved. Loading albums and tracklists; no downloads are started.') + '</p><div id="yt-match-progress" class="loading">Loading artist…</div>',
+    {cls:'wide',footer:'<button class="btn" data-close>' + esc(options.cancel || 'Back to playlist') + '</button>',onClose:() => clearTimeout(timer)});
   const load = async () => {
     if (!m.isConnected) return;
     try {

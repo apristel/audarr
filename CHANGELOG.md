@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.18] — 2026-12-07
+
+- **Identify song:** use the microphone beside the search bar to identify nearby music from a short recording. See listening progress, cancel recording by closing the dialog, and retry if the sample does not match.
+- Review the recognized artist, album and song before choosing **Add artist**, **Add album** or **Add song**. Exact song/album suggestions still go through confirmation and release selection; recognition does not automatically download anything. Library Only keeps album/song download actions off.
+- **Song history:** revisit identified songs from the dialog’s History button on any connected device. Repeated artist/title matches move to the top; history stores match details and timestamps, without recordings or fingerprints.
+- Include FFmpeg and SongRec in the Docker image. Recognition decodes audio locally and sends an audio fingerprint through SongRec’s unofficial Shazam interface. HTTPS or localhost and browser microphone permission are required. Windows/source installs need those optional tools installed separately. [Setup and privacy details](https://github.com/apristel/audarr/blob/v0.9.18/docs/song-recognition.md).
+- Handle microphone denial, unsupported recording formats, short/unreadable samples, busy recognition slots, provider failures and timeouts. Limit uploaded recordings to 2 MB, bound concurrent processing, and delete temporary samples after processing.
+- Keep existing artist monitoring choices when adding a recognized album, and add a single-song selection flow that requires choosing the recording and edition.
+
+### Upgrade
+
+Take a normal backup first. The database migrates from schema 19 to 20 to store song-recognition history. Existing libraries, 2FA enrollment and recovery codes, Google connections, buddy connections and API keys are retained. Song recognition starts only when you choose Listen.
+
+Windows 0.9.11+: use **System → Updates**. Windows 0.9.10 or earlier: run the latest installer over the existing installation once, keeping the same folders. Docker: pull `ghcr.io/apristel/audarr:0.9.18` or `:latest` and recreate with the existing mounts.
+
 ## [0.9.17] — 2026-12-05
 
 - Add optional authenticator two-factor authentication under **Settings → General**: confirm the current password, scan a locally generated QR code (or enter its setup key), verify a six-digit code, and save ten single-use recovery codes.
