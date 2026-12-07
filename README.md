@@ -91,7 +91,9 @@ The rest follows from getting the artist right:
 
 - **Identify nearby music:** tap the microphone beside search and listen for up to 15 seconds. Review the match, then choose an artist, album or single song to add through Audarr’s existing pickers.
 - **Keep your discoveries:** open Song history to revisit identified tracks from any of your devices. Recognition never starts downloads automatically.
-- Docker includes FFmpeg and SongRec. Microphone access needs HTTPS or localhost; Windows/source installs require those optional tools separately. [Setup and privacy](docs/song-recognition.md)
+- Docker and the refreshed Windows installer include FFmpeg and SongRec. Microphone access needs HTTPS or localhost; source installs require those tools separately. [Setup and privacy](docs/song-recognition.md)
+
+**Installed the earlier 0.9.18 Windows package?** Run the refreshed [0.9.18 installer](https://github.com/apristel/audarr/releases/download/v0.9.18/AudarrSetup-0.9.18.exe) over your existing installation once to add the recognition tools. Keep the same folders; your settings and library are preserved.
 
 ### Included in 0.9.17
 
@@ -137,7 +139,7 @@ Search result icons no longer overlap headings, and artist search handles older 
 - **Library Only mode** without download nags or automatic release searches.
 - A grouped, customizable sidebar and clickable health messages.
 - Library search across **artists, albums and songs**.
-- **Identify song** from the microphone next to the search bar. Review an artist, album or single song to add. Open **History** in the same dialog to revisit matches saved on your Audarr server. Microphone access needs HTTPS (or localhost). The Docker image includes FFmpeg and SongRec. For other installs, make both commands available on the Audarr server's PATH. SongRec uses an unofficial Shazam interface and needs internet access.
+- **Identify song** from the microphone next to the search bar. Review an artist, album or single song to add. Open **History** in the same dialog to revisit matches saved on your Audarr server. Microphone access needs HTTPS (or localhost). Docker and Windows include FFmpeg and SongRec. For source installs, make both commands available on the Audarr server's PATH. SongRec uses an unofficial Shazam interface and needs internet access.
 - **Explore → Buddy Browser** opens everyone's shared artists immediately, with artwork and source labels. Choose a buddy, open a full artist page, and browse albums and tracks. **Manage → Buddies** holds connections and sharing choices. Search is optional.
 - Cleaner album details, artwork upload/URL previews, and optional **cover embedding** into supported track files.
 - Windows updater recovery, **Restart Audarr**, and desktop/Start menu shortcuts.
@@ -259,7 +261,7 @@ services:
 ```
 
 **Windows:** download **[AudarrSetup.exe](https://github.com/apristel/audarr/releases/latest)** from the latest release
-and run it. Python, FLAC and 7-Zip are bundled — nothing else to install. The installer asks one question:
+and run it. Python, FLAC, 7-Zip, FFmpeg and SongRec are bundled — nothing else to install. The installer asks one question:
 
 - **Start when I sign in** — pick this if your music is on a **network share** (NAS, `\\server\Music`, mapped drive).
 - **Windows service** — runs before anyone signs in, but can only see local disks.

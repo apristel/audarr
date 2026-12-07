@@ -19,12 +19,20 @@ title, album and identification time, without recordings or audio fingerprints.
 - Use a browser that supports microphone recording. If an installed app or embedded
   browser does not prompt for access, open the same Audarr address in your regular
   browser. The dialog provides a copyable link; saved matches remain available in History.
-- The **Docker image includes FFmpeg and SongRec**, ready for recognition.
-- **Windows and source installations need FFmpeg and SongRec installed separately**
+- **Docker and the refreshed Windows installer include FFmpeg and SongRec**, ready for recognition.
+- **Source installations need FFmpeg and SongRec installed separately**
   and accessible to the account running Audarr. Restart Audarr after changing its
-  PATH. `AUDARR_SONGREC` may specify an alternative SongRec executable path. The
-  Windows installer does not bundle these optional recognition tools in this release.
+  PATH. `AUDARR_SONGREC` may specify an alternative SongRec executable path.
 - The Audarr server needs internet access to the recognition service.
+
+## Earlier Windows 0.9.18 installations
+
+The Windows download was refreshed to include recognition tools while retaining
+version 0.9.18. If you installed its earlier package, download and run the refreshed
+[AudarrSetup-0.9.18.exe](https://github.com/apristel/audarr/releases/download/v0.9.18/AudarrSetup-0.9.18.exe)
+over the existing installation once, keeping the same folders. The same-version
+repair may not be offered by the update checker. Settings, 2FA, history and music
+are preserved. New installations include the tools from the start.
 
 ## What is sent
 
