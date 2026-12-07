@@ -2,10 +2,11 @@
 
 ## [0.9.18] — 2026-12-07
 
+- **Windows installer repair:** bundle the official portable SongRec runtime and its included FFmpeg, verify the upstream download checksum, and make both tools available to Audarr automatically. Test installed decoding, offline fingerprint generation and service tool discovery. Windows users no longer need separate recognition-tool installation. If you installed the earlier 0.9.18 Windows package, run the refreshed installer over it once, keeping the same folders. This repair keeps version 0.9.18 and leaves Docker unchanged.
 - **Identify song:** use the microphone beside the search bar to identify nearby music from a short recording. See listening progress, cancel recording by closing the dialog, and retry if the sample does not match.
 - Review the recognized artist, album and song before choosing **Add artist**, **Add album** or **Add song**. Exact song/album suggestions still go through confirmation and release selection; recognition does not automatically download anything. Library Only keeps album/song download actions off.
 - **Song history:** revisit identified songs from the dialog’s History button on any connected device. Repeated artist/title matches move to the top; history stores match details and timestamps, without recordings or fingerprints.
-- Include FFmpeg and SongRec in the Docker image. Recognition decodes audio locally and sends an audio fingerprint through SongRec’s unofficial Shazam interface. HTTPS or localhost and browser microphone permission are required. Windows/source installs need those optional tools installed separately. [Setup and privacy details](https://github.com/apristel/audarr/blob/v0.9.18/docs/song-recognition.md).
+- Include FFmpeg and SongRec in Docker and the repaired Windows installer. Recognition decodes audio locally and sends an audio fingerprint through SongRec’s unofficial Shazam interface. HTTPS or localhost and browser microphone permission are required. Source installs need those optional tools installed separately. [Setup and privacy details](https://github.com/apristel/audarr/blob/main/docs/song-recognition.md).
 - Handle microphone denial, unsupported recording formats, short/unreadable samples, busy recognition slots, provider failures and timeouts. Limit uploaded recordings to 2 MB, bound concurrent processing, and delete temporary samples after processing.
 - Keep existing artist monitoring choices when adding a recognized album, and add a single-song selection flow that requires choosing the recording and edition.
 

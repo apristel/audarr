@@ -72,5 +72,9 @@ foreach($shortcut in @((Join-Path $env:PUBLIC 'Desktop\Audarr.lnk'),(Join-Path $
 }
 & (Join-Path $installDir 'python\python.exe') -c "import io,qrcode; b=io.BytesIO(); qrcode.make('Audarr installer QR smoke test').save(b,format='PNG'); assert b.getvalue().startswith(bytes.fromhex('89504e470d0a1a0a'))"
 if($LASTEXITCODE -ne 0){throw 'Installed authenticator QR generation failed'}
+& (Join-Path $installDir 'python\python.exe') windows/test-recognition-runtime.py (Join-Path $installDir 'tools\songrec')
+if($LASTEXITCODE -ne 0){throw 'Installed Windows recognition runtime failed'}
+$recognition = Invoke-RestMethod "$base/music/identify" -Headers $headers
+if(-not $recognition.available){throw 'Installed Windows service cannot find the bundled recognition tools'}
 Get-Content (Join-Path $dataDir 'logs\installer.log')
 Write-Output "Verified real Windows service update to $version; settings, music and shortcuts preserved."

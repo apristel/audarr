@@ -33,7 +33,7 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
 !define MUI_ICON "stage\audarr.ico"
 !define MUI_UNICON "stage\audarr.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "This installs Audarr, a music collection manager, on this computer.$\r$\n$\r$\nAudarr runs in the background and you use it in your web browser at http://localhost:${PORT}.$\r$\n$\r$\nNothing else needs to be installed: Audarr brings its own Python, FLAC encoder and 7-Zip."
+!define MUI_WELCOMEPAGE_TEXT "This installs Audarr, a music collection manager, on this computer.$\r$\n$\r$\nAudarr runs in the background and you use it in your web browser at http://localhost:${PORT}.$\r$\n$\r$\nAudarr includes Python, FLAC, 7-Zip, FFmpeg and SongRec. No separate song-recognition tools need to be installed."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open Audarr in my browser"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenAudarr

@@ -24,7 +24,8 @@ def seed():
 def _bundled_tools():
     """The Windows build ships flac.exe and 7z.exe in a tools folder next to the app; put it on PATH."""
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for d in (os.path.join(here, 'tools'), os.path.join(os.path.dirname(here), 'tools')):
+    for d in (os.path.join(here, 'tools'), os.path.join(os.path.dirname(here), 'tools'),
+              os.path.join(here, 'tools', 'songrec'), os.path.join(os.path.dirname(here), 'tools', 'songrec')):
         if os.path.isdir(d):
             os.environ['PATH'] = d + os.pathsep + os.environ.get('PATH', '')
 

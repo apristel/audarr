@@ -1,0 +1,31 @@
+Audarr song-recognition runtime for Windows
+
+This directory contains the unmodified contents of the official SongRec 0.8.4
+portable Windows distribution, including its bundled FFmpeg and runtime libraries.
+Audarr invokes the command-line tools and does not install the SongRec GUI as a
+separate application or create SongRec shortcuts.
+
+SongRec: Copyright Marin Moulinier and contributors; GPL-3.0-or-later.
+License text: LICENSE-GPL-3.0.txt
+Corresponding source and Windows packaging/build instructions:
+https://github.com/marin-m/SongRec/tree/0.8.4
+https://github.com/marin-m/SongRec/archive/refs/tags/0.8.4.tar.gz
+Original Windows distribution:
+https://github.com/marin-m/SongRec/releases/tag/0.8.4
+
+FFmpeg 9.1 full build: Copyright the FFmpeg developers and included libraries.
+This upstream build is configured with --enable-gpl and --enable-version3.
+License text: LICENSE-GPL-3.0.txt
+Source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+Upstream Windows build instructions and dependency sources:
+https://github.com/GyanD/codexffmpeg
+https://www.gyan.dev/ffmpeg/builds/
+Run ffmpeg.exe -version and -buildconf for the exact upstream configuration.
+
+The portable runtime also contains its upstream MSYS2/GTK/GLib dependencies,
+translations, schemas and icons. They remain in their original layout so the
+executables can locate their dependencies without machine-wide installation.
+Component licensing and sources: https://packages.msys2.org/
+SongRec's build script lists the bundled packages and packaging steps above.
+
+Audarr source and packaging: https://github.com/apristel/audarr

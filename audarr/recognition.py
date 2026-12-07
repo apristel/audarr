@@ -40,6 +40,7 @@ def identify(sample, audio_format, ffmpeg, songrec):
              '-map', '0:a:0', '-t', str(CAPTURE_SECONDS), '-ac', '1', '-ar', '16000',
              '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'],
             input=sample, capture_output=True, timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RecognitionError(503, 'Audio processing is temporarily unavailable. Try again.') from error
@@ -66,6 +67,7 @@ def identify(sample, audio_format, ffmpeg, songrec):
                 result = subprocess.run(
                     [songrec, 'audio-file-to-recognized-song', str(clip)],
                     stdin=subprocess.DEVNULL, capture_output=True, timeout=min(20, remaining),
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
                 )
                 if result.returncode:
                     raise ValueError('SongRec returned an error')
