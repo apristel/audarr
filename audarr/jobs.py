@@ -31,7 +31,7 @@ TASKS = {
     'UpdateCheck': (1440, 'Check GitHub for a newer Audarr (Settings > General can turn this off)'),
     'BuddySync': (15, 'Copy new music from buddies with BuddySync explicitly enabled'),
 }
-DOWNLOAD_COMMANDS = {'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'AlbumSearch', 'ArtistSearch'}
+DOWNLOAD_COMMANDS = {'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'AlbumSearch', 'ArtistSearch', 'PluginDownload', 'SoulseekDownload'}
 UNIQUE = {'OrganizeAll', 'OrganizeArtist', 'CheckDownloads', 'RssSync', 'MissingAlbumSearch', 'RefreshAllArtists', 'RescanLibrary', 'Housekeeping',
           'Backup', 'RefreshArtist', 'AlbumSearch', 'ArtistSearch', 'UpdateCheck', 'BuddyTransfer', 'BuddyArtistCopy', 'LibraryHealthScan', 'BuddySync'}
 
@@ -58,7 +58,9 @@ def enqueue(name, body=None, trigger='manual'):
 
 def _claim(buddy=None):
     with db.tx() as c:
-        lane = '' if buddy is None else " AND name%s'BuddyTransfer'" % ('=' if buddy else '!=')
+        lane = ('' if buddy is None else " AND name='PluginDownload'" if buddy == 'plugin' else
+                " AND name='SoulseekDownload'" if buddy == 'soulseek' else
+                " AND name='BuddyTransfer'" if buddy else " AND name NOT IN ('BuddyTransfer','PluginDownload','SoulseekDownload')")
         r = c.execute("SELECT * FROM commands WHERE status='queued'" + lane + " ORDER BY "
                       "CASE name WHEN 'CheckDownloads' THEN 0 WHEN 'AlbumSearch' THEN 1 WHEN 'RefreshArtist' THEN 2 ELSE 3 END, id "
                       "LIMIT 1").fetchone()
@@ -89,7 +91,9 @@ def _execute(cmd):
     try:
         if not fn:
             raise ValueError('unknown command %s' % cmd['name'])
-        res = {'skipped': 'Library Only mode'} if config.library_only() and cmd['name'] in DOWNLOAD_COMMANDS else fn(**db.jload(cmd['body'], {}))
+        # Provider handlers must update their durable download row when a queued
+        # download becomes disabled; silently completing its command strands it.
+        res = {'skipped': 'Library Only mode'} if config.library_only() and cmd['name'] in DOWNLOAD_COMMANDS - {'PluginDownload','SoulseekDownload'} else fn(**db.jload(cmd['body'], {}))
         msg = _summ(res)
         db.update('commands', cmd['id'], {'status': 'completed', 'ended': time.time(), 'message': msg})
     except Exception as e:
@@ -186,6 +190,8 @@ def start():
         threading.Thread(target=_worker, daemon=True).start()
     # Large remote copies must not occupy the workers that check/import NZB downloads.
     threading.Thread(target=_worker, args=(True,), daemon=True, name='buddy-transfers').start()
+    threading.Thread(target=_worker, args=('plugin',), daemon=True, name='plugin-downloads').start()
+    threading.Thread(target=_worker, args=('soulseek',), daemon=True, name='soulseek-downloads').start()
     threading.Thread(target=_scheduler, daemon=True).start()
 
 
@@ -324,11 +330,34 @@ def _organize_all():
 
 
 @handler('ManualImport')
-def _manual_import(album_id, path, force=True):
+def _manual_import(album_id, path, force=True, file_matches=None):
     from . import importer
     from .util import last_part
-    r = importer.import_album(album_id, path, last_part(path), force=force)
+    r = importer.import_album(album_id, path, last_part(path), force=force, file_matches=file_matches)
     return {'imported': r['imported'], 'folder': r['folder']}
+
+
+@handler('MatchedImport')
+def _matched_import(download_id, file_matches):
+    from . import search
+    d = db.q1('SELECT * FROM downloads WHERE id=?', (download_id,))
+    if not d or d['status'] != 'importing':
+        return {'skipped':'download no longer waiting for import'}
+    row, cli = search.clients.get(d['client_id'])
+    return search._import(d, d['output_path'], cli if config.get('download')['remove_completed'] else None,
+                          file_matches=file_matches)
+
+
+@handler('PluginDownload')
+def _plugin_download(download_id):
+    from . import download_plugins
+    return download_plugins.download(download_id)
+
+
+@handler('SoulseekDownload')
+def _soulseek_download(download_id):
+    from . import soulseek
+    return soulseek.start(download_id)
 
 
 @handler('UpdateCheck')

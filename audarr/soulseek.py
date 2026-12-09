@@ -1,0 +1,246 @@
+"""slskd search/download integration; completed files stay in a dedicated shared spool."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import shutil
+import threading
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from . import config, db, importer, jobs, quality, song_import
+from .util import HttpError, http, inside, norm, tokens
+
+_search_slots=threading.BoundedSemaphore(2)
+_check_lock=threading.Lock()
+_state_cache=(0,[])
+
+
+def settings():
+    try:
+        with open(config.path('soulseek.json')) as stream:return json.load(stream)
+    except FileNotFoundError:return {'enabled':False,'url':'','api_key':'','download_path':''}
+
+
+def configure(body):
+    old=settings();url=str(body.get('url',old.get('url',''))).rstrip('/')
+    u=urlsplit(url)
+    if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.query or u.fragment:
+        raise ValueError('Enter the slskd HTTP or HTTPS address without credentials')
+    path=str(body.get('download_path',old.get('download_path','')))
+    if not os.path.isabs(path):raise ValueError('Enter the completed-download directory as Audarr sees it')
+    if any(inside(path,r['path']) or inside(r['path'],path) for r in db.q('SELECT path FROM root_folders')):
+        raise ValueError('The Soulseek spool must be outside your library root folders')
+    value={'enabled':bool(body.get('enabled',old.get('enabled',False))),'url':url,
+           'api_key':body.get('api_key') or old.get('api_key',''),'download_path':path}
+    if not value['api_key']:raise ValueError('Enter a slskd API key with read/write access')
+    target=config.path('soulseek.json');temporary=target+'.tmp'
+    with open(temporary,'w') as stream:json.dump(value,stream)
+    os.chmod(temporary,0o600);os.replace(temporary,target)
+    return status()
+
+
+def _api(path,body=None,method=None):
+    s=settings()
+    if not s.get('enabled'):raise ValueError('Enable Soulseek in Settings > Download Clients first')
+    return http(s['url']+'/api/v0'+path,data=body,method=method,headers={'X-API-Key':s['api_key']},timeout=25)
+
+
+def status(live=False):
+    s=settings();result={k:s.get(k) for k in ('enabled','url','download_path')}
+    result.update(api_key_set=bool(s.get('api_key')),available=bool(s.get('enabled') and not config.library_only()))
+    if live and s.get('enabled'):
+        data=_api('/application')
+        result.update(connected=bool(data.get('server',{}).get('isLoggedIn')),username=data.get('user',{}).get('username'))
+    return result
+
+
+def owns(d):return str(d.get('download_id') or '').startswith('soulseek:')
+
+
+def _allowed():
+    if config.library_only():raise ValueError('Downloads are off in Library Only mode')
+    if not settings().get('enabled'):raise ValueError('Soulseek is not enabled')
+
+
+def _sign(value):
+    raw=json.dumps(value,separators=(',',':')).encode()
+    signature=hmac.new(config.get('host')['session_secret'].encode(),raw,hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(signature+raw).decode()
+
+
+def _offer(token,track_id):
+    try:
+        if not isinstance(token,str) or len(token)>16000:raise ValueError()
+        raw=base64.urlsafe_b64decode(token);signature,payload=raw[:32],raw[32:]
+        expected=hmac.new(config.get('host')['session_secret'].encode(),payload,hashlib.sha256).digest()
+        if not hmac.compare_digest(expected,signature):raise ValueError()
+        item=json.loads(payload)
+        if item['track_id']!=track_id or item['expires']<time.time():raise ValueError()
+        return item
+    except (ValueError,KeyError,TypeError):raise ValueError('Soulseek source expired or changed; search again') from None
+
+
+def find_sources(track_id):
+    _allowed()
+    track=db.q1('''SELECT t.*,ar.name artist,al.title album FROM tracks t JOIN albums al ON al.id=t.album_id
+                    JOIN artists ar ON ar.id=al.artist_id WHERE t.id=?''',(track_id,))
+    if not track:raise ValueError('Song no longer exists')
+    if not _search_slots.acquire(blocking=False):raise ValueError('Soulseek searches are busy; try again shortly')
+    sid=str(uuid.uuid4())
+    try:
+        # slskd forwards this to Soulseek.NET in milliseconds, despite older
+        # OpenAPI text describing seconds. Ten milliseconds silently loses peers.
+        _api('/searches',{'id':sid,'searchText':track['artist']+' '+track['title'],'searchTimeout':10000,'fileLimit':1000,'responseLimit':100})
+        for _ in range(11):
+            time.sleep(1)
+            state=_api('/searches/'+sid)
+            if state.get('isComplete') or any(x in str(state.get('state','')).lower() for x in ('completed','cancelled','errored')):break
+        responses=_api('/searches/'+sid+'/responses') or []
+        if isinstance(responses,dict):responses=responses.get('responses',[])
+        candidates=[];seen=set()
+        for response in responses:
+            username=response.get('username') or ''
+            for file in response.get('files') or []:
+                filename=file.get('filename') or '';extension=os.path.splitext(filename)[1].lower();size=file.get('size') or 0
+                if file.get('isLocked') or extension not in config.get('media')['allowed_extensions'] or not 0<size<=512*1024*1024:continue
+                if not username or (username,filename) in seen:continue
+                seen.add((username,filename));attrs={str(a.get('type')):a.get('value') for a in file.get('attributes') or []}
+                searchable=norm(filename);stem=os.path.splitext(filename.replace('\\','/').rsplit('/',1)[-1])[0]
+                title_ok=norm(track['title']) in norm(stem);artist_ok=all(t in set(tokens(filename)) for t in tokens(track['artist']))
+                duration=attrs.get('Length') or file.get('length');score=(50 if title_ok else 0)+(30 if artist_ok else 0)+(10 if response.get('hasFreeUploadSlot') else 0)
+                if not title_ok or not artist_ok:continue
+                if track.get('duration') and duration:score+=10 if abs(track['duration']-float(duration))<=8 else -35
+                offer={'track_id':track_id,'username':username,'filename':filename,'size':size,'search_id':sid,'expires':time.time()+3600}
+                qid=quality.from_file(extension,attrs.get('BitDepth') or file.get('bitDepth'),attrs.get('BitRate') or file.get('bitRate'),False,None)
+                candidates.append({'token':_sign(offer),'title':stem,'username':username,'size':size,'quality':quality.title(qid),
+                                   'duration':duration,'score':score,'suggested':score>=95})
+        candidates.sort(key=lambda x:(-x['score'],-x['size']))
+        return {'candidates':candidates[:30]}
+    finally:
+        try:_api('/searches/'+sid,method='DELETE')
+        except Exception:pass
+        _search_slots.release()
+
+
+def queue_batch(items):
+    _allowed()
+    if not isinstance(items,list) or not 1<=len(items)<=5000:raise ValueError('Choose between 1 and 5,000 songs')
+    prepared=[]
+    for item in items:
+        if not isinstance(item,dict) or type(item.get('track_id')) is not int:raise ValueError('Choose a destination song')
+        offer=_offer(item.get('token'),item['track_id'])
+        track=db.q1('''SELECT t.*,a.artist_id,f.path file_path FROM tracks t JOIN albums a ON a.id=t.album_id
+                       LEFT JOIN track_files f ON f.id=t.track_file_id WHERE t.id=?''',(item['track_id'],))
+        if not track:raise ValueError('A selected song no longer exists')
+        prepared.append((track,offer))
+    queued=[];skipped=[]
+    with db.tx() as c:
+        active=list(c.execute("SELECT selected_tracks FROM downloads WHERE download_id LIKE 'soulseek:%' AND status IN ('queued','downloading','completed','importing','blocked')"))
+        targets={t.get('id') for r in active for t in db.jload(r['selected_tracks'],[]) if isinstance(t,dict)}
+        if len(active)+len(prepared)>5000:raise ValueError('Soulseek queue is full; wait for existing transfers')
+        for track,offer in prepared:
+            if track['id'] in targets or (track.get('file_path') and os.path.isfile(track['file_path'])):
+                skipped.append({'track_id':track['id'],'reason':'Already in library or Activity'});continue
+            track.pop('file_path',None);identifier=str(uuid.uuid4())
+            did=c.execute('''INSERT INTO downloads(album_id,artist_id,download_id,title,indexer,status,added,updated,guid,selected_tracks,size)
+                             VALUES(?,?,?,?,?,'queued',?,?,?,?,?)''',(track['album_id'],track['artist_id'],'soulseek:'+identifier,
+                             track['title'],'Soulseek',db.now(),db.now(),db.json_dumps(offer),db.json_dumps([track]),offer['size'])).lastrowid
+            c.execute("INSERT INTO commands(name,body,status,queued,trigger) VALUES(?,?,'queued',?,'manual')",('SoulseekDownload',db.json_dumps({'download_id':did}),db.now()))
+            queued.append({'id':did,'track_id':track['id']});targets.add(track['id'])
+    jobs._wake.set();return {'queued':queued,'skipped':skipped}
+
+
+def start(download_id):
+    d=db.q1('SELECT * FROM downloads WHERE id=?',(download_id,))
+    if not d or not owns(d) or d['status'] not in ('queued','downloading'):return {'skipped':True}
+    try:
+        _allowed();offer=db.jload(d['guid']);identifier=d['download_id'].split(':',1)[1]
+        try:batch=_api('/transfers/downloads/batches/'+identifier)
+        except HttpError as error:
+            if error.status!=404:raise
+            response=_api('/transfers/downloads/batches',{'id':identifier,'username':offer['username'],
+                'files':[{'filename':offer['filename'],'size':offer['size']}],
+                'options':{'destination':'audarr/'+identifier,'externalId':'audarr-'+str(d['id'])}})
+            batch=response.get('batch') or {}
+            if response.get('failures') or not batch.get('transfers'):raise ValueError('Peer rejected the Soulseek download; try another source')
+        with db.tx() as c:c.execute("UPDATE downloads SET status='downloading',status_message='Queued with Soulseek peer',updated=? WHERE id=? AND status IN ('queued','downloading')",(db.now(),d['id']))
+        return {'queued':True}
+    except Exception as error:
+        with db.tx() as c:c.execute("UPDATE downloads SET status='blocked',status_message=?,updated=? WHERE id=? AND status IN ('queued','downloading')",('Soulseek: '+str(error)[:400],db.now(),d['id']))
+        raise
+
+
+def _flatten(value):
+    if isinstance(value,list):
+        for v in value:yield from _flatten(v)
+    elif isinstance(value,dict):
+        if value.get('batchId') and 'filename' in value and 'state' in value:yield value
+        for v in value.values():
+            if isinstance(v,(dict,list)):yield from _flatten(v)
+
+
+def check_downloads():
+    if not settings().get('enabled') or config.library_only() or not _check_lock.acquire(blocking=False):return
+    try:
+        rows=[d for d in db.q("SELECT * FROM downloads WHERE status IN ('downloading','completed','importing')") if owns(d)]
+        if not rows:return
+        transfers={str(t['batchId']):t for t in _flatten(_api('/transfers/downloads'))}
+        for d in rows:
+            identifier=d['download_id'].split(':',1)[1];transfer=transfers.get(identifier)
+            if d['status']=='importing' and d.get('file_matches'):
+                from . import search
+                search._import(d,d['output_path'],file_matches=db.jload(d['file_matches']));continue
+            if not transfer:continue
+            state=str(transfer.get('state') or '');offer=db.jload(d['guid']);offer['progress']=transfer.get('percentComplete') or 0
+            if 'Succeeded' in state:
+                root=Path(settings()['download_path']).resolve();folder=root/'audarr'/identifier
+                if not folder.is_dir():folder=root/identifier
+                if not inside(str(folder.resolve()),str(root)):raise ValueError('Soulseek destination escaped the configured spool')
+                audio,_,bad=importer.scan_download(str(folder))
+                if bad or len(audio)!=1 or os.path.getsize(audio[0])!=offer['size']:
+                    db.update('downloads',d['id'],{'status':'blocked','status_message':'Soulseek completed, but the expected audio file is missing or changed. Check the download path mapping.','output_path':str(folder)});continue
+                song_import.finish(d,str(folder),audio[0]);continue
+            failed=any(x in state for x in ('Errored','Cancelled','Rejected','Aborted','TimedOut')) and not transfer.get('nextAttemptAt')
+            db.update('downloads',d['id'],{'status':'blocked' if failed else 'downloading','status_message':state[:300],
+                                         'guid':db.json_dumps(offer),'updated':db.now()})
+    finally:_check_lock.release()
+
+
+def cleanup(d):
+    identifier=d['download_id'].split(':',1)[1];uuid.UUID(identifier)
+    root=Path(settings()['download_path']).resolve()
+    for folder in (root/'audarr'/identifier,root/identifier):
+        if folder.is_dir() and not folder.is_symlink() and inside(str(folder.resolve()),str(root)):
+            shutil.rmtree(folder)
+
+
+def cancel(did):
+    d=db.q1('SELECT * FROM downloads WHERE id=?',(did,))
+    if not d or not owns(d):return
+    if d['status']=='importing':raise ValueError('Import is in progress; wait for it to finish')
+    identifier=d['download_id'].split(':',1)[1];offer=db.jload(d['guid'])
+    try:
+        batch=_api('/transfers/downloads/batches/'+identifier)
+        for transfer in batch.get('transfers') or []:
+            _api('/transfers/downloads/'+quote(offer['username'],safe='')+'/'+quote(transfer['id'],safe='')+'?remove=true',method='DELETE')
+    except HttpError as error:
+        if error.status!=404:raise
+    db.update('downloads',did,{'status':'removed','updated':db.now()})
+
+
+def retry(did):
+    d=db.q1('SELECT * FROM downloads WHERE id=?',(did,))
+    if not d or not owns(d):raise ValueError('Soulseek download not found')
+    if d.get('output_path') and os.path.isdir(d['output_path']):
+        audio,_,bad=importer.scan_download(d['output_path'])
+        if len(audio)==1 and not bad:
+            db.update('downloads',did,{'status':'completed'})
+            result=song_import.finish(d,d['output_path'],audio[0]);return {'ok':result.get('ok',False),'reason':result.get('reason')}
+    cancel(did);_allowed()
+    db.update('downloads',did,{'status':'queued','download_id':'soulseek:'+str(uuid.uuid4()),'output_path':None,'updated':db.now()})
+    return {'ok':True,'id':jobs.enqueue('SoulseekDownload',{'download_id':did})}

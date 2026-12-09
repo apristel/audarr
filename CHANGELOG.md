@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.9.19] — 2026-12-09
+
+- **Import the certain ones automatically.** Optional source downloads with matching artist, recording title and actual audio duration enter the library without another confirmation. Missing evidence, changed tracklists and possible live/remix/clean/version differences wait in Activity. Existing equal or better files are kept; automatic import can be turned off.
+- **Soulseek inside Audarr.** Connect a separately running slskd service, search peer files, see quality and size, and queue selected songs from artists or imported playlists. Completed files use a dedicated shared spool outside library roots, with completion and size checks before import. Service credentials stay out of settings responses. Audarr does not configure library sharing automatically.
+- **Optional YouTube download provider.** Install a separate, checksum-verified package from Settings → Download Clients. Windows has a self-contained provider executable; Docker/Linux use a portable package stored in the configuration volume. Google sign-in remains a separate read-only metadata connection; its credentials are never passed to the provider.
+- **Batch songs and entire artists.** Select multiple playlist songs, or use an artist's Choose songs → Select missing songs. Check each album's indexers once, then choose another source for songs without a suitable release. Incomplete searches are not treated as missing releases. Searches never start downloads; duplicate requests and existing library audio are skipped.
+- **Match tracks from a pack.** Manual Import and blocked downloads offer file-to-song mapping. Skip unwanted files and correct track matches without importing the rest of an album pack. Saved choices survive restarts and retries; changed files, duplicate destinations and changed tracklists are blocked before import.
+- Add a [Plugins page](https://apristel.github.io/audarr/plugins.html) with setup instructions and real-world source workflows. Keep provider workers independent of Usenet checks and buddy transfers, and preserve cancellation across late responses and restarts.
+
+### Upgrade
+
+Back up first. The database migrates from schema 20 to 21 to retain reviewed file mappings. Existing library files, monitoring, Google connections, buddies, two-factor enrollment and recovery codes are retained. Both additional music sources are optional and disabled until configured; Library Only keeps acquisition off.
+
+Windows 0.9.11 and newer can use the in-app update. For 0.9.10 and older, run the latest installer over the same installation and data directories once. Docker users can pull `ghcr.io/apristel/audarr:0.9.19` or `:latest` and recreate with the existing mounts. After moving/restoring a server, reconnect providers: Soulseek and Google connection credentials are excluded from normal backups.
+
+Optional YouTube provider packages and their checksums are attached separately to this release. They are not bundled into the standard Audarr installer/image. FFmpeg and SongRec remain included in Windows and Docker.
+
 ## [0.9.18] — 2026-12-07
 
 - **Windows installer repair:** bundle the official portable SongRec runtime and its included FFmpeg, verify the upstream download checksum, and make both tools available to Audarr automatically. Test installed decoding, offline fingerprint generation and service tool discovery. Windows users no longer need separate recognition-tool installation. If you installed the earlier 0.9.18 Windows package, run the refreshed installer over it once, keeping the same folders. This repair keeps version 0.9.18 and leaves Docker unchanged.

@@ -7,7 +7,7 @@ import os
 import secrets
 import threading
 
-VERSION = '0.9.18'
+VERSION = '0.9.19'
 WINDOWS = os.name == 'nt'
 WINDOWS_SERVICE = WINDOWS and os.environ.get('AUDARR_SERVICE') == '1'    # set by AudarrService.xml
 CONFIG_DIR = os.environ.get('AUDARR_CONFIG') or (
@@ -51,6 +51,7 @@ DEFAULTS = {
         'min_track_match': 0.6,                # fraction of expected tracks that must match to import
         'min_tracks_for_album': 3,
     },
+    'download_plugins': {'youtube_enabled': False, 'youtube_command': 'audarr-youtube', 'auto_import_confident': True},
     'search': {
         'min_size_mb': 20, 'max_size_mb': 6000, 'retention_days': 0,
         'rss_interval_min': 30, 'missing_search_interval_h': 12, 'search_on_add': True,

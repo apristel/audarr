@@ -305,10 +305,17 @@ def rss_sync():
 def check_downloads():
     if config.library_only():
         return {'skipped': 'Library Only mode'}
+    from . import soulseek
+    try:soulseek.check_downloads()
+    except Exception as error:L.warning('Soulseek download check: %s',error)
     """Poll clients, import completed downloads, handle failures. Safe to call often."""
     active = db.q("SELECT * FROM downloads WHERE status IN ('queued','downloading','completed','importing')")
     by_client = {}
     for d in active:
+        if str(d.get('download_id') or '').startswith(('plugin:','soulseek:')):
+            continue
+        if d.get('file_matches') and d['status']=='importing':
+            continue  # the durable MatchedImport command owns this batch
         by_client.setdefault(d['client_id'], []).append(d)
     dl = config.get('download')
     for cid, dls in by_client.items():
@@ -342,11 +349,13 @@ def check_downloads():
                 _import(d, path, cli if dl['remove_completed'] else None)
 
 
-def _import(d, path, cli=None, force=False):
+def _import(d, path, cli=None, force=False, file_matches=None):
+    if file_matches is None:
+        file_matches = db.jload(d.get('file_matches'))
     db.update('downloads', d['id'], {'status': 'importing', 'output_path': path, 'updated': db.now()})
     try:
         r = importer.import_album(d['album_id'], path, d['title'], force=force, download_id=d['download_id'],
-                                  selected_tracks=db.jload(d.get('selected_tracks')))
+                                  selected_tracks=db.jload(d.get('selected_tracks')), file_matches=file_matches)
     except importer.ImportBlocked as e:
         db.update('downloads', d['id'], {'status': 'blocked', 'status_message': str(e), 'updated': db.now()})
         db.insert('history', {'date': db.now(), 'event': 'importBlocked', 'artist_id': d['artist_id'],
@@ -367,6 +376,12 @@ def _import(d, path, cli=None, force=False):
         except Exception as e:
             L.warning('could not remove %s from client: %s', d['title'], e)
         importer.delete_download_folder(path, d['title'])          # what the album didn't use (extra discs, nfo…)
+    elif str(d.get('download_id') or '').startswith('plugin:') and config.get('download')['remove_completed']:
+        from . import download_plugins
+        download_plugins.cleanup(d)
+    elif str(d.get('download_id') or '').startswith('soulseek:') and config.get('download')['remove_completed']:
+        from . import soulseek
+        soulseek.cleanup(d)
     notify.send('import', album_id=d['album_id'], title=d['title'], quality=r.get('quality'))
     return {'ok': True, 'result': r}
 
@@ -413,7 +428,10 @@ def queue():
                    WHERE d.status IN ('queued','downloading','completed','importing','blocked') ORDER BY d.id DESC""")
     by_client = {}
     for r in rows:
-        if not config.library_only() and r['status'] in ('queued', 'downloading'):
+        r['download_plugin'] = str(r.get('download_id') or '').startswith(('plugin:','soulseek:'))
+        if str(r.get('download_id') or '').startswith('soulseek:'):
+            r['progress']=(db.jload(r.get('guid'),{}) or {}).get('progress')
+        if not config.library_only() and r['status'] in ('queued', 'downloading') and not r['download_plugin']:
             by_client.setdefault(r['client_id'], []).append(r)
     for cid, rs in by_client.items():
         row, cli = clients.get(cid)
@@ -439,6 +457,21 @@ def remove_from_queue(did, blocklist=False, remove_from_client=True):
     d = db.q1('SELECT * FROM downloads WHERE id=?', (did,))
     if not d:
         return
+    if str(d.get('download_id') or '').startswith('soulseek:'):
+        from . import soulseek
+        if remove_from_client:
+            soulseek.cancel(did);soulseek.cleanup(d)
+        else:db.update('downloads',did,{'status':'removed','updated':db.now()})
+        return
+    if str(d.get('download_id') or '').startswith('plugin:'):
+        from . import download_plugins
+        if d['status']=='importing':
+            raise ValueError('Track import is in progress; wait for it to finish before removing the job')
+        db.update('downloads', did, {'status':'removed','updated':db.now()})
+        download_plugins.cancel(did)
+        if remove_from_client:
+            download_plugins.cleanup(d)
+        return
     if remove_from_client:
         row, cli = clients.get(d['client_id'])
         if cli:
@@ -457,5 +490,14 @@ def retry_import(did, force=False):
     d = db.q1('SELECT * FROM downloads WHERE id=?', (did,))
     if not d:
         raise ValueError('download not found')
+    if str(d.get('download_id') or '').startswith('soulseek:'):
+        if force:raise ValueError('Use Choose tracks for uncertain recordings')
+        from . import soulseek
+        return soulseek.retry(did)
+    if str(d.get('download_id') or '').startswith('plugin:'):
+        if force:
+            raise ValueError('Use Choose tracks to confirm plugin downloads before importing')
+        from . import download_plugins
+        return download_plugins.retry(did)
     row, cli = clients.get(d['client_id'])
     return _import(d, d['output_path'], cli if config.get('download')['remove_completed'] else None, force=force)

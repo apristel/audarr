@@ -16,6 +16,9 @@ function fixture() {
   function element() {return {value:'',checked:false,disabled:false,innerHTML:'',textContent:'',focus(){}};}
   ctx.$=(selector,m)=>m.nodes[selector] || (m.nodes[selector]=element());
   ctx.$$=(selector,m)=>{
+    const batch={'[data-batch-pick]':['batchPick','data-batch-pick'],'[data-batch-url]':['batchUrl','data-batch-url'],'[data-batch-source]':['batchSource','data-batch-source']};
+    if(batch[selector]){const [key,attr]=batch[selector];return m[key]=Array.from(ctx.$('#batch-rows',m).innerHTML.matchAll(new RegExp(attr+'="(\\d+)"','g')),match=>({dataset:{[key]:match[1]},checked:false,value:''}));}
+    if(selector==='[data-track-map]') return m.trackMaps=Array.from(ctx.$('#tm-files',m).innerHTML.matchAll(/data-track-map="(\d+)"/g),match=>({dataset:{trackMap:match[1]},value:''}));
     if(selector==='[data-song]') return m.songInputs=Array.from(ctx.$('#songrows',m).innerHTML.matchAll(/data-song="(\d+)"[^>]*?(checked)?[^>]*>/g),match=>({dataset:{song:match[1]},checked:/checked/.test(match[0])}));
     if(selector==='[data-song-album]')return m.albumButtons=Array.from(m.html.matchAll(/data-song-album="(\d+)"/g),match=>({dataset:{songAlbum:match[1]},disabled:false}));
     const yt={'[data-yt-pick]':['#yt-tracks','ytPick','data-yt-pick'],'[data-yt-artist]':['#yt-tracks','ytArtist','data-yt-artist'],
@@ -36,10 +39,140 @@ function fixture() {
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/library.js'),'utf8'),ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/library-care.js'),'utf8'),ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/music.js'),'utf8'),ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/download-plugins.js'),'utf8'),ctx);
   return {ctx,requests,finished,top:()=>ctx.modalStack.at(-1),count:()=>ctx.modalStack.length,
     done:()=>finished.push('done'),releases};
 }
 const songs=[{id:1,title:'One',album:'First',album_id:10},{id:2,title:'Two',album:'First',album_id:10},{id:3,title:'Three',album:'Second',album_id:20}];
+const batchItems=()=>songs.map((song,i)=>({song,url:'https://www.youtube.com/watch?v=abcdefghij'+i}));
+
+test('playlist batch queues multiple selected songs only after the explicit download click',async()=>{
+  const f=fixture();f.ctx.GET=async()=>[{id:'youtube',available:true}];
+  f.ctx.POST=async(url,body)=>{f.requests.push({url,body});return {queued:body.items.map((x,i)=>({id:i+1,track_id:x.track_id})),skipped:[]};};
+  await f.ctx.youtubePluginBatch(batchItems());const m=f.top();
+  assert.equal(f.requests.length,0);assert.equal(f.ctx.$('#batch-download',m).disabled,false);
+  await f.ctx.$('#batch-download',m).onclick();
+  assert.equal(f.requests.length,1);assert.equal(f.requests[0].url,'/downloadplugins/youtube/batch');
+  assert.deepEqual(Array.from(f.requests[0].body.items,x=>x.track_id),[1,2,3]);assert.equal(f.count(),0);
+});
+
+test('indexer-first batch checks each album once and keeps only unavailable songs selected',async()=>{
+  const f=fixture(),queries=[];
+  f.ctx.GET=async url=>{if(url==='/downloadplugins')return [{id:'youtube',available:true}];queries.push(url);return {releases:url.endsWith('10')?[{approved:true}]:[],errors:[]};};
+  await f.ctx.youtubePluginBatch(batchItems());const m=f.top();
+  await f.ctx.$('#batch-indexers',m).onclick();
+  assert.deepEqual(queries,['/release?albumId=10','/release?albumId=20']);
+  assert.equal(f.ctx.$('#batch-download',m).textContent,'Download 1 song via YouTube');
+  assert.match(f.ctx.$('#batch-rows',m).innerHTML,/Indexer release available/);
+  assert.match(f.ctx.$('#batch-rows',m).innerHTML,/No suitable indexer release found/);
+  assert.equal(f.requests.length,0);
+});
+
+test('an incomplete indexer search does not automatically select YouTube as a fallback',async()=>{
+  const f=fixture();f.ctx.GET=async url=>url==='/downloadplugins'?[{id:'youtube',available:true}]:{releases:[],errors:['Unavailable']};
+  await f.ctx.youtubePluginBatch(batchItems());const m=f.top();
+  await f.ctx.$('#batch-indexers',m).onclick();
+  assert.equal(f.ctx.$('#batch-download',m).disabled,true);
+  assert.match(f.ctx.$('#batch-rows',m).innerHTML,/Search incomplete/);assert.equal(f.requests.length,0);
+});
+
+test('artist-wide source lookup suggests sources without downloading and preserves destination IDs',async()=>{
+  const f=fixture();f.ctx.GET=async()=>[{id:'youtube',available:true}];
+  f.ctx.POST=async(url,body)=>{f.requests.push({url,body});return {candidates:[{url:'https://youtu.be/abcdefghij'+body.track_id,title:'Source',artist:'Artist',suggested:true}]};};
+  await f.ctx.youtubePluginBatch(songs.map(song=>({song})));const m=f.top();
+  assert.equal(f.ctx.$('#batch-download',m).disabled,true);
+  await f.ctx.$('#batch-find',m).onclick();
+  assert.equal(f.requests.length,3);assert.ok(f.requests.every(r=>r.url==='/downloadplugins/youtube/search'));
+  assert.equal(f.ctx.$('#batch-download',m).disabled,false);
+});
+
+test('closing artist source lookup stops subsequent searches and never queues downloads',async()=>{
+  const f=fixture();f.ctx.GET=async()=>[{id:'youtube',available:true}];let finish;
+  f.ctx.POST=async(url,body)=>{f.requests.push({url,body});return new Promise(resolve=>finish=resolve);};
+  await f.ctx.youtubePluginBatch(songs.map(song=>({song})));const m=f.top();
+  const running=f.ctx.$('#batch-find',m).onclick();await settle();f.ctx.closeModal(m);finish({candidates:[]});await running;
+  assert.equal(f.requests.length,1);assert.equal(f.count(),0);
+});
+
+test('artist song picker can send all missing songs into the batch fallback',async()=>{
+  const f=fixture();let batch;
+  f.ctx.youtubePluginBatch=items=>batch=items;
+  f.ctx.chooseSongs(songs.map(s=>Object.assign({},s,{track_file_id:s.id===1?99:null})),'Entire Artist');
+  const m=f.top();f.ctx.$('#songs-missing',m).onclick();f.ctx.$('#songs-plugin',m).onclick();
+  assert.deepEqual(Array.from(batch,x=>x.song.id),[2,3]);
+});
+
+test('Soulseek uses signed file selections and the same batch selection flow',async()=>{
+  const f=fixture();f.ctx.GET=async()=>({available:true});
+  f.ctx.POST=async(url,body)=>{f.requests.push({url,body});return url==='/soulseek/search'?{candidates:[{token:'signed-'+body.track_id,title:'Song.flac',username:'Peer',quality:'FLAC',size:100,suggested:true}]}:{queued:body.items.map(x=>({track_id:x.track_id})),skipped:[]};};
+  await f.ctx.soulseekBatch(songs.map(song=>({song})));const m=f.top();
+  await f.ctx.$('#batch-find',m).onclick();assert.ok(f.requests.every(r=>r.url==='/soulseek/search'));
+  await f.ctx.$('#batch-download',m).onclick();
+  const request=f.requests.at(-1);assert.equal(request.url,'/soulseek/batch');
+  assert.deepEqual(Array.from(request.body.items,x=>x.token),['signed-1','signed-2','signed-3']);assert.equal(f.count(),0);
+});
+
+test('empty indexer results offer a fallback with the playlist video URLs retained',async()=>{
+  const f=fixture();let batch;
+  f.ctx.GET=async url=>url.startsWith('/album/')?{id:10,title:'Album',artist_name:'Artist',tracks:[],extra_files:[],history:[]}:
+    url==='/downloadplugins'?[{id:'youtube',available:true}]:{releases:[],errors:[]};
+  f.ctx.youtubePluginBatch=items=>batch=items;
+  await f.ctx.reviewSongs([Object.assign({},songs[0],{youtube_url:'https://youtu.be/abcdefghijk'})]);await settle();
+  const m=f.top();assert.equal(f.ctx.$('#release-fallback',m).hidden,false);
+  f.ctx.$('#release-youtube',m).onclick();
+  assert.equal(batch[0].url,'https://youtu.be/abcdefghijk');assert.equal(batch[0].indexerMissing,true);
+});
+const matchPreview=()=>({album:{id:10,title:'First'},path:'/downloads/pack',executables:[],tracks:[
+  {id:1,title:'One',medium:1,number:1,mbid:'recording-one'},
+  {id:2,title:'Two',medium:1,number:2,mbid:'recording-two'}],files:[
+  {path:'/downloads/pack/One.flac',title:'One',artist:'Artist',size:100,mtime_ns:'1796800000123456789',track_id:1},
+  {path:'/downloads/pack/Two.flac',title:'Two',artist:'Artist',size:100,mtime_ns:'1796800000123456790',track_id:2}]});
+
+test('track matching preserves choices when filtering and submits only selected files',async()=>{
+  const f=fixture();f.ctx.GET=async()=>matchPreview();
+  await f.ctx.trackMatchImport({downloadId:5});const m=f.top();
+  f.ctx.$('#tm-clear',m).onclick();
+  const select=m.trackMaps[1];select.value='2';select.onchange();
+  f.ctx.$('#tm-filter',m).value='One';f.ctx.$('#tm-filter',m).oninput();
+  assert.equal(f.ctx.$('#tm-count',m).textContent,'1 selected · 1 skipped');
+  await f.ctx.$('#tm-import',m).onclick();
+  assert.equal(f.requests[0].url,'/queue/5/tracks');
+  const maps=f.requests[0].body.file_matches;
+  assert.equal(maps.length,1);assert.equal(maps[0].track_id,2);
+  assert.equal(maps[0].mtime_ns,'1796800000123456790');
+  assert.equal(maps[0].track.title,'Two');assert.equal(f.count(),0);
+});
+
+test('duplicate destinations disable import and show a useful correction',async()=>{
+  const f=fixture();f.ctx.GET=async()=>matchPreview();
+  await f.ctx.trackMatchImport({downloadId:5});const m=f.top();
+  const select=m.trackMaps[0];select.value='2';select.onchange();
+  assert.equal(f.ctx.$('#tm-import',m).disabled,true);
+  assert.match(f.ctx.$('#tm-message',m).textContent,/more than once/);
+  assert.equal(f.requests.length,0);
+});
+
+test('plugin checks metadata before an explicit download click and queues only the chosen song',async()=>{
+  const f=fixture();f.ctx.GET=async()=>[{id:'youtube',available:true}];
+  f.ctx.POST=async(url,body)=>{f.requests.push({url,body});return {url:'https://www.youtube.com/watch?v=abcdefghijk',title:'Video',format:'Original audio'};};
+  await f.ctx.youtubePluginDownload(songs[0],'https://youtu.be/abcdefghijk');
+  const m=f.top();assert.equal(f.requests.length,0);assert.match(m.options.footer,/id="plugin-download" disabled/);
+  await f.ctx.$('#plugin-inspect',m).onclick();
+  assert.equal(f.requests.length,1);assert.equal(f.requests[0].url,'/downloadplugins/youtube/inspect');
+  assert.equal(f.ctx.$('#plugin-download',m).disabled,false);
+  await f.ctx.$('#plugin-download',m).onclick();
+  assert.equal(f.requests[1].url,'/downloadplugins/youtube/download');
+  assert.equal(f.requests[1].body.track_id,1);assert.equal(f.count(),0);
+});
+
+test('changing the plugin URL invalidates its checked source',async()=>{
+  const f=fixture();f.ctx.GET=async()=>[{id:'youtube',available:true}];
+  f.ctx.POST=async()=>({url:'https://www.youtube.com/watch?v=abcdefghijk',title:'Video'});
+  await f.ctx.youtubePluginDownload(songs[0],'https://youtu.be/abcdefghijk');const m=f.top();
+  await f.ctx.$('#plugin-inspect',m).onclick();
+  f.ctx.$('#plugin-url',m).value='https://youtu.be/anotherid00';f.ctx.$('#plugin-url',m).oninput();
+  assert.equal(f.ctx.$('#plugin-download',m).disabled,true);
+});
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 async function selectAndReview(f,ids) {
   const m=f.top();

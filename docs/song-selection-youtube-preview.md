@@ -49,7 +49,9 @@ require a user choice. **Find artist** lets the user pick an artist from MusicBr
 albums unmonitored and search disabled. Once metadata has loaded, reopen the playlist to match its songs. Select
 matched songs and choose **Review selected songs** to enter the same manual release-selection flow.
 
-This integration reads metadata only; it does not download audio from YouTube. Library reads use Google's official
+The Google connection reads metadata only. A separately installed optional
+[YouTube provider](https://apristel.github.io/audarr/plugins.html) can download
+explicitly selected songs without receiving Google credentials. Library reads use Google's official
 YouTube Data API. A missing sign-in or expired session does not prevent file imports.
 The normal Audarr backup includes database snapshots but deliberately does not include Google sign-in files or the
 Google client secret; configure and reconnect after restoring or moving to another server.

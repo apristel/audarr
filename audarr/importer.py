@@ -216,7 +216,79 @@ def free_space_ok(path, need_bytes):
     return free - need_bytes > m.get('min_free_space_mb', 1000) * 1e6
 
 
-def import_album(album_id, source, release_title='', force=False, mode=None, download_id=None, selected_tracks=None):
+def selected_track_ids(tracks, selection):
+    """Resolve a saved selection by identity, never by a recycled database ID alone."""
+    ids = set()
+    if not selection:
+        raise ImportBlocked('empty song selection')
+    for wanted in selection:
+        candidates = [t for t in tracks if t['title'] == wanted['title'] and
+                      t['medium'] == wanted['medium'] and t['number'] == wanted['number'] and
+                      (not wanted.get('mbid') or t['mbid'] == wanted['mbid'])]
+        if len(candidates) != 1:
+            raise ImportBlocked('the tracklist changed after song selection; choose the songs again')
+        ids.add(candidates[0]['id'])
+    return ids
+
+
+def track_review(album_id, source, selection=None):
+    """Read-only file/track preview. Only strong suggestions are preselected."""
+    if not db.q1('SELECT id FROM albums WHERE id=?', (album_id,)):
+        raise ValueError('album not found')
+    if not source or not os.path.exists(source):
+        raise ValueError('download folder not found or no longer accessible')
+    audio, _, bad = scan_download(source)
+    if len(audio) > 2000:
+        raise ValueError('choose a smaller folder (at most 2,000 audio files)')
+    matched, tracks = match_files(album_id, audio)
+    allowed = selected_track_ids(tracks, selection) if selection is not None else {t['id'] for t in tracks}
+    rows = []
+    for f, info, t in matched:
+        stat = os.stat(f)
+        strong = bool(t and info.get('title') and title_match(info['title'], t['title']) >= 0.85)
+        rows.append({'path': f, 'size': stat.st_size, 'mtime_ns': str(stat.st_mtime_ns),
+                     'title': info.get('title') or '', 'artist': info.get('artist') or '',
+                     'album': info.get('album') or '', 'duration': info.get('duration'),
+                     'track_id': t['id'] if strong and t['id'] in allowed else None})
+    return {'files': rows, 'tracks': [t for t in tracks if t['id'] in allowed],
+            'executables': bad, 'limited_selection': selection is not None}
+
+
+def validate_file_matches(album_id, source, mappings, selection=None):
+    """Validate the whole reviewed batch before any file is moved or replaced."""
+    if not isinstance(mappings, list) or not 1 <= len(mappings) <= 500:
+        raise ImportBlocked('choose between 1 and 500 files to import')
+    audio, _, bad = scan_download(source)
+    if bad:
+        raise ImportBlocked('release contains executables; no songs were imported')
+    paths = {os.path.normcase(os.path.realpath(f)): f for f in audio}
+    tracks = db.q('SELECT * FROM tracks WHERE album_id=?', (album_id,))
+    allowed = selected_track_ids(tracks, selection) if selection is not None else {t['id'] for t in tracks}
+    by_id = {t['id']: t for t in tracks}
+    used_files, used_tracks, matched = set(), set(), []
+    for row in mappings:
+        if not isinstance(row, dict) or not isinstance(row.get('path'), str) or type(row.get('track_id')) is not int:
+            raise ImportBlocked('each file needs a valid destination track')
+        p = os.path.normcase(os.path.realpath(row['path']))
+        f, tid = paths.get(p), row['track_id']
+        # A symlink inside the selected directory must not turn into a read outside it.
+        if not f or (os.path.isdir(source) and not inside(os.path.realpath(f), os.path.realpath(source))) or tid not in allowed:
+            raise ImportBlocked('file or destination track is outside this import selection')
+        if p in used_files or tid in used_tracks:
+            raise ImportBlocked('each file and destination track can be used only once')
+        st = os.stat(f)
+        if st.st_size != row.get('size') or str(st.st_mtime_ns) != row.get('mtime_ns'):
+            raise ImportBlocked('a source file changed; reopen track matching before importing')
+        t = by_id[tid]
+        if row.get('track') != {k:t.get(k) for k in ('mbid','medium','number','title')}:
+            raise ImportBlocked('the tracklist changed; reopen track matching before importing')
+        used_files.add(p); used_tracks.add(tid)
+        matched.append((f, tags.read(f), t))
+    return matched, tracks
+
+
+def import_album(album_id, source, release_title='', force=False, mode=None, download_id=None, selected_tracks=None,
+                 file_matches=None):
     """Returns a dict summary; raises ImportBlocked with a human reason when it refuses."""
     al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
     if not al:
@@ -241,17 +313,11 @@ def import_album(album_id, source, release_title='', force=False, mode=None, dow
             pass
     matched, tracks = match_files(album_id, audio)
     selected_ids = None
-    if selected_tracks is not None:
-        if not selected_tracks:
-            raise ImportBlocked('empty song selection')
-        selected_ids = set()
-        for wanted in selected_tracks:
-            candidates = [t for t in tracks if t['title'] == wanted['title'] and
-                          t['medium'] == wanted['medium'] and t['number'] == wanted['number'] and
-                          (not wanted.get('mbid') or t['mbid'] == wanted['mbid'])]
-            if len(candidates) != 1:
-                raise ImportBlocked('the tracklist changed after song selection; choose the songs again')
-            selected_ids.add(candidates[0]['id'])
+    if file_matches is not None:
+        matched, tracks = validate_file_matches(album_id, source, file_matches, selected_tracks)
+        selected_ids = {t['id'] for _, _, t in matched}
+    elif selected_tracks is not None:
+        selected_ids = selected_track_ids(tracks, selected_tracks)
         # Partial imports require strong title evidence; never rely on positional fallback alone.
         matched = [(f, info, t) for f, info, t in matched if t and t['id'] in selected_ids
                    and info.get('title') and title_match(info['title'], t['title']) >= 0.85]
@@ -265,7 +331,7 @@ def import_album(album_id, source, release_title='', force=False, mode=None, dow
         if expected and len(hits) < max(1, int(expected * dl['min_track_match'] + 0.5)):
             raise ImportBlocked('only %d of %d tracks match the album tracklist — probably a different release'
                                 % (len(hits), expected))
-    total = sum(os.path.getsize(f) for f in audio)
+    total = sum(os.path.getsize(f) for f in (audio if selected_ids is None else [f for f, _, _ in matched]))
     medium_count = max([t['medium'] for t in tracks] or [1])
     folder = library.album_target_folder(ar, al)
     existing_folder = library.album_folder_on_disk(album_id)

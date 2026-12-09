@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audarr-youtube-plugin"
+version = "0.3.0"
+description = "Optional, separately installed YouTube audio download provider for Audarr"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["yt-dlp==2026.12.6"]
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+
+[project.scripts]
+audarr-youtube = "audarr_youtube:main"
+
+[tool.setuptools]
+py-modules = ["audarr_youtube"]

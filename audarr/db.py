@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 SCHEMA = [
     # ---- v1
@@ -198,6 +198,10 @@ SCHEMA = [
     );
     CREATE INDEX IF NOT EXISTS song_recognition_recent
         ON song_recognition_history (identified_at DESC, id DESC);
+    """,
+    # ---- v21: persist explicit file-to-track choices across restarts and retries
+    """
+    ALTER TABLE downloads ADD COLUMN file_matches TEXT;
     """,
 ]
 

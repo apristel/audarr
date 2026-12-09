@@ -1,0 +1,40 @@
+# Soulseek through slskd
+
+Audarr 0.9.19 connects to a separately running [slskd](https://github.com/slskd/slskd)
+service. You can search and choose files within Audarr; there is no need to open
+slskd for ordinary searches and downloads.
+
+1. Run slskd, supply your Soulseek username/password and change its default Web UI
+   credentials. Configure a dedicated completed-download directory.
+2. Create a slskd API key with `readwrite` access. Restrict service/network access
+   to your trusted network; do not expose an unauthenticated slskd instance.
+3. In Audarr, open **Settings → Download Clients → Configure Soulseek**. Enter the
+   service address, API key and completed-download root as Audarr sees it.
+4. Test the saved connection. The result shows whether Soulseek is logged in.
+
+Both machines/containers must access the same completed files. For example,
+slskd might use `/downloads` while Audarr sees the same directory at
+`/data/downloads/soulseek`. Configure the latter path in Audarr. Keep it outside
+your library roots. Audarr creates a dedicated destination for each request and
+checks completion and file size before importing.
+
+Choose songs in an artist or imported playlist, then choose **Soulseek**. An
+artist's **Select missing songs** works across its albums. Check indexers first
+if desired; incomplete searches are distinguished from no suitable results.
+**Find Soulseek matches** shows peer files, their quality and size. Select the
+recordings and click Download to queue the selected songs together. Searching
+never downloads by itself; duplicate requests and existing library files are
+skipped. Locked source files are excluded.
+
+Downloads appear in **Activity → Queue**. Confident artist/title/audio-duration
+matches import automatically; missing tags, changed tracklists and uncertain
+recordings wait for **Choose tracks**. Existing equal or better quality files are
+kept. Failed peers can be retried or replaced with another source. A service
+outage does not stop the Usenet client checks. Library Only blocks new searches
+and acquisitions.
+
+The connector does not automatically configure shared music directories. Choose
+what to share in slskd. Your Soulseek account remains on that service; Audarr stores
+only its service API key privately in `soulseek.json`, never in settings responses.
+Normal Audarr backups do not include that connection credential: save it securely
+and reconnect after a move or restore. Download/share only permitted content.

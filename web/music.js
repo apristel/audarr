@@ -2,11 +2,11 @@
 ACT['ar-songs'] = async () => {
   const artist = window._artist;
   const songs = await GET('/artist/' + artist.id + '/songs');
-  chooseSongs(songs, artist.name);
+  chooseSongs(songs.map(s=>Object.assign({},s,{artist:artist.name})), artist.name);
 };
 ACT['al-songs'] = b => {
   const previous = b.closest('.overlay'), al = previous._album;
-  advanceModal(previous, () => chooseSongs(al.tracks.map(t => Object.assign({}, t, {album:al.title})), al.title,
+  advanceModal(previous, () => chooseSongs(al.tracks.map(t => Object.assign({}, t, {album:al.title,artist:al.artist_name})), al.title,
     {backLabel:'Back to album',onBack:() => albumModal(al.id)}));
 };
 
@@ -18,8 +18,8 @@ function chooseSongs(songs, title, options) {
     '<p class="muted">' + (options.single ? 'Confirm the song and album, then choose a release. Only the selected song will be imported.' :
       'Select the songs you want, then find available releases. Nothing downloads until you choose a release. This does not turn on monitoring.') + '</p>' +
     '<input type="search" id="songfilter" placeholder="Filter songs or albums" aria-label="Filter songs or albums">' +
-    '<div class="row wrap" style="margin:12px 0">' + (options.single ? '' : '<button class="btn sm" id="songs-all">Select visible</button><button class="btn sm" id="songs-clear">Clear selection</button>') + '<span id="songcount" role="status"></span></div><div id="songrows"></div>',
-    {cls:'xwide', onClose:options.onDone, footer:'<button class="btn" id="songs-back">' + (options.onBack ? esc(options.backLabel || 'Back') : 'Cancel') + '</button><button class="btn primary" id="songs-review" disabled>Find releases</button>'});
+    '<div class="row wrap" style="margin:12px 0">' + (options.single ? '' : '<button class="btn sm" id="songs-all">Select visible</button><button class="btn sm" id="songs-missing">Select missing songs</button><button class="btn sm" id="songs-clear">Clear selection</button>') + '<span id="songcount" role="status"></span></div><div id="songrows"></div>',
+    {cls:'xwide', onClose:options.onDone, footer:'<button class="btn" id="songs-back">' + (options.onBack ? esc(options.backLabel || 'Back') : 'Cancel') + '</button><button class="btn" id="songs-plugin" hidden disabled>YouTube fallback…</button><button class="btn" id="songs-soulseek" hidden disabled>Soulseek…</button><button class="btn primary" id="songs-review" disabled>Find releases</button>'});
   $('#songfilter', m).value = options.filter || '';
   const state = () => ({selectedIds:[...selected],filter:$('#songfilter', m).value,queued});
   const visible = () => {
@@ -40,12 +40,15 @@ function chooseSongs(songs, title, options) {
   };
   const update = () => {
     $('#songcount', m).textContent = selected.size + ' selected';
+    $('#songs-plugin', m).disabled = !selected.size;
+    $('#songs-soulseek',m).disabled=!selected.size;
     $('#songs-review', m).disabled = !selected.size;
     $('#songs-review', m).textContent = new Set(songs.filter(s => selected.has(s.id)).map(s => s.album_id)).size > 1 ? 'Review selected songs' : 'Find releases';
   };
   $('#songfilter', m).oninput = render;
   if (!options.single) {
     $('#songs-all', m).onclick = () => { visible().forEach(s => selected.add(s.id)); render(); };
+    $('#songs-missing',m).onclick=()=>{selected.clear();visible().filter(s=>!s.track_file_id).forEach(s=>selected.add(s.id));render();};
     $('#songs-clear', m).onclick = () => { selected.clear(); render(); };
   }
   $('#songs-back', m).onclick = () => options.onBack ? advanceModal(m, () => options.onBack(state())) : closeModal(m);
@@ -62,6 +65,15 @@ function chooseSongs(songs, title, options) {
     finally { if (m.isConnected) button.disabled = false; }
   };
   render();
+  if (!libraryOnly()) GET('/downloadplugins').then(providers => {
+    if (!m.isConnected || !Array.isArray(providers)) return;
+    $('#songs-plugin',m).hidden = !providers.some(p => p.id === 'youtube' && p.available);
+  }).catch(() => {});
+  $('#songs-plugin',m).onclick = () => {
+    if(selected.size) youtubePluginBatch(songs.filter(s=>selected.has(s.id)).map(song=>({song,url:song.youtube_url||''})),{onQueued:()=>closeModal(m)});
+  };
+  if(!libraryOnly())GET('/soulseek').then(state=>{if(m.isConnected)$('#songs-soulseek',m).hidden=!state.available;}).catch(()=>{});
+  $('#songs-soulseek',m).onclick=()=>{if(selected.size)soulseekBatch(songs.filter(s=>selected.has(s.id)).map(song=>({song})),{onQueued:()=>closeModal(m)});};
 }
 
 async function reviewSongs(songs, options) {
@@ -74,7 +86,14 @@ async function reviewSongs(songs, options) {
   const openReleases = async (albumId, previous, back) => {
     const rows = groups.get(albumId);
     return albumModal(albumId, 'search', rows.map(s => s.id), {
-      replace:previous, onBack:back, onDone:options.onDone,
+      replace:previous, onBack:back, onDone:options.onDone, youtubeSources:rows,
+      onPluginQueued:(result,releaseModal)=>{
+        const ids=new Set([...(result.queued||[]),...(result.skipped||[])].map(r=>r.track_id));
+        if(options.onTracksQueued)options.onTracksQueued(ids);
+        const remaining=songs.filter(s=>!ids.has(s.id)&&!queued.has(s.album_id));
+        if(!remaining.length)advanceModal(releaseModal,done);
+        else reviewSongs(remaining,Object.assign({},options,{replace:releaseModal,queued}));
+      },
       onGrabbed:releaseModal => {
         queued.add(albumId);
         if ([...groups.keys()].every(id => queued.has(id))) advanceModal(releaseModal, done);
@@ -337,7 +356,7 @@ function youtubeTracks(el, collection) {
   el.innerHTML = '<div class="row music-heading"><h2>' + esc(collection.title) + '</h2><span class="muted small">Updated ' + esc(new Date(collection.updated * 1000).toLocaleString()) + '</span><button class="btn sm" id="yt-remove">Remove playlist</button></div>' +
     '<div class="row music-tools" aria-label="Browse collection" style="margin-bottom:12px"><button type="button" class="btn primary" data-yt-view="songs" aria-pressed="true">Songs</button><button type="button" class="btn" data-yt-view="artists" aria-pressed="false">Artists</button></div>' +
     '<div id="yt-songs"><p class="muted">' + (libraryOnly() ? 'Browse your songs, match them to your collection, or add artists. Library Only mode keeps downloads off.' : 'Select songs to match or review releases. Use Add artist to save an artist on its own.') + '</p>' +
-    '<div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-filter" placeholder="Filter songs or artists" aria-label="Filter songs or artists"><button class="btn" id="yt-pick">Select visible songs</button><button class="btn" id="yt-clear">Clear</button><button class="btn primary" id="yt-review" disabled>Review selected songs</button></div><p id="yt-selected" role="status"></p><div id="yt-tracks"></div></div>' +
+    '<div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-filter" placeholder="Filter songs or artists" aria-label="Filter songs or artists"><button class="btn" id="yt-pick">Select visible songs</button><button class="btn" id="yt-clear">Clear</button><button class="btn primary" id="yt-review" disabled>Review selected songs</button><button class="btn" id="yt-plugin" hidden disabled>YouTube fallback…</button><button class="btn" id="yt-soulseek" hidden disabled>Soulseek…</button></div><p id="yt-selected" role="status"></p><div id="yt-tracks"></div></div>' +
     '<div id="yt-artists" hidden><p class="muted">Add artists from this collection. Audarr loads their discographies with albums unmonitored.</p><div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-artist-filter" placeholder="Filter artists" aria-label="Filter artists"><button class="btn" id="yt-artist-pick">Select visible</button><button class="btn" id="yt-artist-clear">Clear selection</button><button class="btn primary" id="yt-artist-review" disabled>Review selected artists</button></div><p id="yt-artist-count" role="status"></p><div id="yt-artist-list"></div></div>';
   const markArtist = artist => {
     const key = youtubeArtistKey(artist.name);
@@ -448,8 +467,17 @@ function youtubeTracks(el, collection) {
     const q = $('#yt-filter', el).value.trim().toLowerCase();
     return collection.tracks.map((t, i) => [t, i]).filter(([t]) => (t.title + ' ' + t.artists.join(' ')).toLowerCase().includes(q));
   };
+  const pluginButton = $('#yt-plugin',el);
+  const soulseekButton=$('#yt-soulseek',el);
+  if(!libraryOnly())GET('/soulseek').then(state=>{if(active())soulseekButton.hidden=!state.available;}).catch(()=>{});
+  if (!libraryOnly()) GET('/downloadplugins').then(providers => {
+    if (active() && Array.isArray(providers)) pluginButton.hidden=!providers.some(p=>p.id==='youtube'&&p.available);
+  }).catch(()=>{});
   const update = () => {
     const pending = [...selected].filter(i => !choices.has(i)).length;
+    pluginButton.disabled=!selected.size;
+    soulseekButton.disabled=!selected.size;
+    pluginButton.textContent='YouTube fallback…';
     $('#yt-selected', el).textContent = selected.size + ' selected' + (pending ? ' · ' + pending + ' need matching. Continue to match them without leaving this playlist.' : selected.size ? (libraryOnly() ? ' · Matched in your library.' : ' · Ready to choose releases.') : ' · Select songs to get started.');
     $('#yt-review', el).disabled = !selected.size;
     $('#yt-review', el).textContent = pending ? 'Match selected songs' : libraryOnly() ? 'View matches' : 'Review selected songs';
@@ -485,10 +513,14 @@ function youtubeTracks(el, collection) {
     if (!active()) return;
     const pending = [...selected].find(i => !choices.has(i));
     if (pending !== undefined) { resolve(pending, proceed); return; }
-    const songs = [...new Map([...selected].map(i => choices.get(i)).map(r => [r.id, r])).values()];
+    const songs = [...new Map([...selected].map(i => Object.assign({},choices.get(i),{youtube_url:collection.tracks[i].video_id?'https://www.youtube.com/watch?v='+collection.tracks[i].video_id:''})).map(r => [r.id, r])).values()];
     if (libraryOnly()) { toast('Selected songs matched. You can browse their artists in your library.'); return; }
     const queued = new Set();
-    reviewSongs(songs, {queued,onDone:() => {
+    reviewSongs(songs, {queued,onTracksQueued:ids=>{
+      if(!active())return;
+      for(const i of selected)if(ids.has(choices.get(i)?.id))selected.delete(i);
+      render();
+    },onDone:() => {
       if (active()) {
         for (const i of selected) if (queued.has(choices.get(i).album_id)) selected.delete(i);
         render();
@@ -525,6 +557,21 @@ function youtubeTracks(el, collection) {
     }, active);
   };
   $('#yt-review', el).onclick = proceed;
+  const providerBatch=provider=>{
+    if(!active()||!selected.size)return;
+    const pending=[...selected].find(i=>!choices.has(i));
+    if(pending!==undefined){resolve(pending,()=>providerBatch(provider));return;}
+    youtubePluginBatch([...selected].map(i=>({song:choices.get(i),url:collection.tracks[i].video_id?'https://www.youtube.com/watch?v='+collection.tracks[i].video_id:''})),{provider,
+      onQueued:result=>{
+        if(!active())return;
+        const done=new Set([...(result.queued||[]),...(result.skipped||[])].map(r=>r.track_id));
+        for(const i of selected)if(done.has(choices.get(i)?.id))selected.delete(i);
+        render();
+      }
+    });
+  };
+  pluginButton.onclick=()=>providerBatch('youtube');
+  soulseekButton.onclick=()=>providerBatch('soulseek');
   $('#yt-remove', el).onclick = async () => {
     if (await confirmBox('Remove playlist?', 'Remove this imported snapshot from Audarr? Your YouTube Music playlist and music files stay as they are.', 'Remove')) {
       await DEL('/music/collections/' + collection.id); route();

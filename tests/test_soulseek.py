@@ -1,0 +1,94 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from audarr import config, db, jobs, search, soulseek
+from audarr.__main__ import seed
+
+
+class Soulseek(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        config.CONFIG_DIR=self.tmp.name;config.load();db.init(config.path('audarr.db'));self.addCleanup(self.close);seed()
+        self.spool=Path(config.path('soulseek-downloads'));self.spool.mkdir()
+        soulseek.configure({'enabled':True,'url':'http://slskd.test:5030','api_key':'private-key','download_path':str(self.spool)})
+        self.a=db.insert('artists',{'mbid':'artist','name':'Artist','path':config.path('library','Artist')})
+        self.al=db.insert('albums',{'artist_id':self.a,'mbid':'album','title':'Album'})
+        self.t=db.insert('tracks',{'album_id':self.al,'mbid':'recording','number':1,'title':'Song','duration':180})
+
+    def close(self):db.conn().close();db._local.c=None
+    def token(self,**changes):
+        value={'track_id':self.t,'username':'peer','filename':r'Music\Artist\Album\01 Song.flac','size':7,'expires':time.time()+3600}
+        value.update(changes);return soulseek._sign(value)
+    def queue(self):return soulseek.queue_batch([{'track_id':self.t,'token':self.token()}])['queued'][0]['id']
+
+    def test_status_never_exposes_api_key_and_spool_cannot_be_a_library(self):
+        self.assertNotIn('api_key',soulseek.status());self.assertTrue(soulseek.status()['api_key_set'])
+        db.insert('root_folders',{'path':str(self.spool)})
+        with self.assertRaises(ValueError):soulseek.configure({'download_path':str(self.spool/'inside')})
+
+    def test_offers_must_be_signed_unexpired_and_for_the_correct_track(self):
+        for token in ('forged',self.token(expires=0),self.token(track_id=999)):
+            with self.assertRaises(ValueError):soulseek.queue_batch([{'track_id':self.t,'token':token}])
+        self.assertFalse(db.q('SELECT * FROM downloads'))
+
+    def test_queue_is_durable_deduplicated_and_uses_a_separate_worker(self):
+        did=self.queue();again=soulseek.queue_batch([{'track_id':self.t,'token':self.token()}])
+        self.assertEqual(len(again['skipped']),1);self.assertEqual(len(db.q('SELECT * FROM downloads')),1)
+        self.assertIsNone(jobs._claim(False));self.assertIsNone(jobs._claim('plugin'))
+        self.assertEqual(jobs._claim('soulseek')['name'],'SoulseekDownload')
+        with patch('audarr.search.clients.get') as client,patch.object(soulseek,'check_downloads'):
+            search.check_downloads();search.queue();client.assert_not_called()
+
+    def test_start_reuses_a_remote_batch_after_a_restart(self):
+        did=self.queue()
+        with patch.object(soulseek,'_api',return_value={'transfers':[{'id':'remote'}]}) as api:
+            soulseek.start(did)
+        self.assertEqual(len(api.call_args_list),1)
+        self.assertEqual(db.q1('SELECT status FROM downloads')['status'],'downloading')
+
+    def test_completed_transfer_is_checked_before_import_and_removal_wins(self):
+        did=self.queue();d=db.q1('SELECT * FROM downloads');identifier=d['download_id'].split(':',1)[1]
+        folder=self.spool/'audarr'/identifier;folder.mkdir(parents=True);(folder/'Song.flac').write_bytes(b'fixture')
+        db.update('downloads',did,{'status':'downloading'})
+        transfer={'id':'remote','batchId':identifier,'filename':'Song.flac','state':'Completed, Succeeded','percentComplete':100}
+        with patch.object(soulseek,'_api',return_value=[{'directories':[{'files':[transfer]}]}]),patch.object(soulseek.song_import,'finish',return_value={}) as finish:
+            soulseek.check_downloads();finish.assert_called_once()
+        db.update('downloads',did,{'status':'removed'})
+        with patch.object(soulseek,'_api',return_value=[transfer]),patch.object(soulseek.song_import,'finish') as finish:
+            soulseek.check_downloads();finish.assert_not_called()
+
+    def test_wrong_completed_file_size_is_never_imported(self):
+        did=self.queue();d=db.q1('SELECT * FROM downloads');identifier=d['download_id'].split(':',1)[1]
+        folder=self.spool/'audarr'/identifier;folder.mkdir(parents=True);(folder/'Song.flac').write_bytes(b'partial')
+        # Different advertised size must block even if the peer calls it completed.
+        offer=db.jload(d['guid']);offer['size']=100;db.update('downloads',did,{'status':'downloading','guid':db.json_dumps(offer)})
+        transfer={'id':'remote','batchId':identifier,'filename':'Song.flac','state':'Completed, Succeeded'}
+        with patch.object(soulseek,'_api',return_value=[transfer]),patch.object(soulseek.song_import,'finish') as finish:
+            soulseek.check_downloads();finish.assert_not_called()
+        self.assertEqual(db.q1('SELECT status FROM downloads')['status'],'blocked')
+
+    def test_search_excludes_locked_or_wrong_artist_files_and_returns_signed_choices(self):
+        def api(path,body=None,method=None):
+            if method=='DELETE':return None
+            if path.endswith('/responses'):return [{'username':'peer','hasFreeUploadSlot':True,'files':[
+                {'filename':r'Music\Artist\Album\Song.flac','size':100,'attributes':[{'type':'Length','value':180}]},
+                {'filename':r'Music\Other\Song.flac','size':100,'attributes':[]}],
+                'lockedFiles':[{'filename':r'Music\Artist\Song.mp3','size':50}]}]
+            return {'state':'Completed'}
+        with patch.object(soulseek,'_api',side_effect=api),patch.object(soulseek.time,'sleep'):
+            result=soulseek.find_sources(self.t)
+        self.assertEqual(len(result['candidates']),1)
+        self.assertEqual(soulseek._offer(result['candidates'][0]['token'],self.t)['username'],'peer')
+
+    def test_library_only_blocks_search_and_queue_before_contacting_peers(self):
+        config.get('host')['library_only']=True
+        with patch.object(soulseek,'_api') as api:
+            with self.assertRaises(ValueError):soulseek.find_sources(self.t)
+            with self.assertRaises(ValueError):self.queue()
+            api.assert_not_called()
+
+
+if __name__=='__main__':unittest.main()

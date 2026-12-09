@@ -46,6 +46,16 @@ jobs:
           & 'C:/Program Files (x86)/NSIS/makensis.exe' -V2 -WX audarrsync.nsi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Pop-Location
+      - name: Build optional Windows YouTube provider
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install ./plugins/youtube
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --onefile --console --name audarr-youtube --collect-all yt_dlp plugins/youtube/audarr_youtube.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -c "import subprocess,json; r=subprocess.run(['dist/audarr-youtube.exe'],input=json.dumps({'protocol':1,'action':'inspect','url':'https://example.invalid'}),text=True,capture_output=True); assert r.returncode==1; assert json.loads(r.stdout)['protocol']==1"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test sync installer and package contents
         shell: powershell
         run: |
@@ -62,6 +72,7 @@ jobs:
           path: |
             dist/AudarrSyncSetup-0.1.0.exe
             dist/audarrsync-0.1.0-py3-none-any.whl
+            dist/audarr-youtube.exe
   build:
     needs: sync-client
     runs-on: ubuntu-24.04
@@ -131,15 +142,19 @@ jobs:
           /tmp/sync-smoke/bin/pip install dist/audarrsync-0.1.0-py3-none-any.whl
           cd /tmp
           /tmp/sync-smoke/bin/audarrsync --help
+      - name: Build optional portable YouTube provider
+        run: |
+          python scripts/build-youtube-plugin.py --output windows/dist/audarr-youtube.pyz
+          python -c "import subprocess,json; r=subprocess.run(['python','windows/dist/audarr-youtube.pyz'],input=json.dumps({'protocol':1,'action':'inspect','url':'https://example.invalid'}),text=True,capture_output=True); assert r.returncode==1; assert json.loads(r.stdout)['protocol']==1"
       - name: Build Windows installer
         run: bash windows/build.sh
       - name: Build CD ripping station
         run: |
           dotnet build ripper/AudarrRipper.csproj -c Release -o windows/dist/ripper
           cp windows/dist/ripper/AudarrRipper.exe windows/dist/
-          cp dist/AudarrSyncSetup-0.1.0.exe dist/audarrsync-0.1.0-py3-none-any.whl windows/dist/
+          cp dist/AudarrSyncSetup-0.1.0.exe dist/audarrsync-0.1.0-py3-none-any.whl dist/audarr-youtube.exe windows/dist/
           cd windows/dist
-          sha256sum "AudarrSetup-$VERSION.exe" AudarrRipper.exe AudarrSyncSetup-0.1.0.exe audarrsync-0.1.0-py3-none-any.whl > SHA256SUMS.txt
+          sha256sum "AudarrSetup-$VERSION.exe" AudarrRipper.exe AudarrSyncSetup-0.1.0.exe audarrsync-0.1.0-py3-none-any.whl audarr-youtube.exe audarr-youtube.pyz > SHA256SUMS.txt
       - name: Build Docker image
         run: docker build -t "ghcr.io/apristel/audarr:$VERSION" .
       - name: Smoke test packaged application
@@ -166,6 +181,8 @@ jobs:
             windows/dist/AudarrRipper.exe
             windows/dist/AudarrSyncSetup-0.1.0.exe
             windows/dist/audarrsync-0.1.0-py3-none-any.whl
+            windows/dist/audarr-youtube.exe
+            windows/dist/audarr-youtube.pyz
             windows/dist/SHA256SUMS.txt
   publish:
     needs: [build, windows-installer-test]
@@ -238,11 +255,11 @@ jobs:
             else
               test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
             fi
-            gh release upload "$RELEASE_TAG" --clobber "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/AudarrSyncSetup-0.1.0.exe windows/dist/audarrsync-0.1.0-py3-none-any.whl windows/dist/SHA256SUMS.txt
+            gh release upload "$RELEASE_TAG" --clobber "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/AudarrSyncSetup-0.1.0.exe windows/dist/audarrsync-0.1.0-py3-none-any.whl windows/dist/audarr-youtube.exe windows/dist/audarr-youtube.pyz windows/dist/SHA256SUMS.txt
             gh release edit "$RELEASE_TAG" --draft=false --latest --title "Audarr $VERSION" --notes-file /tmp/audarr-release-notes.md
           else
           test "$REPLACE_RELEASE" != true
-            gh release create "$RELEASE_TAG" --verify-tag --latest --title "Audarr $VERSION" --notes-file /tmp/audarr-release-notes.md "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/AudarrSyncSetup-0.1.0.exe windows/dist/audarrsync-0.1.0-py3-none-any.whl windows/dist/SHA256SUMS.txt
+            gh release create "$RELEASE_TAG" --verify-tag --latest --title "Audarr $VERSION" --notes-file /tmp/audarr-release-notes.md "windows/dist/AudarrSetup-$VERSION.exe" windows/dist/AudarrRipper.exe windows/dist/AudarrSyncSetup-0.1.0.exe windows/dist/audarrsync-0.1.0-py3-none-any.whl windows/dist/audarr-youtube.exe windows/dist/audarr-youtube.pyz windows/dist/SHA256SUMS.txt
           fi
 
   repair-windows:

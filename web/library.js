@@ -746,6 +746,8 @@ async function albumModal(id, tab, trackIds, options) {
   m._focusTrack = options.focusTrack;
   m._trackIds = trackIds || null;
   m._onGrabbed = options.onGrabbed;
+  m._youtubeSources = options.youtubeSources || [];
+  m._onPluginQueued = options.onPluginQueued;
   if (options.onBack) $('#album-flow-back', m).onclick = () => advanceModal(m, options.onBack);
   const tabs = [['tracks', 'Tracks & files'], ['search', m._trackIds ? 'Releases for selected songs' : 'Interactive search · whole album'], ['explanation', 'Search details'], ['history', 'History'], ['release', 'Edition']].filter(x => !libraryOnly() || !['search','explanation'].includes(x[0]));
   const show = t => {
@@ -842,7 +844,27 @@ async function albumSearch(m, al) {
         '<td class="nowrap">' + size(x.size) + '</td><td class="nowrap hide-sm small">' + (x.age_days != null ? Math.round(x.age_days) + 'd' : '') + '</td><td class="nowrap">' + qpill(x.quality, x.quality_title) + (x.quality_inferred ? ' <span class="dim small" title="Not in the release name — estimated from the size">est.</span>' : '') + '</td><td class="score">' + x.score + '</td>' +
         '<td>' + (x.approved ? '<span style="color:var(--ok)" title="Accepted">' + icon('ok') + '</span>' : '<span class="tip" style="color:var(--err)" title="' + esc(x.rejections.join('\n')) + '">' + icon('block') + '</span>') + '</td>' +
         '<td class="act"><button class="btn sm ' + (x.approved ? 'primary' : '') + '" data-act="rel-grab" data-i="' + i + '">' + icon('download', 14) + '</button></td></tr>' +
-        (x.approved ? '<tr><td></td><td colspan="7"><details><summary>Why this release?</summary><p>'+esc(x.explanation?.reasons?.join(' ')||'Artist and album matched; quality and safety checks passed.')+'</p><p class="muted small">'+esc(x.edition?.labels?.join(' · ')||'No special edition label')+' · '+esc(x.edition?.note||'')+'</p></details></td></tr>' : '<tr><td></td><td colspan="7" style="padding-top:0"><ul class="rej" style="margin:0;padding-left:16px">' + x.rejections.map(j => '<li>' + esc(j) + '</li>').join('') + '</ul></td></tr>')).join('') + '</tbody></table></div>');
+        (x.approved ? '<tr><td></td><td colspan="7"><details><summary>Why this release?</summary><p>'+esc(x.explanation?.reasons?.join(' ')||'Artist and album matched; quality and safety checks passed.')+'</p><p class="muted small">'+esc(x.edition?.labels?.join(' · ')||'No special edition label')+' · '+esc(x.edition?.note||'')+'</p></details></td></tr>' : '<tr><td></td><td colspan="7" style="padding-top:0"><ul class="rej" style="margin:0;padding-left:16px">' + x.rejections.map(j => '<li>' + esc(j) + '</li>').join('') + '</ul></td></tr>')).join('') + '</tbody></table></div>') +
+    (m._trackIds && !rels.some(x=>x.approved) ? '<div class="section" id="release-fallback" hidden><h3>Try another music source</h3><p class="muted small">'+((r.errors.length||r.limited)?'The indexer search was incomplete. You can choose another source.':'No suitable indexer release was found for these songs.')+'</p><div class="row music-tools"><button class="btn" id="release-youtube" hidden>YouTube fallback for selected songs</button><button class="btn" id="release-soulseek" hidden>Soulseek fallback for selected songs</button></div></div>' : '');
+  if(m._trackIds && !rels.some(x=>x.approved)) {
+    GET('/downloadplugins').then(providers=>{
+      if(!m.isConnected||!Array.isArray(providers)||!providers.some(p=>p.id==='youtube'&&p.available))return;
+      const panel=$('#release-fallback',m);if(panel){panel.hidden=false;$('#release-youtube',m).hidden=false;}
+    }).catch(()=>{});
+    $('#release-youtube',m).onclick=()=>{
+      const songs=m._trackIds.map(id=>m._youtubeSources.find(s=>s.id===id)||al.tracks.find(s=>s.id===id)).filter(Boolean);
+      return youtubePluginBatch(songs.map(song=>({song:Object.assign({album:al.title,artist:al.artist_name},song),url:song.youtube_url||'',indexerMissing:!r.errors.length&&!r.limited})),{
+        onQueued:result=>{if(m._onPluginQueued)m._onPluginQueued(result,m);else{closeModal(m);refreshPage();}}
+      });
+    };
+    GET('/soulseek').then(state=>{if(m.isConnected&&state.available){$('#release-fallback',m).hidden=false;$('#release-soulseek',m).hidden=false;}}).catch(()=>{});
+    $('#release-soulseek',m).onclick=()=>{
+      const songs=m._trackIds.map(id=>m._youtubeSources.find(s=>s.id===id)||al.tracks.find(s=>s.id===id)).filter(Boolean);
+      return soulseekBatch(songs.map(song=>({song:Object.assign({album:al.title,artist:al.artist_name},song),indexerMissing:!r.errors.length&&!r.limited})),{
+        onQueued:result=>{if(m._onPluginQueued)m._onPluginQueued(result,m);else{closeModal(m);refreshPage();}}
+      });
+    };
+  }
 }
 ACT['rel-grab'] = async b => {
   const m = b.closest('.overlay'), x = m._rels[+b.dataset.i];
@@ -881,19 +903,66 @@ ACT['mi-open'] = async b => {
   if (p) manualImport(p, null, al);
 };
 async function manualImport(path, artist, album) {
-  const r = await GET('/manualimport?path=' + encodeURIComponent(path));
   const albums = album ? [album] : (artist ? artist.albums : []);
-  const m = modal('Manual import', '<div class="pathbox" style="margin-bottom:12px"><span class="k">From</span>' + esc(path) + '</div>' +
-    (r.executables.length ? '<div class="notice err">' + icon('warn') + '<div>This folder contains executables — possible malware. Audarr will not import it.</div></div>' : '') +
-    '<div class="form" style="grid-template-columns:120px 1fr;margin-bottom:12px"><label>Album</label><select id="mialbum">' + albums.map(x => '<option value="' + x.id + '">' + esc(x.title) + ' (' + year(x.release_date) + ')</option>').join('') + '</select>' +
-    '<label>Mode</label><select id="mimode"><option value="1">Import all files (skip the track-match check)</option><option value="0">Only if the tracks match the album</option></select></div>' +
-    '<div class="tablewrap"><table class="t"><thead><tr><th>File</th><th>Track</th><th>Title (tag)</th><th>Quality</th><th>Size</th></tr></thead><tbody>' +
-    r.files.map(f => '<tr><td class="mono small">' + esc(f.path.slice(path.length).replace(/^\//, '')) + '</td><td>' + (f.disc ? f.disc + '-' : '') + (f.track || '') + '</td><td>' + esc(f.title || '') + '</td><td>' + qpill(f.quality, f.quality_title) + '</td><td class="nowrap">' + size(f.size) + '</td></tr>').join('') +
-    '</tbody></table></div>' + (!r.files.length ? '<div class="empty">No audio files here.</div>' : ''),
-    { cls: 'wide', footer: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok ' + (r.files.length && !r.executables.length && albums.length ? '' : 'disabled') + '>Import ' + r.files.length + ' files</button>' });
-  const ok = m.querySelector('[data-ok]');
-  if (ok) ok.onclick = async () => {
-    await POST('/manualimport', { album_id: +$('#mialbum', m).value, path: path, force: $('#mimode', m).value === '1' });
-    closeModal(m); toast('Import queued'); setTimeout(refreshPage, 2500);
+  if (!albums.length) { toast('Open an artist or album to choose the destination first.', 'warn'); return; }
+  if (albums.length === 1) return trackMatchImport({path, album:albums[0]});
+  const m = modal('Choose destination album', '<p class="muted">Next, choose the files and match each one to a song.</p><select id="mialbum">' +
+    albums.map(x => '<option value="' + x.id + '">' + esc(x.title) + '</option>').join('') + '</select>',
+    {footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="mi-next">Choose tracks</button>'});
+  $('#mi-next', m).onclick = async () => {
+    const selected = albums.find(x => x.id === +$('#mialbum', m).value);
+    await trackMatchImport({path, album:selected, replace:m});
   };
+}
+
+async function trackMatchImport({path, album, downloadId, replace}) {
+  const data = await GET(downloadId ? '/queue/' + downloadId + '/tracks' :
+    '/manualimport?path=' + encodeURIComponent(path) + '&albumId=' + album.id);
+  album = data.album || album; path = data.path || path;
+  const choices = data.files.map(f => f.track_id || null);
+  const open = () => modal('Match tracks · ' + esc(album.title),
+    '<p class="muted">Choose the files you want and their destination songs. Only those files enter your library. Strong title matches are selected for you; check the recording and edition before importing.</p>' +
+    '<div class="pathbox small">' + esc(path) + '</div>' +
+    (data.limited_selection ? '<p class="small muted">Destinations are limited to the songs requested for this download.</p>' : '') +
+    (data.executables.length ? '<p class="notice err">This folder contains executables. Import is blocked.</p>' : '') +
+    '<div class="row music-tools" style="margin:16px 0"><input id="tm-filter" type="search" placeholder="Find a file or song" aria-label="Filter source files"><button class="btn sm" id="tm-clear">Clear selection</button><span class="muted small" id="tm-count" role="status"></span></div>' +
+    '<div class="tablewrap"><table class="t"><thead><tr><th>Source file</th><th>Destination song</th></tr></thead><tbody id="tm-files"></tbody></table></div><p class="small muted" id="tm-message" role="status"></p>',
+    {cls:'wide', footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="tm-import">Import selected tracks</button>'});
+  const m = replace ? advanceModal(replace, open) : open();
+  const button = $('#tm-import', m);
+  const update = () => {
+    const ids = choices.filter(Boolean), duplicate = new Set(ids).size !== ids.length;
+    $('#tm-count', m).textContent = ids.length + ' selected · ' + (data.files.length - ids.length) + ' skipped';
+    $('#tm-message', m).textContent = duplicate ? 'A destination song is used more than once. Choose a different song or skip that file.' : 'Files set to Skip stay out of your library. Existing equal or better quality files are kept.';
+    button.disabled = !ids.length || duplicate || !!data.executables.length;
+    button.textContent = 'Import ' + ids.length + ' track' + (ids.length === 1 ? '' : 's');
+  };
+  const render = () => {
+    const q = $('#tm-filter', m).value.trim().toLowerCase();
+    $('#tm-files', m).innerHTML = data.files.map((f,i) => {
+      if (!(f.path + ' ' + f.title + ' ' + f.artist).toLowerCase().includes(q)) return '';
+      return '<tr><td style="max-width:360px;overflow-wrap:anywhere"><b>' + esc(f.title || f.path.split(/[\\/]/).pop()) + '</b><div class="small muted">' + esc([f.artist,f.album].filter(Boolean).join(' · ')) + '</div><div class="small mono dim">' + esc(f.path.split(/[\\/]/).pop()) + ' · ' + size(f.size) + '</div></td><td><select data-track-map="' + i + '" aria-label="Destination for ' + esc(f.title || f.path) + '"><option value="">Skip this file</option>' +
+        data.tracks.map(t => '<option value="' + t.id + '" ' + (choices[i] === t.id ? 'selected' : '') + '>' + t.medium + '-' + t.number + ' · ' + esc(t.title) + (t.track_file_id ? ' · In library' : '') + '</option>').join('') + '</select></td></tr>';
+    }).join('') || '<tr><td colspan="2">No files found.</td></tr>';
+    $$('[data-track-map]', m).forEach(s => s.onchange = () => { choices[+s.dataset.trackMap] = +s.value || null; update(); });
+    update();
+  };
+  $('#tm-filter', m).oninput = render;
+  $('#tm-clear', m).onclick = () => { choices.fill(null); render(); };
+  button.onclick = async () => {
+    button.disabled = true;
+    const file_matches = data.files.flatMap((f,i) => {
+      if (!choices[i]) return [];
+      const t = data.tracks.find(t => t.id === choices[i]);
+      return [{path:f.path,size:f.size,mtime_ns:f.mtime_ns,track_id:t.id,
+        track:{mbid:t.mbid,medium:t.medium,number:t.number,title:t.title}}];
+    });
+    try {
+      await POST(downloadId ? '/queue/' + downloadId + '/tracks' : '/manualimport',
+        {album_id:album.id,path,file_matches,force:false});
+      closeModal(m); toast('Selected tracks queued for import'); refreshPage();
+    } catch (e) { toast(e.message, 'err'); update(); }
+  };
+  render();
+  return m;
 }

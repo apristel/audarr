@@ -318,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {'error': 'Not found: %s %s' % (method, path)})
         except ApiError as e:
             return self._send(e.status, {'error': str(e)})
-        except (ValueError, KeyError) as e:
+        except (ValueError, KeyError, importer.ImportBlocked) as e:
             return self._send(400, {'error': str(e)})
         except HttpError as e:
             return self._send(502, {'error': str(e)})
@@ -1158,6 +1158,68 @@ def youtube_status(h, q, b):
     return dict(music_sources.status(), collections=music_sources.collections())
 
 
+@route('GET', '/downloadplugins')
+def download_plugin_status(h, q, b):
+    from . import download_plugins
+    return [download_plugins.status()]
+
+
+@route('POST', '/downloadplugins/youtube/inspect')
+def download_plugin_inspect(h, q, b):
+    from . import download_plugins
+    return download_plugins.inspect(b.get('url'))
+
+
+@route('POST', '/downloadplugins/youtube/install')
+def download_plugin_install(h,q,b):
+    from . import download_plugins
+    return download_plugins.install()
+
+
+@route('POST', '/downloadplugins/youtube/download')
+def download_plugin_queue(h, q, b):
+    from . import download_plugins
+    return download_plugins.queue(b.get('url'), b.get('track_id'))
+
+
+@route('POST', '/downloadplugins/youtube/batch')
+def download_plugin_batch(h, q, b):
+    from . import download_plugins
+    return download_plugins.queue_batch(b.get('items'))
+
+
+@route('POST', '/downloadplugins/youtube/search')
+def download_plugin_search(h, q, b):
+    from . import download_plugins
+    if type(b.get('track_id')) is not int:raise ValueError('Choose a destination song')
+    return download_plugins.find_sources(b['track_id'])
+
+
+@route('GET', '/soulseek')
+def soulseek_status(h,q,b):
+    from . import soulseek
+    return soulseek.status(live=q.get('test')=='true')
+
+
+@route('PUT', '/soulseek')
+def soulseek_configure(h,q,b):
+    from . import soulseek
+    return soulseek.configure(b)
+
+
+@route('POST', '/soulseek/search')
+def soulseek_search(h,q,b):
+    from . import soulseek
+    if type(b.get('track_id')) is not int:raise ValueError('Choose a destination song')
+    return soulseek.find_sources(b['track_id'])
+
+
+@route('POST', '/soulseek/batch')
+def soulseek_batch(h,q,b):
+    from . import soulseek
+    return soulseek.queue_batch(b.get('items'))
+
+
 @route('POST', '/music/youtube/connect')
 def youtube_connect(h, q, b):
     try:
@@ -1308,6 +1370,37 @@ def queue_import(h, q, b, did):
     if did.startswith('buddy-'):
         return buddies.retry_transfer(did[6:])
     return search.retry_import(_int(did), force=bool(b.get('force')))
+
+
+def _review_download(did):
+    d = db.q1('SELECT * FROM downloads WHERE id=?', (_int(did),))
+    if not d or d['status'] != 'blocked' or not d.get('output_path'):
+        raise ApiError(409, 'this download is not ready for track matching; refresh Activity')
+    return d
+
+
+@route('GET', '/queue/{did}/tracks')
+def queue_track_review(h, q, b, did):
+    d = _review_download(did)
+    al = db.q1('SELECT * FROM albums WHERE id=?', (d['album_id'],))
+    return dict(importer.track_review(d['album_id'], d['output_path'], db.jload(d.get('selected_tracks'))),
+                album=al, path=d['output_path'])
+
+
+@route('POST', '/queue/{did}/tracks')
+def queue_track_import(h, q, b, did):
+    d = _review_download(did)
+    mappings = b.get('file_matches')
+    importer.validate_file_matches(d['album_id'], d['output_path'], mappings, db.jload(d.get('selected_tracks')))
+    with db.tx() as c:
+        updated = c.execute("UPDATE downloads SET status='importing',status_message='Selected tracks queued for import',file_matches=?,updated=? WHERE id=? AND status='blocked'",
+                            (db.json_dumps(mappings),db.now(), d['id'])).rowcount
+        if not updated:
+            raise ApiError(409, 'this download is already being imported')
+        cid = c.execute("INSERT INTO commands(name,body,status,queued,trigger) VALUES(?,?,'queued',?,'manual')",
+                        ('MatchedImport', db.json_dumps({'download_id':d['id'], 'file_matches':mappings}), db.now())).lastrowid
+    jobs._wake.set()
+    return {'id':cid}
 
 
 # ================================================================== private buddy library (owner session/API only)
@@ -1974,6 +2067,8 @@ def library_import(h, q, b):
 @route('GET', '/manualimport')
 def manual_import_list(h, q, b):
     need(q, 'path')
+    if q.get('albumId'):
+        return importer.track_review(_int(q['albumId']), q['path'])
     return importer.manual_import_candidates(q['path'])
 
 
@@ -1984,7 +2079,11 @@ def manual_import(h, q, b):
         raise ApiError(404, 'album not found')
     if not os.path.exists(b['path']):
         raise ApiError(400, 'path does not exist: %s' % b['path'])
-    cid = jobs.enqueue('ManualImport', {'album_id': _int(b['album_id']), 'path': b['path'], 'force': bool(b.get('force', True))})
+    body = {'album_id': _int(b['album_id']), 'path': b['path'], 'force': bool(b.get('force', True))}
+    if 'file_matches' in b:
+        importer.validate_file_matches(body['album_id'], b['path'], b['file_matches'])
+        body.update(file_matches=b['file_matches'], force=False)
+    cid = jobs.enqueue('ManualImport', body)
     return {'id': cid}
 
 
