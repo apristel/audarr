@@ -1,8 +1,9 @@
 # Optional YouTube download provider
 
 This is a separate Audarr plugin. The core Docker image and Windows installer do
-not include it or yt-dlp, and its setting defaults to off. Installing it does not
-enable it. It never uses Audarr's Google OAuth credentials or Google APIs.
+not include it or yt-dlp, and its setting defaults to off. Choosing Audarr's
+Install / update provider action installs and enables it. It never uses Audarr's
+Google OAuth credentials or Google APIs.
 
 Available separately with Audarr 0.9.19. Audarr's existing Google sign-in approval
 covers its read-only library integration. This provider does not use that grant;

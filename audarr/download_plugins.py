@@ -1,7 +1,7 @@
 """Optional local download providers. JSON over stdin/stdout; no OAuth data is passed.
 
 Providers are separately installed executables, not remotely loaded code. They run
-with the service's OS permissions. Downloads always stop for explicit track mapping.
+with the service's OS permissions. Uncertain recordings stop for track mapping.
 """
 import json
 import hashlib
