@@ -1190,6 +1190,18 @@ def mixtape_generate(h,q,b):
     return mixtapes.generate(b)
 
 
+@route('GET', '/discover/mixtapes/tracks')
+def mixtape_tracks(h,q,b):
+    from . import mixtapes
+    return mixtapes.browse(q)
+
+
+@route('POST', '/discover/mixtapes/selection')
+def mixtape_selection(h,q,b):
+    from . import mixtapes
+    return mixtapes.selection(b)
+
+
 @route('POST', '/discover/mixtapes/swap')
 def mixtape_swap(h,q,b):
     from . import mixtapes

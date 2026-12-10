@@ -29,3 +29,27 @@ test('pending requests temporarily prevent edits that a response could overwrite
  const f=fixture();await f.start();let finish;f.ctx.POST=()=>new Promise(resolve=>finish=resolve);const pending=f.generate();assert.equal(f.nodes['#mix-minutes'].disabled,true);
  finish(f.mix);await pending;assert.equal(f.nodes['#mix-minutes'].disabled,false);
 });
+
+function pickerFixture(){
+ const f=fixture();const modal={isConnected:true};let opts;
+ f.ctx.URLSearchParams=URLSearchParams;f.ctx.setTimeout=setTimeout;f.ctx.clearTimeout=clearTimeout;
+ f.ctx.modal=(_title,_body,options)=>{opts=options;modal._onClose=options.onClose;return modal;};
+ f.ctx.closeModal=m=>{m.isConnected=false;m._onClose?.();};
+ const pages=[];f.ctx.GET=async url=>{pages.push(url);return {tracks:f.mix.tracks,total:2};};
+ return {...f,modal,pages,open:()=>f.ctx.mixtapeChooseSongs(f.options,structuredClone(f.mix.tracks),f.mix.filters)};
+}
+test('manual picker commits exact selected order only on explicit use',async()=>{
+ const f=pickerFixture(),pending=f.open();await Promise.resolve();
+ assert.equal(f.calls.length,0);assert.match(f.nodes['#pick-total'].textContent,/2\/120/);
+ await f.nodes['#pick-use'].onclick();const result=await pending;
+ assert.deepEqual(Array.from(f.calls[0][1].track_ids),[1,2]);assert.equal(f.calls[0][0],'/discover/mixtapes/selection');assert.equal(result.tracks.length,2);
+});
+test('canceling picker discards selection changes without saving or playback',async()=>{
+ const f=pickerFixture(),pending=f.open();await Promise.resolve();f.nodes['#pick-clear'].onclick();f.ctx.closeModal(f.modal);
+ assert.equal(await pending,null);assert.equal(f.calls.length,0);assert.equal(f.mix.tracks.length,2);
+});
+test('failed selection validation keeps picker open for correction',async()=>{
+ const f=pickerFixture(),pending=f.open();await Promise.resolve();f.ctx.POST=async()=>{throw Error('Song is offline');};
+ await f.nodes['#pick-use'].onclick();assert.equal(f.modal.isConnected,true);assert.match(f.nodes['#pick-status'].textContent,/offline/);assert.equal(f.nodes['#pick-use'].disabled,false);
+ f.ctx.closeModal(f.modal);await pending;
+});

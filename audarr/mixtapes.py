@@ -46,10 +46,51 @@ def options():
     artists=db.q('''SELECT ar.id,ar.name,COUNT(t.id) tracks FROM artists ar
       JOIN albums al ON al.artist_id=ar.id JOIN tracks t ON t.album_id=al.id
       JOIN track_files f ON f.id=t.track_file_id AND f.album_id=al.id AND f.artist_id=ar.id
-      WHERE t.duration>0 GROUP BY ar.id ORDER BY ar.name COLLATE NOCASE''')
+      GROUP BY ar.id ORDER BY ar.name COLLATE NOCASE''')
     dates=db.q('SELECT DISTINCT substr(al.release_date,1,4) year FROM albums al JOIN tracks t ON t.album_id=al.id WHERE t.track_file_id IS NOT NULL')
     decades=sorted({int(r['year'])//10*10 for r in dates if re.fullmatch(r'(19|20)\d\d',r['year'] or '')},reverse=True)
-    return {'artists':artists,'decades':decades,'catalogued_tracks':sum(a['tracks'] for a in artists),'saved':saved_list()}
+    known=db.q1('SELECT COUNT(*) n FROM tracks t JOIN track_files f ON f.id=t.track_file_id WHERE t.duration>0')['n']
+    albums=db.q('''SELECT DISTINCT al.id,al.title,al.artist_id,ar.name artist FROM albums al
+        JOIN artists ar ON ar.id=al.artist_id JOIN tracks t ON t.album_id=al.id
+        JOIN track_files f ON f.id=t.track_file_id AND f.album_id=al.id AND f.artist_id=ar.id
+        ORDER BY ar.name COLLATE NOCASE,al.title COLLATE NOCASE''')
+    return {'artists':artists,'albums':albums,'decades':decades,'catalogued_tracks':known,'library_tracks':sum(a['tracks'] for a in artists),'saved':saved_list()}
+
+
+def browse(query):
+    """Browse linked songs, including unknown durations and alternate editions."""
+    text=query.get('query','');artist=query.get('artist_id');album=query.get('album_id');offset=query.get('offset',0)
+    if not isinstance(text,str) or len(text)>100:raise ValueError('Keep the song search under 100 characters')
+    try:
+        offset=int(offset)
+        artist=int(artist) if artist not in (None,'') else None
+        album=int(album) if album not in (None,'') else None
+    except (TypeError,ValueError):raise ValueError('Choose valid library filters') from None
+    if not 0<=offset<=100000 or artist is not None and artist<1 or album is not None and album<1:raise ValueError('Invalid song browser page or filter')
+    conditions=[];params=[]
+    if artist:conditions.append('ar.id=?');params.append(artist)
+    if album:conditions.append('al.id=?');params.append(album)
+    rows=db.q(SQL+(' WHERE '+' AND '.join(conditions) if conditions else '')+' ORDER BY ar.name COLLATE NOCASE,al.title COLLATE NOCASE,t.medium,t.number,t.id LIMIT 100001',params)
+    if len(rows)>100000:raise ValueError('Choose an artist or album to browse this large library')
+    text=text.strip().casefold();matched=[];paths=set()
+    for row in rows:
+        if text and text not in (row['title']+' '+row['artist']+' '+row['album']).casefold():continue
+        if os.path.splitext(row['path'])[1].lower() not in playback.MIME:continue
+        key=os.path.normcase(os.path.abspath(row['path']))
+        if key in paths:continue
+        paths.add(key);matched.append(row)
+    tracks=[]
+    for row in matched[offset:offset+50]:
+        try:playback.track_file(row['id']);available=True
+        except (OSError,ValueError):available=False
+        tracks.append(_public(row)|{'available':available})
+    return {'tracks':tracks,'total':len(matched),'offset':offset,'limit':50}
+
+
+def selection(body):
+    f=filters(body.get('filters',{}));tracks,missing=resolve(body.get('track_ids'))
+    if missing:raise ValueError('A selected song is no longer available. Your current mixtape was kept; review your selection.')
+    return _result(tracks,f)
 
 
 def _catalog(f):

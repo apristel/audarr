@@ -23,6 +23,27 @@ class Mixtapes(unittest.TestCase):
         fid=db.insert('track_files',{'artist_id':aid,'album_id':alid,'path':str(path),'size':5,'quality':'flac'})
         return db.insert('tracks',{'album_id':alid,'title':title,'medium':1,'number':number,'duration':duration,'mbid':str(uuid.uuid4()),'track_file_id':fid})
     def generated(self,**filters):return mix.generate({'filters':{'minutes':15,**filters}})
+    def test_manual_browser_filters_and_reports_unavailable_and_unknown_lengths(self):
+        db.update('tracks',self.ids[0],{'duration':0})
+        file=db.q1('SELECT path FROM track_files WHERE id=(SELECT track_file_id FROM tracks WHERE id=?)',(self.ids[1],))
+        Path(file['path']).unlink()
+        page=mix.browse({'artist_id':str(self.artists[0]),'query':'Album 0'})
+        self.assertEqual(page['total'],6)
+        self.assertEqual(page['tracks'][0]['duration'],0)
+        self.assertTrue(page['tracks'][0]['available']);self.assertFalse(page['tracks'][1]['available'])
+        self.assertNotIn('path',page['tracks'][0])
+        self.assertEqual(mix.browse({'album_id':page['tracks'][0]['album_id'],'offset':5})['tracks'][0]['id'],self.ids[5])
+        self.assertEqual(mix.browse({'query':'no such song'})['total'],0)
+    def test_manual_selection_keeps_exact_order_and_can_exceed_length_guide(self):
+        ids=list(reversed(self.ids))
+        result=mix.selection({'track_ids':ids,'filters':{'minutes':5}})
+        self.assertEqual([t['id'] for t in result['tracks']],ids)
+        self.assertGreater(result['duration'],result['target_seconds'])
+        self.assertFalse(db.q('SELECT * FROM downloads'));self.assertFalse(mix.saved_list())
+        with self.assertRaises(ValueError):mix.selection({'track_ids':[ids[0],ids[0]]})
+        file=db.q1('SELECT path FROM track_files WHERE id=(SELECT track_file_id FROM tracks WHERE id=?)',(ids[0],))
+        Path(file['path']).unlink()
+        with self.assertRaisesRegex(ValueError,'no longer available'):mix.selection({'track_ids':ids})
     def saved(self):
         m=self.generated();return mix.save({'name':'Road mix','track_ids':[t['id'] for t in m['tracks']],'filters':m['filters']})
     def test_generation_fits_target_varies_artists_and_never_queues_or_monitors(self):
