@@ -6,7 +6,7 @@ function playerInit() {
   if (PLAYER.root) return;
   const root = document.createElement('section');
   root.id = 'music-player'; root.hidden = true; root.setAttribute('aria-label','Music player');
-  root.innerHTML = '<img id="player-cover" alt=""><div class="player-info"><b id="player-title"></b><span id="player-album"></span><span id="player-state" role="status"></span></div>' +
+  root.innerHTML = '<img id="player-cover" alt=""><div class="player-info"><b id="player-title"></b><span id="player-album"></span><span id="player-state" role="status"></span><button id="player-lyric-line" class="player-lyric-line" hidden title="Open full lyrics" aria-label="Open full lyrics"></button></div>' +
     '<div class="player-transport"><button class="iconbtn" id="player-prev" aria-label="Previous track">&#9664;</button><audio id="player-audio" controls preload="metadata" aria-label="Audio playback"></audio><button class="iconbtn" id="player-next" aria-label="Next track">&#9654;</button></div>' +
     '<button class="iconbtn" id="player-lyrics" aria-label="Show lyrics" title="Lyrics">♫</button><button class="iconbtn" id="player-queue" aria-label="Show play queue">' + icon('list') + '</button><button class="iconbtn" id="player-close" aria-label="Stop playback">' + icon('x') + '</button>';
   document.body.appendChild(root); PLAYER.root = root; PLAYER.audio = $('#player-audio',root);

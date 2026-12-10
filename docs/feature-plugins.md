@@ -6,7 +6,7 @@ Requires Audarr 0.9.21 or newer. These features are optional and work in Library
 
 Play a library song, then choose **Lyrics** (♫) in the player. Audarr uses a local `.lrc` file first, or a `.lyrics.txt` file with the same base name as the audio file. Local lyrics need no plugin or network connection.
 
-For online lookups, install **Synced lyrics** in **Plugins → Browse plugins**. Opening Lyrics sends that song’s artist, title, album and duration to LRCLIB; audio and Google credentials are not sent. Results are cached for seven days (misses for one hour). **Try again** requests a fresh lookup. Timed lines highlight during playback and seeking; choose a line to seek to its timestamp. Some recordings have plain lyrics, are instrumental, or have no result.
+For online lookups, install **Synced lyrics** in **Plugins → Browse plugins**. When playback starts with the plugin enabled, Audarr looks up that song using its artist, title, album and duration. Audio and Google credentials are not sent. The current timed line appears in the play bar; click it to open the full lyrics view, which follows the active line automatically. Seeking updates both views. Results are cached for seven days (misses for one hour). **Try again** requests a fresh lookup. Choose a line to seek to its timestamp. Some recordings have plain lyrics, are instrumental, or have no result; the play bar stays uncluttered when timed lyrics are unavailable.
 
 **Save .lrc beside song** is optional. Plain text saves as `.lyrics.txt`. Audarr needs write access to the song’s folder and keeps existing sidecars. A changed song invalidates an old save request. Saving never changes the audio file or its tags. Disabling the provider stops further online lookups; existing local sidecars still work.
 

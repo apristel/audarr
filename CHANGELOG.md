@@ -2,7 +2,7 @@
 
 ## [0.9.21] — Unreleased
 
-- **Optional synced lyrics.** Open Lyrics in the music player to read local `.lrc` sidecars or use the new LRCLIB plugin. Timed lines highlight with playback and seek when clicked. Save lyrics beside a song only when requested, preserving existing files and audio tags.
+- **Optional synced lyrics.** See the current timed line in the play bar using local `.lrc` sidecars or the new LRCLIB plugin. Click for the full view, which automatically follows the active line through playback and seeking. Save lyrics beside a song only when requested, preserving existing files and audio tags.
 - **Audio identification during track matching.** The optional fingerprint plugin uses bundled FFmpeg and SongRec to recognize a short sample. Review the recognized artist and recording, then apply an eligible destination suggestion or choose your own. Identification never starts an import.
 - **Independent feature-plugin updates.** A versioned capability protocol, separate official package catalogue and checksum-verified universal packages let these plugins update without a new Audarr release. Manage enable/disable, install/update and uninstall in Plugins; verified packages support offline reinstall. No additional API account is needed.
 - **Existing-folder playback.** Play files from explicitly adopted album folders inside configured music roots, including flat compilation collections, while retaining path checks.
