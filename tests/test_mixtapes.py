@@ -46,6 +46,12 @@ class Mixtapes(unittest.TestCase):
         self.assertIn('Rock',[x['name'] for x in genres.status()['genres']])
         self.assertEqual([x['id'] for x in mix.browse({'genre':'rock'})['tracks']],[self.ids[0]])
         self.assertEqual(len(mix.browse({'genre':'Jazz'})['tracks']),17)
+        suggested=self.generated(genre='Jazz');self.assertTrue(suggested['tracks']);self.assertTrue(all(x['id']!=self.ids[0] for x in suggested['tracks']))
+        self.assertEqual(suggested['filters']['genre'],'Jazz')
+        swapped=mix.swap({'filters':suggested['filters'],'track_ids':[x['id'] for x in suggested['tracks']],'index':0});self.assertTrue(all(x['id']!=self.ids[0] for x in swapped['tracks']))
+        genres._state['running']=True
+        with self.assertRaisesRegex(ValueError,'scan'):self.generated(genre='Jazz')
+        genres._state['running']=False
         genres._cache.clear();genres._state.update(running=False,done=0,total=0,error=None,indexed=False)
     def test_manual_selection_keeps_exact_order_and_can_exceed_length_guide(self):
         ids=list(reversed(self.ids))

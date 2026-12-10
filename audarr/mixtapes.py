@@ -37,9 +37,11 @@ def filters(body):
     if artist is not None and (type(artist) is not int or artist<1):raise ValueError('Choose a library artist')
     if decade is not None and (type(decade) is not int or decade%10 or not 1900<=decade<=2090):raise ValueError('Choose a release decade')
     if not isinstance(query,str) or len(query)>100:raise ValueError('Keep the library filter under 100 characters')
+    genre=body.get('genre','')
+    if not isinstance(genre,str) or len(genre)>100:raise ValueError('Choose a valid genre')
     variety=body.get('variety',True)
     if type(variety) is not bool:raise ValueError('Choose artist variety on or off')
-    return {'minutes':minutes,'artist_id':artist,'decade':decade,'query':query.strip(),'variety':variety}
+    return {'minutes':minutes,'artist_id':artist,'decade':decade,'query':query.strip(),'variety':variety,'genre':genre.strip()}
 
 
 def options():
@@ -106,8 +108,15 @@ def _catalog(f):
     if f['decade']:where.append('substr(al.release_date,1,4)>=? AND substr(al.release_date,1,4)<=?');params.extend([str(f['decade']),str(f['decade']+9)])
     rows=db.q(SQL+' WHERE '+' AND '.join(where)+" ORDER BY (f.quality IN ('flac','alac','wav','aiff')) DESC,f.size DESC,t.id LIMIT 100001",params)
     if len(rows)>100000:raise ValueError('Choose an artist or decade to narrow this large library')
+    genre_ids=None
+    if f['genre']:
+        from . import mixtape_genres
+        state=mixtape_genres.status()
+        if state['running'] or not state['indexed']:raise ValueError('Wait for the genre scan to finish, then try again.')
+        genre_ids=mixtape_genres.track_ids(f['genre'])
     query=f['query'].casefold();unique=[];paths=set()
     for row in rows:
+        if genre_ids is not None and row['id'] not in genre_ids:continue
         if query and query not in (row['artist']+' '+row['album']+' '+row['title']).casefold():continue
         if os.path.splitext(row['path'])[1].lower() not in playback.MIME:continue
         path=os.path.normcase(os.path.abspath(row['path']))
