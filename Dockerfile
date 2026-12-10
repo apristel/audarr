@@ -1,7 +1,7 @@
 # Audarr — music collection manager for Usenet ("Lidarr, but working").
 FROM python:3.13-alpine
 LABEL org.opencontainers.image.title="Audarr" org.opencontainers.image.description="Music collection manager for Usenet" \
-      org.opencontainers.image.version="0.9.20" org.opencontainers.image.licenses="GPL-3.0-only" org.opencontainers.image.source="https://github.com/apristel/audarr"
+      org.opencontainers.image.version="0.9.21" org.opencontainers.image.licenses="GPL-3.0-only" org.opencontainers.image.source="https://github.com/apristel/audarr"
 # 7zip: extracts .zip/.rar/.7z releases that the download client left packed
 # flac: encodes CD rips
 # ffmpeg and songrec: identify songs from short microphone samples

@@ -59,6 +59,26 @@ class Playback(unittest.TestCase):
         status,body,headers=self.call('HEAD',{'Range':'bytes=0-4'})
         self.assertEqual((status,body),(200,b''));self.assertEqual(int(headers['Content-Length']),len(self.data))
 
+    def test_music_assistant_read_only_key_and_stream(self):
+        from audarr import music_assistant as ma,mixtapes
+        from urllib.parse import urlencode
+        key=ma.create_key(); self.assertNotIn(key,json.dumps(config.public()))
+        def request(command,**params):
+            return self.call(path='/rest/'+command+'.view?'+urlencode({'apiKey':key,'f':'json',**params}))
+        self.assertEqual(json.loads(request('ping')[1])['subsonic-response']['status'],'ok')
+        data=json.loads(request('search3',query='',songCount=100)[1])['subsonic-response']['searchResult3']
+        self.assertEqual(len(data['song']),2)
+        saved=mixtapes.save({'name':'Test tape','track_ids':self.tracks,'filters':{}})
+        result=json.loads(request('getPlaylist',id=saved['id'])[1])['subsonic-response']['playlist']
+        self.assertEqual([r['id'] for r in result['entry']],['t'+str(i) for i in self.tracks])
+        status,body,_=request('stream',id='t'+str(self.tracks[0]));self.assertEqual((status,body),(200,self.data))
+        config.get('host').update(auth_method='forms',auth_required='enabled',username='owner',password_hash=config.hash_password('secret'))
+        self.assertEqual(self.call(path='/api/v1/config?apikey='+key)[0],401)
+        self.assertEqual(self.call('POST',path='/rest/ping.view?apiKey='+key)[0],200)
+        self.assertEqual(json.loads(self.call('POST',path='/rest/ping.view?apiKey='+key)[1])['subsonic-response']['status'],'failed')
+        self.assertEqual(json.loads(request('createPlaylist',name='Bad')[1])['subsonic-response']['status'],'failed')
+        ma.revoke_key();self.assertEqual(json.loads(request('ping')[1])['subsonic-response']['status'],'failed')
+
     def test_bad_ranges_and_if_range_do_not_leak_or_corrupt_audio(self):
         for value in ('bytes=999999999-','bytes=-0','bytes=9-2','bytes=-','bytes=abc-def','bytes='+'9'*101+'-'):
             status,body,headers=self.call(headers={'Range':value});self.assertEqual(status,416,value)

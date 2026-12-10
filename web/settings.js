@@ -360,6 +360,7 @@ page(/^\/settings\/general$/, async (m, el) => {
       { k: 'api_key', label: 'API key', ro: true, extra: '<div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-act="key-copy">' + icon('copy', 14) + ' Copy</button><button class="btn sm" type="button" data-act="key-new">' + icon('refresh', 14) + ' Regenerate</button></div>', help: 'For other apps: send it as the X-Api-Key header (or ?apikey=).' }
     ]), flat({ host: h })) + '</div>' +
     twoFactorPanel(h) +
+    '<div class="section"><h3>Music Assistant</h3><p class="muted">Connect your library and saved mixtapes to Music Assistant on your local network. The connection can browse and play music. <a href="#/help/music-assistant">Setup guide</a></p><p>'+(h.music_assistant_connected?'Connection key is active.':'No connection key is active.')+'</p><button class="btn" type="button" data-act="ma-key">'+(h.music_assistant_connected?'Replace connection key':'Create connection key')+'</button> '+(h.music_assistant_connected?'<button class="btn" type="button" data-act="ma-revoke">Disconnect</button>':'')+'<div id="ma-key-result"></div></div>' +
     '<div class="section"><h3>Audarr Buddies</h3><p class="muted">Share music with people you invite. Both servers connect outward through an encrypted relay; no router changes are needed. Each buddy sees only the artists you choose. Copies are always manual.</p>' +
     formHtml(pref('buddies', [{k:'enabled',label:'Enable Audarr Buddies',type:'checkbox',help:'Off by default. The Buddies tab appears only while enabled. Turning this off closes buddy connections and pauses transfers.'}]), flat({buddies:S.config.buddies || {}})) +
     '<details><summary>Advanced: relay service</summary>' + formHtml(pref('buddies', [{k:'relay_url',label:'Buddy relay',help:'Both buddies must use the same trusted HTTPS relay. Your music and library stay encrypted between your instances.'}]), flat({buddies:S.config.buddies || {}})) + '</details></div>' +
@@ -427,3 +428,11 @@ page(/^\/settings\/sidebar$/, async (_m,el)=>{
   };
   draw();
 });
+
+ACT['ma-key'] = async () => {
+  if(S.config.host.music_assistant_connected && !await confirmBox('Replace Music Assistant key?','The existing Music Assistant connection will stop until its key is updated.','Replace key',true))return;
+  const result=await POST('/music-assistant/key',{});S.config=await GET('/config');
+  const m=modal('Music Assistant connection','<p>In Music Assistant, add an <b>Open Subsonic</b> music source. Use your local Audarr address and this connection key in the API Token field.</p><input id="ma-created-key" readonly value="'+esc(result.key)+'"><p class="small muted">Copy this key now. It will not be shown again.</p>',{footer:'<button class="btn" id="ma-copy">Copy key</button><button class="btn primary" data-close>Done</button>'});
+  $('#ma-copy',m).onclick=()=>navigator.clipboard.writeText(result.key).then(()=>toast('Key copied'));
+};
+ACT['ma-revoke'] = async () => {if(!await confirmBox('Disconnect Music Assistant?','The existing connection will stop working.','Disconnect',true))return;await DEL('/music-assistant/key');S.config=await GET('/config');refreshPage();};

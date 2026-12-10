@@ -3,7 +3,7 @@
 ## Docker on AMD64 and ARM64
 
 Both architectures use the same image tags: `ghcr.io/apristel/audarr:latest` or
-`ghcr.io/apristel/audarr:0.9.20`. Docker automatically selects the image for your
+`ghcr.io/apristel/audarr:0.9.21`. Docker automatically selects the image for your
 server. ARM64 requires a 64-bit OS, including on Raspberry Pi; 32-bit ARM is not
 supported. Audio recognition, artwork, Google sign-in and buddy encryption are
 included on both architectures.

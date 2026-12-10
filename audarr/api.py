@@ -251,6 +251,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self._path()
         query = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
         try:
+            if path.startswith('/rest/'):
+                return self._music_assistant(method,path,query)
             if path in ('/login', '/api/v1/login') and method == 'POST':
                 return self._login()
             if path == '/logout':
@@ -330,6 +332,29 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             L.error('API error %s %s: %s\n%s', method, path, e, traceback.format_exc(limit=6))
             return self._send(500, {'error': 'Internal error: %s' % e})
+
+    def _music_assistant(self, method, path, query):
+        from . import music_assistant as ma, playback
+        def response(data=None,error=None):
+            body={'status':'failed' if error else 'ok','version':'1.16.1','type':'audarr','serverVersion':config.VERSION,'openSubsonic':True}
+            if error:body['error']={'code':error[0],'message':error[1]}
+            if data:body.update(data)
+            return self._send(200,{'subsonic-response':body},headers={'Cache-Control':'no-store'})
+        if method!='GET' or not self._is_local() or not ma.authorized(query):return response(error=(40,'Access denied'))
+        command=path[6:].removesuffix('.view')
+        if command=='stream':
+            try:return playback.stream(self,ma._numeric(query.get('id'),'t'))
+            except ValueError:return response(error=(70,'Song not found'))
+        if command=='getCoverArt':
+            try:
+                value=query.get('id','');identity=ma._numeric(value,value[:1])
+                if value.startswith('b'):data,ctype,headers=cover_album(self,{}, {},str(identity))
+                elif value.startswith('a'):data,ctype,headers=cover_artist(self,{}, {},str(identity))
+                else:raise ValueError()
+                return self._send(200,data,ctype,headers)
+            except (ValueError,ApiError):return response(error=(70,'Artwork not found'))
+        try:return response(ma.dispatch(command,query))
+        except (ValueError,TypeError,KeyError):return response(error=(70,'Item not found or operation not supported'))
 
     def _identify_song(self):
         from . import recognition
@@ -2465,3 +2490,14 @@ def serve(srv):
     h = config.get('host')
     L.info('Audarr %s listening on http://%s:%d%s', config.VERSION, h['bind'], h['port'], h['url_base'])
     srv.serve_forever()
+
+@route('POST','/music-assistant/key')
+def music_assistant_key(h,q,b):
+    from . import music_assistant
+    return {'key':music_assistant.create_key()}
+
+@route('DELETE','/music-assistant/key')
+def music_assistant_revoke(h,q,b):
+    from . import music_assistant
+    music_assistant.revoke_key()
+    return {'ok':True}

@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.9.21] — Unreleased
+## [0.9.21] — 2026-12-10
 
 - **Library Time Machine.** Review and undo new file organization, custom cover changes and artwork embedding. Check current hashes, original-name conflicts and library links before restoring; keep byte-exact originals for file replacements, with a configurable 2 GB snapshot limit and recovery for interrupted undo. Access the full timeline in System or filter it from an album. Audio snapshots remain on the config volume and are excluded from standard configuration ZIP backups.
 - **Sleeve Notes.** Add album notes, credits, sleeve images and PDF booklets directly on an album. Protect unsaved drafts and concurrent edits. Include notes and attachments in configuration backup/restore without changing music folders or sharing them with buddies.
@@ -10,7 +10,13 @@
 - **Independent feature-plugin updates.** A versioned capability protocol, separate official package catalogue and checksum-verified universal packages let these plugins update without a new Audarr release. Manage enable/disable, install/update and uninstall in Plugins; verified packages support offline reinstall. No additional API account is needed.
 - **Existing-folder playback.** Play files from explicitly adopted album folders inside configured music roots, including flat compilation collections, while retaining path checks.
 
-This build is in private testing. Public release is gated until testing and approval are complete.
+- **Make a mixtape.** Hand-pick songs across artists and albums, reorder and save your tracklist, play it in Audarr or export an M3U8 playlist. Automatic suggestions are optional.
+- **Music Assistant.** Connect through its OpenSubsonic source to browse Audarr music and play saved mixtapes on supported players. A separate revocable key limits access to local-network browsing and streaming.
+- **Help & guides.** Browse and search Audarr documentation inside the app, including Music Assistant, mixtapes, library organization and setup.
+
+### Upgrade
+
+Back up your configuration before updating. Existing library files and connections are preserved. Docker users can pull `ghcr.io/apristel/audarr:0.9.21` or `:latest` and recreate the container with the same mounts. Windows installations on 0.9.11 or later can use the in-app update; older versions need one manual installer run over the existing installation. Time Machine audio snapshots require a separate backup of the `TimeMachine/` configuration directory.
 
 ## [0.9.20] — 2026-12-10
 

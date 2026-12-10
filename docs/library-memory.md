@@ -1,6 +1,6 @@
 # Library Time Machine and Sleeve Notes
 
-Private preview for Audarr 0.9.21. These library features are also available in Library Only mode.
+Available in Audarr 0.9.21 and later. These library features are also available in Library Only mode.
 
 ## Library Time Machine
 

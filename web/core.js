@@ -350,7 +350,7 @@ function renderNav() {
     const entries=group.items.map(entry).filter(Boolean);if (!entries.length) return '';
     if (changed && entries.some(item=>item.on)) closed=closed.filter(name=>name!==group.name);
     return '<details class="sidebar-group" data-sidebar-group="'+index+'" '+(!closed.includes(group.name)?'open':'')+'><summary>'+esc(group.name)+'</summary>'+entries.map(item=>item.html).join('')+'</details>';
-  }).join('')+'<a class="sidebar-customize" href="#/settings/sidebar">'+icon('edit',14)+' Customize sidebar</a>'+
+  }).join('')+'<a class="sidebar-customize" href="#/help">'+icon('info',14)+' Help & guides</a><a class="sidebar-customize" href="#/settings/sidebar">'+icon('edit',14)+' Customize sidebar</a>'+
     '<a class="sig" href="https://github.com/apristel/audarr" target="_blank" rel="noopener" title="Audarr is free software by apristel">Audarr '+esc(S.version||'')+' · <span>apristel</span></a>';
   const groups=sidebarLayout();
   $$('[data-sidebar-group]').forEach(details=>details.ontoggle=()=>{

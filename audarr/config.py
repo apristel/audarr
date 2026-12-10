@@ -179,6 +179,7 @@ def public(section=None):
     c = copy.deepcopy(get())
     c['host'].pop('password_hash', None)
     c['host'].pop('session_secret', None)
+    c['host']['music_assistant_connected'] = bool(c['host'].pop('_music_assistant_key_hash', ''))
     mfa = c['host'].pop('_two_factor', {})
     c['host']['two_factor_enabled'] = bool(mfa.get('secret'))
     c['host']['recovery_codes_remaining'] = len(mfa.get('recovery', []))
