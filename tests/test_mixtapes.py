@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import uuid
+from unittest import mock
 
 from audarr import config,db,mixtapes as mix
 from audarr.__main__ import seed
@@ -34,6 +35,18 @@ class Mixtapes(unittest.TestCase):
         self.assertNotIn('path',page['tracks'][0])
         self.assertEqual(mix.browse({'album_id':page['tracks'][0]['album_id'],'offset':5})['tracks'][0]['id'],self.ids[5])
         self.assertEqual(mix.browse({'query':'no such song'})['total'],0)
+    def test_genre_scan_reads_tags_and_filters_without_modifying_music(self):
+        from audarr import mixtape_genres as genres
+        genres._cache.clear();genres._state.update(running=False,done=0,total=0,error=None,indexed=False)
+        first=db.q1('SELECT f.path FROM track_files f JOIN tracks t ON t.track_file_id=f.id WHERE t.id=?',(self.ids[0],))['path']
+        def read_tags(path,easy=False):return {'genre':['Rock;Blues']} if path==first else {'genre':['Jazz']}
+        before=Path(first).read_bytes()
+        with mock.patch('mutagen.File',side_effect=read_tags):genres._run()
+        self.assertEqual(Path(first).read_bytes(),before)
+        self.assertIn('Rock',[x['name'] for x in genres.status()['genres']])
+        self.assertEqual([x['id'] for x in mix.browse({'genre':'rock'})['tracks']],[self.ids[0]])
+        self.assertEqual(len(mix.browse({'genre':'Jazz'})['tracks']),17)
+        genres._cache.clear();genres._state.update(running=False,done=0,total=0,error=None,indexed=False)
     def test_manual_selection_keeps_exact_order_and_can_exceed_length_guide(self):
         ids=list(reversed(self.ids))
         result=mix.selection({'track_ids':ids,'filters':{'minutes':5}})

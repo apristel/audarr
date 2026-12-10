@@ -1,8 +1,8 @@
 'use strict';
 function mixtapeChooseSongs(options,tracks,filters){
   return new Promise(resolve=>{
-    const selected=new Map(tracks.map(t=>[t.id,t]));let sequence=0,offset=0,rows=[],total=0,selectedOnly=false,timer;
-    const m=modal('Choose your songs','<div class="mix-picker-filters"><label>Search songs, albums or artists<input id="pick-query" type="search" maxlength="100" placeholder="Find something for your tape"></label><label>Artist<select id="pick-artist"><option value="">All artists</option>'+options.artists.map(a=>'<option value="'+a.id+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Album<select id="pick-album"></select></label></div><div class="row"><button class="btn sm" id="pick-selected">Show selected</button><button class="btn sm" id="pick-page">Select this page</button><button class="btn sm" id="pick-clear">Clear selection</button></div><p id="pick-status" role="status" class="small muted"></p><div id="pick-rows" class="mix-picker-rows"></div><div class="row"><button class="btn sm" id="pick-prev">Previous</button><span id="pick-page-info" class="small muted"></span><button class="btn sm" id="pick-next">Next</button></div>',{cls:'wide',canClose:()=>!m._busy,onClose:()=>{sequence++;clearTimeout(timer);resolve(null);},footer:'<span id="pick-total" class="grow small"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="pick-use" disabled>Use selected songs</button>'});
+    const selected=new Map(tracks.map(t=>[t.id,t]));let sequence=0,offset=0,rows=[],total=0,selectedOnly=false,timer,genreTimer;
+    const m=modal('Choose your songs','<div class="mix-picker-filters"><label>Search songs, albums or artists<input id="pick-query" type="search" maxlength="100" placeholder="Find something for your tape"></label><label>Artist<select id="pick-artist"><option value="">All artists</option>'+options.artists.map(a=>'<option value="'+a.id+'">'+esc(a.name)+'</option>').join('')+'</select></label><label>Album<select id="pick-album"></select></label><label>Genre<select id="pick-genre"><option value="">All genres</option></select></label></div><p id="genre-progress" class="small muted" role="status"></p><button class="btn sm" id="genre-rescan">Refresh genres</button><div class="row"><button class="btn sm" id="pick-selected">Show selected</button><button class="btn sm" id="pick-page">Select this page</button><button class="btn sm" id="pick-clear">Clear selection</button></div><p id="pick-status" role="status" class="small muted"></p><div id="pick-rows" class="mix-picker-rows"></div><div class="row"><button class="btn sm" id="pick-prev">Previous</button><span id="pick-page-info" class="small muted"></span><button class="btn sm" id="pick-next">Next</button></div>',{cls:'wide',canClose:()=>!m._busy,onClose:()=>{sequence++;clearTimeout(timer);clearTimeout(genreTimer);resolve(null);},footer:'<span id="pick-total" class="grow small"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="pick-use" disabled>Use selected songs</button>'});
     const get=s=>$(s,m),status=get('#pick-status'),use=get('#pick-use');
     function summary(){
       const songs=[...selected.values()],seconds=songs.reduce((n,t)=>n+(t.duration||0),0),unknown=songs.filter(t=>!t.duration).length;
@@ -20,14 +20,14 @@ function mixtapeChooseSongs(options,tracks,filters){
       try{
         let result;
         if(selectedOnly){const q=get('#pick-query').value.trim().toLocaleLowerCase(),aid=Number(get('#pick-artist').value),alid=Number(get('#pick-album').value),matches=[...selected.values()].filter(t=>(!aid||t.artist_id===aid)&&(!alid||t.album_id===alid)&&(!q||(t.title+' '+t.artist+' '+t.album).toLocaleLowerCase().includes(q)));result={total:matches.length,tracks:matches.slice(offset,offset+50)};}
-        else result=await GET('/discover/mixtapes/tracks?'+new URLSearchParams({query:get('#pick-query').value,artist_id:get('#pick-artist').value,album_id:get('#pick-album').value,offset}));
+        else result=await GET('/discover/mixtapes/tracks?'+new URLSearchParams({query:get('#pick-query').value,artist_id:get('#pick-artist').value,album_id:get('#pick-album').value,genre:get('#pick-genre').value,offset}));
         if(!m.isConnected||request!==sequence)return;rows=result.tracks;total=result.total;render();get('#pick-page').disabled=m._busy;
       }catch(e){if(m.isConnected&&request===sequence){get('#pick-rows').innerHTML='';status.textContent=e.message;}}
     }
     const reset=()=>{offset=0;load();};
     get('#pick-query').oninput=()=>{sequence++;clearTimeout(timer);timer=setTimeout(reset,200);};
-    get('#pick-artist').onchange=()=>{albums();reset();};get('#pick-album').onchange=reset;
-    get('#pick-selected').onclick=()=>{selectedOnly=!selectedOnly;get('#pick-selected').textContent=selectedOnly?'Browse library':'Show selected';reset();};
+    get('#pick-artist').onchange=()=>{albums();reset();};get('#pick-album').onchange=reset;get('#pick-genre').onchange=reset;
+    get('#pick-selected').onclick=()=>{selectedOnly=!selectedOnly;if(selectedOnly)get('#pick-genre').value='';get('#pick-selected').textContent=selectedOnly?'Browse library':'Show selected';reset();};
     get('#pick-prev').onclick=()=>{offset=Math.max(0,offset-50);load();};get('#pick-next').onclick=()=>{offset+=50;load();};
     get('#pick-page').onclick=()=>{for(const t of rows){if(t.available!==false&&!selected.has(t.id)&&selected.size<120)selected.set(t.id,t);}render();};
     get('#pick-clear').onclick=()=>{selected.clear();if(selectedOnly)reset();else render();};
@@ -36,7 +36,18 @@ function mixtapeChooseSongs(options,tracks,filters){
       try{const result=await POST('/discover/mixtapes/selection',{track_ids:[...selected.keys()],filters});m._busy=false;m._onClose=null;closeModal(m);resolve(result);}
       catch(e){if(m.isConnected)status.textContent=e.message;m._busy=false;controls.forEach(([c,d])=>c.disabled=d);summary();}
     };
-    albums();summary();load();
+    async function genreStatus(start=false){
+      try{const value=start?await POST('/discover/mixtapes/genres/scan',{}):await GET('/discover/mixtapes/genres');if(!m.isConnected)return;
+        const select=get('#pick-genre'),previous=select.value;select.innerHTML='<option value="">All genres</option>'+value.genres.map(g=>'<option value="'+esc(g.name)+'">'+esc(g.name)+' ('+g.count+')</option>').join('');select.value=previous;
+        get('#genre-progress').textContent=value.error|| (value.running?'Reading genre tags: '+value.done+' of '+(value.total||'…')+' songs.':value.indexed?'Genres come from your music files. Refresh after changing tags.':'Reading genre tags from your music files.');
+        get('#genre-rescan').disabled=value.running;
+        if(value.running)genreTimer=setTimeout(()=>genreStatus(false),1500);
+        else if(!value.indexed&&!value.error)genreStatus(true);
+        else if(previous&&select.value!==previous)reset();
+      }catch(e){if(m.isConnected)get('#genre-progress').textContent='Genres unavailable: '+e.message;}
+    }
+    get('#genre-rescan').onclick=()=>genreStatus(true);
+    albums();summary();load();genreStatus();
   });
 }
 function discoverTabs(mixtapes=false){

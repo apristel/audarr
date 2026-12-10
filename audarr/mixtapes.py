@@ -67,6 +67,12 @@ def browse(query):
         album=int(album) if album not in (None,'') else None
     except (TypeError,ValueError):raise ValueError('Choose valid library filters') from None
     if not 0<=offset<=100000 or artist is not None and artist<1 or album is not None and album<1:raise ValueError('Invalid song browser page or filter')
+    genre=query.get('genre','')
+    if not isinstance(genre,str) or len(genre)>100:raise ValueError('Choose a genre')
+    if genre:
+        from . import mixtape_genres
+        genre_ids=mixtape_genres.track_ids(genre)
+    else:genre_ids=None
     conditions=[];params=[]
     if artist:conditions.append('ar.id=?');params.append(artist)
     if album:conditions.append('al.id=?');params.append(album)
@@ -74,6 +80,7 @@ def browse(query):
     if len(rows)>100000:raise ValueError('Choose an artist or album to browse this large library')
     text=text.strip().casefold();matched=[];paths=set()
     for row in rows:
+        if genre_ids is not None and row['id'] not in genre_ids:continue
         if text and text not in (row['title']+' '+row['artist']+' '+row['album']).casefold():continue
         if os.path.splitext(row['path'])[1].lower() not in playback.MIME:continue
         key=os.path.normcase(os.path.abspath(row['path']))

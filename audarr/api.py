@@ -1215,6 +1215,18 @@ def mixtape_generate(h,q,b):
     return mixtapes.generate(b)
 
 
+@route('GET', '/discover/mixtapes/genres')
+def mixtape_genres_status(h,q,b):
+    from . import mixtape_genres
+    return mixtape_genres.status()
+
+
+@route('POST', '/discover/mixtapes/genres/scan')
+def mixtape_genres_scan(h,q,b):
+    from . import mixtape_genres
+    return mixtape_genres.start()
+
+
 @route('GET', '/discover/mixtapes/tracks')
 def mixtape_tracks(h,q,b):
     from . import mixtapes
