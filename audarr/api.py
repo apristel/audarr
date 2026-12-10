@@ -1166,8 +1166,56 @@ def download_plugin_status(h, q, b):
 
 @route('GET', '/plugins')
 def plugin_catalog(h,q,b):
-    from . import download_plugins
-    return download_plugins.catalog()
+    from . import download_plugins, extensions
+    data=download_plugins.catalog()
+    data['plugins']+=extensions.catalog()
+    return data
+
+
+@route('POST', '/extensions/refresh')
+def extension_refresh(h,q,b):
+    from . import extensions
+    return extensions.catalog(refresh=True)
+
+
+@route('POST', '/extensions/{pid}/install')
+def extension_install(h,q,b,pid):
+    from . import extensions
+    return extensions.install(pid)
+
+
+@route('PUT', '/extensions/{pid}')
+def extension_enable(h,q,b,pid):
+    from . import extensions
+    return extensions.enable(pid,b.get('enabled'))
+
+
+@route('POST', '/extensions/{pid}/uninstall')
+def extension_remove(h,q,b,pid):
+    from . import extensions
+    return extensions.uninstall(pid)
+
+
+@route('GET', '/extension-hooks/lyrics/{tid}')
+def extension_lyrics(h,q,b,tid):
+    from . import extension_hooks
+    return extension_hooks.lyrics(_int(tid),q.get('refresh')=='true')
+
+
+@route('POST', '/extension-hooks/lyrics/{tid}/save')
+def extension_save_lyrics(h,q,b,tid):
+    from . import extension_hooks
+    return extension_hooks.save_lyrics(_int(tid),b.get('receipt'))
+
+
+@route('POST', '/extension-hooks/identify')
+def extension_identify(h,q,b):
+    from . import extension_hooks
+    if b.get('download_id'):
+        d=_review_download(str(b['download_id']))
+        return extension_hooks.identify(d['album_id'],d['output_path'],b.get('file'),db.jload(d.get('selected_tracks')))
+    need(b,'album_id','path')
+    return extension_hooks.identify(_int(b['album_id']),b['path'],b.get('file'))
 
 
 @route('POST', '/downloadplugins/youtube/uninstall')

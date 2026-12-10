@@ -973,6 +973,7 @@ async function trackMatchImport({path, album, downloadId, replace}) {
     '/manualimport?path=' + encodeURIComponent(path) + '&albumId=' + album.id);
   album = data.album || album; path = data.path || path;
   const choices = data.files.map(f => f.track_id || null);
+  const identifications = new Map();
   const open = () => modal('Match tracks · ' + esc(album.title),
     '<p class="muted">Choose the files you want and their destination songs. Only those files enter your library. Strong title matches are selected for you; check the recording and edition before importing.</p>' +
     '<div class="pathbox small">' + esc(path) + '</div>' +
@@ -995,9 +996,24 @@ async function trackMatchImport({path, album, downloadId, replace}) {
     $('#tm-files', m).innerHTML = data.files.map((f,i) => {
       if (!(f.path + ' ' + f.title + ' ' + f.artist).toLowerCase().includes(q)) return '';
       return '<tr><td style="max-width:360px;overflow-wrap:anywhere"><b>' + esc(f.title || f.path.split(/[\\/]/).pop()) + '</b><div class="small muted">' + esc([f.artist,f.album].filter(Boolean).join(' · ')) + '</div><div class="small mono dim">' + esc(f.path.split(/[\\/]/).pop()) + ' · ' + size(f.size) + '</div></td><td><select data-track-map="' + i + '" aria-label="Destination for ' + esc(f.title || f.path) + '"><option value="">Skip this file</option>' +
-        data.tracks.map(t => '<option value="' + t.id + '" ' + (choices[i] === t.id ? 'selected' : '') + '>' + t.medium + '-' + t.number + ' · ' + esc(t.title) + (t.track_file_id ? ' · In library' : '') + '</option>').join('') + '</select></td></tr>';
+        data.tracks.map(t => '<option value="' + t.id + '" ' + (choices[i] === t.id ? 'selected' : '') + '>' + t.medium + '-' + t.number + ' · ' + esc(t.title) + (t.track_file_id ? ' · In library' : '') + '</option>').join('') + '</select><div class="track-identify"><button class="btn sm" data-identify="'+i+'" '+(identifications.get(i)?.busy?'disabled':'')+'>'+(identifications.get(i)?.busy?'Listening to sample…':'Identify by audio')+'</button><div class="small muted" data-identify-result="'+i+'" role="status"></div></div></td></tr>';
     }).join('') || '<tr><td colspan="2">No files found.</td></tr>';
     $$('[data-track-map]', m).forEach(s => s.onchange = () => { choices[+s.dataset.trackMap] = +s.value || null; update(); });
+    const showResult = i => {
+      const result=identifications.get(i),box=$('[data-identify-result="'+i+'"]',m);if(!box||!result||result.busy)return;
+      box.textContent=result.error||(!result.found?'No recording identified. Choose the destination song yourself.':[result.artist,result.title,result.album].filter(Boolean).join(' · '));
+      if(result.suggested_track_id){
+        const apply=document.createElement('button');apply.className='btn sm';apply.textContent='Use suggestion';
+        apply.onclick=()=>{choices[i]=result.suggested_track_id;render();};box.appendChild(document.createElement('br'));box.appendChild(apply);
+        const note=document.createElement('p');note.textContent=result.message;box.appendChild(note);
+      }
+    };
+    $$('[data-identify]',m).forEach(b=>{const i=+b.dataset.identify;showResult(i);b.onclick=async()=>{
+      identifications.set(i,{busy:true});render();
+      try{const result=await POST('/extension-hooks/identify',{album_id:album.id,path,download_id:downloadId,file:data.files[i]});if(!m.isConnected)return;identifications.set(i,result);}
+      catch(e){if(!m.isConnected)return;identifications.set(i,{error:e.message});}
+      render();
+    };});
     update();
   };
   $('#tm-filter', m).oninput = render;

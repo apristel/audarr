@@ -13,7 +13,7 @@ MIME = {'.flac':'audio/flac', '.mp3':'audio/mpeg', '.m4a':'audio/mp4', '.aac':'a
 
 def track_file(tid):
     row = db.q1('''SELECT t.id,t.title,t.medium,t.number,t.duration,al.id album_id,al.title album,
-                  ar.name artist,f.path,ar.path artist_path,rf.path root_path
+                  ar.name artist,f.path,ar.path artist_path,rf.path root_path,al.source_path
                   FROM tracks t JOIN albums al ON al.id=t.album_id
                   JOIN artists ar ON ar.id=al.artist_id JOIN root_folders rf ON rf.id=ar.root_folder_id
                   JOIN track_files f ON f.id=t.track_file_id AND f.album_id=al.id AND f.artist_id=ar.id
@@ -21,8 +21,11 @@ def track_file(tid):
     if not row:
         raise FileNotFoundError('This song has no library file')
     path = os.path.realpath(row['path']); mime = MIME.get(os.path.splitext(path)[1].lower())
-    if (not mime or not inside(path, os.path.realpath(row['root_path']))
-            or not inside(path, os.path.realpath(row['artist_path'])) or not os.path.isfile(path)):
+    normal = inside(path, os.path.realpath(row['root_path'])) and inside(path, os.path.realpath(row['artist_path']))
+    from .library import _managed_album_source
+    adopted = bool(row.get('source_path') and _managed_album_source(row['source_path'])
+                   and inside(path, os.path.realpath(row['source_path'])))
+    if not mime or not (normal or adopted) or not os.path.isfile(path):
         raise FileNotFoundError('This song is no longer available in its music folder')
     return row, path, mime
 

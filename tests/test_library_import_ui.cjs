@@ -58,3 +58,10 @@ test('plugin cards use direct package downloads and distinguish included connect
   const soulseek=ctx.pluginCard({id:'soulseek',kind:'connector',installed:true,title:'Soulseek',tagline:'Peers',description:'Included',downloads:[]},{release:'0.9.19'});
   assert.match(soulseek,/Included connector/);assert.doesNotMatch(soulseek,/data-plugin-install|data-plugin-uninstall/);
 });
+
+test('feature plugins have independent versions and do not expose source-connector settings',()=>{
+  const ctx=vm.createContext({page(){},esc:String});vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/plugins.js'),'utf8'),ctx);
+  const html=ctx.pluginCard({id:'lyrics',kind:'feature',capability:'lyrics.lookup',installed:true,enabled:true,installed_version:'0.1.0',version:'0.2.0',update_available:true,compatible:true,runtime_ready:true,min_core:'0.9.21',title:'Lyrics',downloads:[]},{});
+  assert.match(html,/Installed 0.1.0/);assert.match(html,/Update 0.2.0 available/);assert.match(html,/data-plugin-install="lyrics"/);
+  assert.doesNotMatch(html,/data-plugin-config|soulseek-settings|YouTube/);
+});

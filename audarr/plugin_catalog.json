@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "lyrics",
+      "version": "0.1.0",
+      "protocol": 1,
+      "min_core": "0.9.21",
+      "capability": "lyrics.lookup",
+      "title": "Synced lyrics",
+      "tagline": "Follow the words while your music plays.",
+      "description": "Look up matching lyrics from LRCLIB in Audarr\u2019s player. Timed lyrics follow playback and seeking. Local .lrc sidecars are preferred. Saving a sidecar is always your choice; existing files are kept.",
+      "privacy": "A lookup sends the song\u2019s artist, title, album and duration to LRCLIB. Audio is never uploaded. Cached and local lyrics can be viewed without a new lookup.",
+      "filename": "audarr-lyrics-0.1.0.zip",
+      "sha256": "135f3fd7c5ced050e31b1dab834333b21c5736c1d91a3cffdea03898129f8ffe"
+    },
+    {
+      "id": "fingerprint",
+      "version": "0.1.0",
+      "protocol": 1,
+      "min_core": "0.9.21",
+      "capability": "audio.identify",
+      "title": "Audio fingerprint matching",
+      "tagline": "Let an uncertain file tell you what it is.",
+      "description": "Identify files from the track-matching screen using the bundled FFmpeg and SongRec tools. Review the recognized artist and song, then choose a destination. It never imports or retags files automatically.",
+      "privacy": "On your explicit request, SongRec sends an audio fingerprint to its unofficial Shazam interface. Temporary samples are removed after recognition. Full audio files and Audarr/Google credentials are not sent.",
+      "filename": "audarr-fingerprint-0.1.0.zip",
+      "sha256": "39f68bddf4e90ec7d3a9c03544961901d2e3f24ac23dfee4db04b8f29afc4e14"
+    }
+  ]
+}

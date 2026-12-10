@@ -8,7 +8,7 @@ function playerInit() {
   root.id = 'music-player'; root.hidden = true; root.setAttribute('aria-label','Music player');
   root.innerHTML = '<img id="player-cover" alt=""><div class="player-info"><b id="player-title"></b><span id="player-album"></span><span id="player-state" role="status"></span></div>' +
     '<div class="player-transport"><button class="iconbtn" id="player-prev" aria-label="Previous track">&#9664;</button><audio id="player-audio" controls preload="metadata" aria-label="Audio playback"></audio><button class="iconbtn" id="player-next" aria-label="Next track">&#9654;</button></div>' +
-    '<button class="iconbtn" id="player-queue" aria-label="Show play queue">' + icon('list') + '</button><button class="iconbtn" id="player-close" aria-label="Stop playback">' + icon('x') + '</button>';
+    '<button class="iconbtn" id="player-lyrics" aria-label="Show lyrics" title="Lyrics">♫</button><button class="iconbtn" id="player-queue" aria-label="Show play queue">' + icon('list') + '</button><button class="iconbtn" id="player-close" aria-label="Stop playback">' + icon('x') + '</button>';
   document.body.appendChild(root); PLAYER.root = root; PLAYER.audio = $('#player-audio',root);
   $('#player-prev',root).onclick = () => {
     if (PLAYER.audio.currentTime > 3) PLAYER.audio.currentTime = 0;
@@ -17,6 +17,7 @@ function playerInit() {
   $('#player-next',root).onclick = () => playerLoad(PLAYER.index+1);
   $('#player-close',root).onclick = playerStop;
   $('#player-queue',root).onclick = playerQueue;
+  $('#player-lyrics',root).onclick = () => playerLyrics();
   PLAYER.audio.onended = () => {
     if (PLAYER.index+1 < PLAYER.tracks.length) playerLoad(PLAYER.index+1);
     else $('#player-state',root).textContent = 'Finished';
@@ -34,6 +35,7 @@ function playerStop() {
   ++PLAYER.request; ++PLAYER.generation;
   if (PLAYER.audio) { PLAYER.audio.pause(); PLAYER.audio.removeAttribute('src'); PLAYER.audio.load(); }
   PLAYER.tracks = []; PLAYER.album = null;
+  if (typeof playerLyricsChanged === 'function') playerLyricsChanged();
   if (PLAYER.root) PLAYER.root.hidden = true;
   document.body.classList.remove('has-player');
   if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
@@ -61,6 +63,7 @@ function playerLoad(index) {
   const generation = ++PLAYER.generation;
   PLAYER.index = index;
   const track = PLAYER.tracks[index], album = PLAYER.album, root = PLAYER.root, audio = PLAYER.audio;
+  if (typeof playerLyricsChanged === 'function') playerLyricsChanged();
   audio.pause();
   $('#player-title',root).textContent = track.title;
   $('#player-album',root).textContent = album.artist+' · '+album.title;

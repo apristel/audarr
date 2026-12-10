@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.21] — Unreleased
+
+- **Optional synced lyrics.** Open Lyrics in the music player to read local `.lrc` sidecars or use the new LRCLIB plugin. Timed lines highlight with playback and seek when clicked. Save lyrics beside a song only when requested, preserving existing files and audio tags.
+- **Audio identification during track matching.** The optional fingerprint plugin uses bundled FFmpeg and SongRec to recognize a short sample. Review the recognized artist and recording, then apply an eligible destination suggestion or choose your own. Identification never starts an import.
+- **Independent feature-plugin updates.** A versioned capability protocol, separate official package catalogue and checksum-verified universal packages let these plugins update without a new Audarr release. Manage enable/disable, install/update and uninstall in Plugins; verified packages support offline reinstall. No additional API account is needed.
+- **Existing-folder playback.** Play files from explicitly adopted album folders inside configured music roots, including flat compilation collections, while retaining path checks.
+
+This build is in private testing. Public release is gated until testing and approval are complete.
+
 ## [0.9.20] — 2026-12-10
 
 - **Import compilations as albums.** Library Import distinguishes artist folders from flat album folders and CD subfolders. It reads album, album-artist, year and MusicBrainz tags, searches release editions and lets you review their tracklist before importing. The MusicBrainz search score is no longer presented as match confidence.

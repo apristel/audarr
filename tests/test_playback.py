@@ -70,6 +70,9 @@ class Playback(unittest.TestCase):
         config.get('host').update(auth_method='forms',auth_required='enabled',username='user',password_hash=config.hash_password('secret'))
         self.assertEqual(self.call()[0],401)
         self.assertEqual(self.call(path='/api/v1/playback/album/%d'%self.alid)[0],401)
+        for method,path in [('GET','/extension-hooks/lyrics/%d'%self.tracks[0]),('POST','/extension-hooks/lyrics/%d/save'%self.tracks[0]),
+                            ('POST','/extension-hooks/identify'),('POST','/extensions/lyrics/install'),('PUT','/extensions/lyrics'),('POST','/extensions/refresh')]:
+            self.assertEqual(self.call(method,path='/api/v1'+path)[0],401)
         config.get('host')['password_hash']=''
         self.assertEqual(self.call(headers={'Sec-Fetch-Site':'cross-site'})[0],403)
 

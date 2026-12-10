@@ -6,7 +6,7 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../web/player.
 function fixture(){
   const nodes={},classes=new Set(),requests=[];
   const node=()=>({style:{},textContent:'',hidden:true,disabled:false,setAttribute(){},removeAttribute(k){delete this[k];}});
-  for(const id of ['player-cover','player-title','player-album','player-state','player-prev','player-next','player-queue','player-close'])nodes['#'+id]=node();
+  for(const id of ['player-cover','player-title','player-album','player-state','player-prev','player-next','player-lyrics','player-queue','player-close'])nodes['#'+id]=node();
   const audio={...node(),currentTime:0,volume:.4,plays:0,loads:0,pause(){this.paused=true;},play(){this.paused=false;this.plays++;return Promise.resolve();},load(){this.loads++;}};
   nodes['#player-audio']=audio;
   const album={id:4,title:'An album',artist:'An artist',tracks:[{id:11,title:'First song',duration:120},{id:12,title:'Second song',duration:121}]};
