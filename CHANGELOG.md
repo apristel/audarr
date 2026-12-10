@@ -2,6 +2,8 @@
 
 ## [0.9.19] — 2026-12-09
 
+- **ARM64 Docker support.** The `0.9.19` and `latest` tags support Linux AMD64 and ARM64. Docker selects the matching architecture automatically. Native ARM64 builds include FFmpeg, SongRec, artwork, QR codes and buddy encryption, with audio-processing and startup smoke tests before publication. The original 0.9.19 AMD64 image and Windows downloads are retained.
+
 - **Import the certain ones automatically.** Optional source downloads with matching artist, recording title and actual audio duration enter the library without another confirmation. Missing evidence, changed tracklists and possible live/remix/clean/version differences wait in Activity. Existing equal or better files are kept; automatic import can be turned off.
 - **Soulseek inside Audarr.** Connect a separately running slskd service, search peer files, see quality and size, and queue selected songs from artists or imported playlists. Completed files use a dedicated shared spool outside library roots, with completion and size checks before import. Service credentials stay out of settings responses. Audarr does not configure library sharing automatically.
 - **Optional YouTube download provider.** Install a separate, checksum-verified package from Settings → Download Clients. Windows has a self-contained provider executable; Docker/Linux use a portable package stored in the configuration volume. Google sign-in remains a separate read-only metadata connection; its credentials are never passed to the provider.

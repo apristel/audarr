@@ -220,7 +220,7 @@ Audarr PC's own drive as the built-in *This PC* station · MusicBrainz Disc ID �
 drive read-offset correction · AccurateRip v1/v2 verification · automatic re-reads of tracks that don't verify (drive
 cache flushed) · test & copy for unknown discs · FLAC with full MusicBrainz tags and cover art
 
-**Runs anywhere** — Docker (amd64) · Unraid template · Windows installer (as a service, or at sign-in for NAS shares;
+**Runs anywhere** — Docker (AMD64 and ARM64) · Unraid template · Windows installer (as a service, or at sign-in for NAS shares;
 switchable later) · installable PWA with a real phone layout · behind Cloudflare / IIS / nginx
 
 **Metadata** — public MusicBrainz, or your own mirror as an explicit choice (Settings › Metadata checks it before
@@ -429,7 +429,6 @@ The ripper (`ripper/`) is a .NET Framework 4.8 console app; `dotnet build -c Rel
 - Code-signed ripper and installer, macOS/Linux ripping stations
 - Import lists (Last.fm, Spotify)
 - Per-track manual matching in Manual Import
-- Multi-architecture (ARM) images
 
 Ideas and bug reports are welcome: [open an issue](https://github.com/apristel/audarr/issues/new/choose). Security
 problems: please report them [privately](SECURITY.md).

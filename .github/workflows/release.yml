@@ -184,19 +184,52 @@ jobs:
             windows/dist/audarr-youtube.exe
             windows/dist/audarr-youtube.pyz
             windows/dist/SHA256SUMS.txt
-  publish:
-    needs: [build, windows-installer-test]
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.replace_release || (github.event_name == 'workflow_dispatch' && inputs.preview_image)
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      packages: write
+  docker-arm64:
+    needs: build
+    if: ${{ !inputs.repair_windows }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: windows-release
           path: windows/dist
+      - name: Bundle sync downloads
+        run: |
+          cp windows/dist/AudarrSyncSetup-0.1.0.exe web/AudarrSyncSetup.exe
+          cp windows/dist/audarrsync-0.1.0-py3-none-any.whl web/
+      - name: Build and smoke test native ARM64
+        run: |
+          docker build -t audarr:arm64 .
+          bash scripts/smoke-docker.sh audarr:arm64 arm64
+          docker save audarr:arm64 | gzip -1 > "$RUNNER_TEMP/audarr-arm64.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: docker-arm64
+          path: ${{ runner.temp }}/audarr-arm64.tar.gz
+          compression-level: 0
+          retention-days: 2
+  publish:
+    needs: [build, windows-installer-test, docker-arm64]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.replace_release || (github.event_name == 'workflow_dispatch' && inputs.preview_image)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    concurrency:
+      group: audarr-docker-publishing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-release
+          path: windows/dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: docker-arm64
+          path: ${{ runner.temp }}/docker-arm64
       - name: Set validated version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -213,26 +246,37 @@ jobs:
           cp windows/dist/AudarrSyncSetup-0.1.0.exe web/AudarrSyncSetup.exe
           cp windows/dist/audarrsync-0.1.0-py3-none-any.whl web/
       - name: Build validated image
-        run: docker build -t "ghcr.io/apristel/audarr:$VERSION" .
+        run: |
+          docker build -t "ghcr.io/apristel/audarr:$VERSION-amd64" .
+          bash scripts/smoke-docker.sh "ghcr.io/apristel/audarr:$VERSION-amd64" amd64
+          gunzip -c "$RUNNER_TEMP/docker-arm64/audarr-arm64.tar.gz" | docker load
+          docker tag audarr:arm64 "ghcr.io/apristel/audarr:$VERSION-arm64"
       - name: Publish Docker image
         if: startsWith(github.ref, 'refs/tags/v') || inputs.replace_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "ghcr.io/apristel/audarr:$VERSION"
-          docker tag "ghcr.io/apristel/audarr:$VERSION" ghcr.io/apristel/audarr:latest
-          docker push ghcr.io/apristel/audarr:latest
+          docker push "ghcr.io/apristel/audarr:$VERSION-amd64"
+          docker push "ghcr.io/apristel/audarr:$VERSION-arm64"
+          docker buildx imagetools create --tag "ghcr.io/apristel/audarr:$VERSION" "ghcr.io/apristel/audarr:$VERSION-amd64" "ghcr.io/apristel/audarr:$VERSION-arm64"
+          python3 scripts/check-docker-platforms.py "ghcr.io/apristel/audarr:$VERSION"
+          docker buildx imagetools create --tag ghcr.io/apristel/audarr:latest "ghcr.io/apristel/audarr:$VERSION"
+          python3 scripts/check-docker-platforms.py ghcr.io/apristel/audarr:latest
       - name: Publish preview Docker image
         if: github.event_name == 'workflow_dispatch' && inputs.preview_image && !startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag "ghcr.io/apristel/audarr:$VERSION" "ghcr.io/apristel/audarr:$VERSION-preview-${GITHUB_SHA:0:7}"
-          docker push "ghcr.io/apristel/audarr:$VERSION-preview-${GITHUB_SHA:0:7}"
-          docker tag "ghcr.io/apristel/audarr:$VERSION" "ghcr.io/apristel/audarr:$VERSION-preview"
-          docker push "ghcr.io/apristel/audarr:$VERSION-preview"
+          PREVIEW="ghcr.io/apristel/audarr:$VERSION-preview-${GITHUB_SHA:0:7}"
+          docker tag "ghcr.io/apristel/audarr:$VERSION-amd64" "$PREVIEW-amd64"
+          docker tag audarr:arm64 "$PREVIEW-arm64"
+          docker push "$PREVIEW-amd64"
+          docker push "$PREVIEW-arm64"
+          docker buildx imagetools create --tag "$PREVIEW" "$PREVIEW-amd64" "$PREVIEW-arm64"
+          python3 scripts/check-docker-platforms.py "$PREVIEW"
+          docker buildx imagetools create --tag "ghcr.io/apristel/audarr:$VERSION-preview" "$PREVIEW"
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.replace_release
         env:

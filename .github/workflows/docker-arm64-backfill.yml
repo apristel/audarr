@@ -1,0 +1,67 @@
+name: Add ARM64 to the current Docker release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: audarr-docker-publishing
+  cancel-in-progress: false
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Prepare the exact published release sources and sync packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(python3 -c 'from audarr.config import VERSION; print(VERSION)')
+          test "$(gh release view --json tagName --jq .tagName)" = "v$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          CONTEXT="$RUNNER_TEMP/release-context"
+          mkdir -p "$CONTEXT" "$RUNNER_TEMP/release-assets"
+          git archive "v$VERSION" | tar -x -C "$CONTEXT"
+          gh release download "v$VERSION" --pattern AudarrSyncSetup-0.1.0.exe --pattern audarrsync-0.1.0-py3-none-any.whl --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/release-assets"
+          cd "$RUNNER_TEMP/release-assets"
+          grep -E '  (AudarrSyncSetup-0\.1\.0\.exe|audarrsync-0\.1\.0-py3-none-any\.whl)$' SHA256SUMS.txt > sync-checksums.txt
+          test "$(wc -l < sync-checksums.txt)" = 2
+          sha256sum -c sync-checksums.txt
+          cp AudarrSyncSetup-0.1.0.exe "$CONTEXT/web/AudarrSyncSetup.exe"
+          cp audarrsync-0.1.0-py3-none-any.whl "$CONTEXT/web/"
+      - name: Build and smoke test native ARM64
+        run: |
+          docker build -t audarr:arm64 "$RUNNER_TEMP/release-context"
+          bash scripts/smoke-docker.sh audarr:arm64 arm64
+      - name: Publish ARM64 and extend the existing release manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view --json tagName --jq .tagName)" = "v$VERSION"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          IMAGE=ghcr.io/apristel/audarr
+          # Capture immutable references before changing either public tag.
+          docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' > /tmp/version-manifest.json
+          docker buildx imagetools inspect "$IMAGE:latest" --format '{{json .Manifest}}' > /tmp/latest-manifest.json
+          OLD_DIGEST=$(python3 -c 'import json; print(json.load(open("/tmp/version-manifest.json"))["digest"])')
+          test "$OLD_DIGEST" = "$(python3 -c 'import json; print(json.load(open("/tmp/latest-manifest.json"))["digest"])')"
+          docker buildx imagetools inspect "$IMAGE@$OLD_DIGEST" --raw > /tmp/old-index.json
+          AMD_DIGEST=$(python3 -c 'import json,sys; m=json.load(open("/tmp/old-index.json")); print(next((p["digest"] for p in m.get("manifests",[]) if p.get("platform",{}).get("architecture")=="amd64" and p.get("platform",{}).get("os")=="linux"),sys.argv[1]))' "$OLD_DIGEST")
+          docker tag audarr:arm64 "$IMAGE:$VERSION-arm64"
+          docker push "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$OLD_DIGEST" "$IMAGE:$VERSION-arm64"
+          python3 scripts/check-docker-platforms.py "$IMAGE:$VERSION" "$AMD_DIGEST"
+          docker pull --platform linux/arm64 "$IMAGE:$VERSION"
+          bash scripts/smoke-docker.sh "$IMAGE:$VERSION" arm64
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$VERSION"
+          python3 scripts/check-docker-platforms.py "$IMAGE:latest" "$AMD_DIGEST"
+          echo "Preserved AMD64 $AMD_DIGEST and published native ARM64 for $VERSION."
