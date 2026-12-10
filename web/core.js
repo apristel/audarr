@@ -290,7 +290,8 @@ const NAV = [
   ['#/settings/media', 'settings', 'Settings', [['#/settings/media', 'Media Management'], ['#/settings/profiles', 'Profiles'], ['#/settings/indexers', 'Indexers'],
     ['#/settings/clients', 'Download Clients'], ['#/settings/search', 'Search'], ['#/settings/connect', 'Connect'], ['#/settings/metadata', 'Metadata'], ['#/settings/general', 'General'], ['#/settings/library-mode', 'Library Only'], ['#/settings/ui', 'UI'], ['#/setup', 'Setup wizard']]],
   ['#/system/status', 'system', 'System', [['#/system/status', 'Status'], ['#/system/sync', 'AudarrSync'], ['#/system/tasks', 'Tasks'], ['#/system/updates', 'Updates'], ['#/system/backup', 'Backup'], ['#/system/logs', 'Logs']], 'health'],
-  ['#/buddy-library', 'library', 'Buddy Browser']
+  ['#/buddy-library', 'library', 'Buddy Browser'],
+  ['#/plugins', 'grid', 'Plugins']
 ];
 let badges = { queue: 0, health: 0, healthLevel: '' };
 function libraryOnly() { return !!S.config?.host?.library_only; }
@@ -299,13 +300,13 @@ function optionalFeature(hash) {
   const key=(hash||'').replace(/^#/, '').split(/[/?]/)[1];
   return ({calendar:'calendar',discover:'discover',youtube:'youtube',rip:'rip',buddies:'buddies','buddy-library':'buddies'})[key];
 }
-const SIDEBAR_IDS = ['library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system','buddy-browser'];
+const SIDEBAR_IDS = ['library','discover','buddies','calendar','rip','youtube','activity','wanted','settings','system','buddy-browser','plugins'];
 function defaultSidebar() {
   return [
     {name:'Library',items:['library','rip','youtube']},
     {name:'Explore',items:['discover','buddy-browser','calendar']},
     {name:'Manage',items:['buddies','activity','wanted']},
-    {name:'System',items:['settings','system']}
+    {name:'System',items:['settings','plugins','system']}
   ].map(group=>({name:group.name,items:group.items.map(id=>({id,visible:true}))}));
 }
 function sidebarLayout() {
@@ -318,7 +319,7 @@ function sidebarLayout() {
       seen.add(item.id);return true;
     }).map(item=>({id:item.id,visible:item.visible!==false}))}));
     for (const id of SIDEBAR_IDS) if (!seen.has(id)) {
-      const target=id==='buddy-browser' ? result.find(group=>group.items.some(item=>item.id==='discover')) : null;
+      const target=id==='buddy-browser' ? result.find(group=>group.items.some(item=>item.id==='discover')) : id==='plugins' ? result.find(group=>group.items.some(item=>item.id==='settings')) : null;
       (target||result[result.length-1]).items.push({id,visible:true});
     }
     return result;

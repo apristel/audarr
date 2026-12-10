@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.20] — 2026-12-10
+
+- **Import compilations as albums.** Library Import distinguishes artist folders from flat album folders and CD subfolders. It reads album, album-artist, year and MusicBrainz tags, searches release editions and lets you review their tracklist before importing. The MusicBrainz search score is no longer presented as match confidence.
+- **Correct a match yourself.** Every import row has Change match, including rows with suggestions. Search again or paste a MusicBrainz artist, release or release-group link while keeping the original folder. Ambiguous artists are not selected automatically, and compilation albums are excluded from bulk artist imports.
+- **Keep existing music in place.** Reviewed albums are adopted without moving, renaming or rewriting files. Individual song-artist tags are preserved, each selected album starts unmonitored, and Various Artists never triggers a catalogue-wide discography import. Explicit album folders survive rescans and metadata refreshes. Changed folders and altered queued import plans require another review.
+- **Plugins, inside Audarr.** A dedicated customizable sidebar menu has Installed and Browse plugins views. See package/connector status, configure sources, install or update YouTube, enable or disable providers, and uninstall managed packages while retaining downloaded music. Active YouTube downloads block uninstall; custom provider files are never removed. Browse and download Windows/portable packages and checksums directly without leaving for the website. Soulseek is clearly shown as an included connector to a separately running slskd service.
+- Build and smoke-test both native AMD64 and ARM64 images before publishing the combined Docker tags.
+
+### Upgrade
+
+Back up before updating. Schema 22 adds the original folder path for individually adopted albums. Existing artists, library files, Google connections, buddy identities, two-factor enrollment and recovery codes are retained. Existing custom sidebar layouts gain Plugins without losing their saved order. Docker users can recreate with the same mounts using `ghcr.io/apristel/audarr:0.9.20` or `:latest` on AMD64 or ARM64. Windows 0.9.11+ can use the in-app update; older installations need the current installer over the same folders once.
+
 ## [0.9.19] — 2026-12-09
 
 - **ARM64 Docker support.** The `0.9.19` and `latest` tags support Linux AMD64 and ARM64. Docker selects the matching architecture automatically. Native ARM64 builds include FFmpeg, SongRec, artwork, QR codes and buddy encryption, with audio-processing and startup smoke tests before publication. The original 0.9.19 AMD64 image and Windows downloads are retained.

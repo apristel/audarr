@@ -196,10 +196,55 @@ def owns(download):
 def status():
     cfg = config.get('download_plugins')
     command = cfg['youtube_command']
+    managed = managed_package(command)
     return {'id':'youtube', 'name':'YouTube', 'enabled':cfg['youtube_enabled'],
+            'managed':bool(managed), 'package_release':managed,
             'auto_import_confident':cfg['auto_import_confident'],
             'installed':bool(shutil.which(command)), 'command':command,
             'available':bool(cfg['youtube_enabled'] and shutil.which(command) and not config.library_only())}
+
+
+def managed_package(command):
+    try:
+        relative = Path(command).resolve().relative_to(Path(config.path('plugins','youtube')).resolve())
+        if len(relative.parts)==2 and re.fullmatch(r'\d+\.\d+\.\d+', relative.parts[0]) and relative.parts[1] in ('audarr-youtube.exe','audarr-youtube.pyz'):
+            return relative.parts[0]
+    except (ValueError, OSError):
+        pass
+    return None
+
+
+def uninstall():
+    """Remove only our managed executable; keep music, download files and custom providers."""
+    if not _install_lock.acquire(blocking=False):raise ValueError('Wait for the current plugin operation to finish')
+    try:
+        if db.q1("SELECT id FROM downloads WHERE download_id LIKE 'plugin:youtube:%' AND status IN ('queued','downloading','completed','importing') LIMIT 1"):
+            raise ValueError('Finish or remove active YouTube downloads before uninstalling the provider')
+        command=config.get('download_plugins')['youtube_command']
+        if not managed_package(command):raise ValueError('This is a custom provider. Disable it here and manage its files on the server.')
+        target=Path(command)
+        if target.is_symlink():raise ValueError('Manage linked provider files on the server')
+        if target.is_file():target.unlink()
+        config.update('download_plugins',{'youtube_enabled':False,'youtube_command':config.DEFAULTS['download_plugins']['youtube_command']})
+        return status()
+    finally:_install_lock.release()
+
+
+def catalog():
+    from . import soulseek
+    youtube=status();service=soulseek.status()
+    release=config.VERSION if re.fullmatch(r'\d+\.\d+\.\d+',config.VERSION) else None
+    base='https://github.com/apristel/audarr/releases/download/v'+release+'/' if release else ''
+    return {'library_only':config.library_only(),'release':config.VERSION,'plugins':[
+        dict(youtube,kind='package',title='YouTube audio',tagline='Give missing playlist songs another way into your library.',
+             description='Choose songs from a playlist or across an artist. Try your indexers first, then choose recordings. Confident matches import automatically; uncertain ones wait for review. Separate from read-only Google sign-in.',
+             downloads=[{'label':'Windows · .exe','url':base+'audarr-youtube.exe'},
+                        {'label':'Linux / Docker · .pyz','url':base+'audarr-youtube.pyz'},
+                        {'label':'SHA-256 checksums','url':base+'SHA256SUMS.txt'}] if release else []),
+        dict(service,id='soulseek',kind='connector',title='Soulseek',installed=True,managed=False,
+             tagline='Find selected songs through your own slskd service.',
+             description='The connector is included in Audarr. Connect a running slskd service and choose peer files inside Audarr. Completed files use your shared download folder and the same match-review flow. No library sharing is configured automatically.',downloads=[])
+    ]}
 
 
 def _command():

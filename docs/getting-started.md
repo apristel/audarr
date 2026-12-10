@@ -3,7 +3,7 @@
 ## Docker on AMD64 and ARM64
 
 Both architectures use the same image tags: `ghcr.io/apristel/audarr:latest` or
-`ghcr.io/apristel/audarr:0.9.19`. Docker automatically selects the image for your
+`ghcr.io/apristel/audarr:0.9.20`. Docker automatically selects the image for your
 server. ARM64 requires a 64-bit OS, including on Raspberry Pi; 32-bit ARM is not
 supported. Audio recognition, artwork, Google sign-in and buddy encryption are
 included on both architectures.
@@ -53,3 +53,22 @@ Open an album and choose **Choose artwork**. Upload JPEG, PNG or WebP (up to 8 M
 To put the cover inside the audio files, check **Embed artwork in existing track files when saving**, or use **Embed the current cover in track files** later. Supported formats are FLAC, MP3, M4A/ALAC, Ogg Vorbis, Opus, WAV and AIFF. Raw AAC and other unsupported containers are left unchanged and reported.
 
 Embedding runs in the background and reports every file as updated, already embedded, unsupported or failed. Existing titles and decoded audio are preserved; files are checked before replacement. A locked or unwritable file reports a failure for retry. A private copy requires enough free space for the largest file being updated. New imports are not automatically retagged by this one-time action.
+
+## Existing albums and compilations
+
+Open **Library → Library Import**. Artist folders are matched to artists; folders
+with album-level audio or CD subfolders are matched to album editions. Select an
+edition, open **Review album**, and check the tracklist before importing. Audarr
+keeps the folder and original audio tags in place and imports only that album.
+It does not automatically monitor or download more music.
+
+Use **Change match** on any row to search again or paste a MusicBrainz artist,
+release or release-group link. An uncertain suggestion is left for your choice.
+
+## Optional plugins
+
+Open **Plugins** in the sidebar. **Installed** shows installed packages and included
+connectors. **Browse plugins** lists available sources and direct package downloads.
+Install/update YouTube from its card, configure it, enable/disable it or uninstall
+its managed executable. Downloaded audio is retained. Soulseek is included in
+Audarr and connects to a separately running slskd service through **Configure service**.

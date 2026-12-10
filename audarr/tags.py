@@ -54,6 +54,14 @@ def _vorbis(data, info):
                     info['artist'] = v
                 elif k == 'ALBUM':
                     info['album'] = v
+                elif k in ('ALBUMARTIST', 'ALBUM ARTIST'):
+                    info['album_artist'] = v
+                elif k in ('DATE', 'YEAR'):
+                    info['date'] = v
+                elif k == 'MUSICBRAINZ_ALBUMID':
+                    info['release_mbid'] = v
+                elif k == 'MUSICBRAINZ_RELEASEGROUPID':
+                    info['rg_mbid'] = v
                 elif k == 'TRACKNUMBER':
                     info['track'] = _int(v)
                 elif k == 'DISCNUMBER':
@@ -91,6 +99,7 @@ def _flac(f):
 
 
 _ID3_MAP = {'TIT2': 'title', 'TPE1': 'artist', 'TALB': 'album', 'TRCK': 'track', 'TPOS': 'disc',
+            'TPE2': 'album_artist', 'TDRC': 'date', 'TYER': 'date', 'TP2': 'album_artist', 'TYE': 'date',
             'TT2': 'title', 'TP1': 'artist', 'TAL': 'album', 'TRK': 'track', 'TPA': 'disc'}
 _BITRATES_V1L3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0]
 _BITRATES_V2L3 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0]
@@ -138,8 +147,10 @@ def _mp3(f):
             if key and body:
                 val = _text(body[0], body[1:])
                 info[key] = _int(val) if key in ('track', 'disc') else val
-            elif fid in ('TXXX',) and body:
-                pass
+            elif fid == 'TXXX' and body:
+                value = _text(body[0], body[1:])
+                for key, dest in (('MusicBrainz Album Id', 'release_mbid'), ('MusicBrainz Release Group Id', 'rg_mbid')):
+                    if value.lower().startswith(key.lower() + ' '): info[dest] = value[len(key):].strip()
     # first MPEG frame -> bitrate; Xing/Info header -> VBR
     f.seek(audio_start)
     buf = f.read(65536)
@@ -201,7 +212,7 @@ def _mp4(f):
                 fmt = buf[s + 12:s + 16]
                 if fmt == b'alac':
                     info['codec'] = 'alac'
-            elif name in (b'\xa9nam', b'\xa9ART', b'\xa9alb', b'trkn', b'disk'):
+            elif name in (b'\xa9nam', b'\xa9ART', b'\xa9alb', b'aART', b'\xa9day', b'trkn', b'disk'):
                 for dn, ds, de in atoms(buf, s, e):
                     if dn == b'data':
                         val = buf[ds + 8:de]
@@ -211,6 +222,10 @@ def _mp4(f):
                             info['artist'] = val.decode('utf-8', 'replace')
                         elif name == b'\xa9alb':
                             info['album'] = val.decode('utf-8', 'replace')
+                        elif name == b'aART':
+                            info['album_artist'] = val.decode('utf-8', 'replace')
+                        elif name == b'\xa9day':
+                            info['date'] = val.decode('utf-8', 'replace')
                         elif name == b'trkn' and len(val) >= 4:
                             info['track'] = struct.unpack('>H', val[2:4])[0]
                         elif name == b'disk' and len(val) >= 4:

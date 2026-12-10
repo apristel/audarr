@@ -5,15 +5,14 @@ not include it or yt-dlp, and its setting defaults to off. Choosing Audarr's
 Install / update provider action installs and enables it. It never uses Audarr's
 Google OAuth credentials or Google APIs.
 
-Available separately with Audarr 0.9.19. Audarr's existing Google sign-in approval
+Available separately with Audarr 0.9.20. Audarr's existing Google sign-in approval
 covers its read-only library integration. This provider does not use that grant;
 keeping a provider separate does not establish compliance with YouTube's terms
 or API policies.
 
 ## Install from Audarr
 
-Open **Settings → Download Clients → Configure YouTube plugin → Install / update
-provider**. Audarr downloads the package from its matching official GitHub release,
+Open **Plugins → Browse plugins → YouTube audio → Install plugin**. Audarr downloads the package from its matching official GitHub release,
 checks SHA-256, and stores it in its configuration directory so Docker updates do
 not remove it. Windows uses a self-contained executable and needs no separate
 Python installation. Linux/Docker use a portable Python zipapp. The normal Docker
@@ -47,7 +46,7 @@ YouTube can require a JavaScript runtime for extraction. Follow the pinned
 The provider does not bundle that runtime, cookies, browser login, premium-account
 access or restriction bypasses. Availability can change when YouTube changes.
 
-In **Settings → Download Clients → Configure YouTube plugin**, set the full path:
+In **Plugins → YouTube audio → Settings**, set the full path:
 
 - Windows: `C:\AudarrPlugins\youtube\Scripts\audarr-youtube.exe`
 - Linux: `/opt/audarr-plugins/youtube/bin/audarr-youtube`

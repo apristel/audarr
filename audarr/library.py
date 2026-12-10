@@ -109,7 +109,9 @@ def refresh_artist(aid, initial_monitor=None):
     with _refresh_lock:
         info = metadata.artist(a['mbid'])
         prof = metadata_profile(a['metadata_profile_id']) or metadata_profile(1)
-        disc = metadata.discography(a['mbid'], prof)
+        # This special-purpose artist has a huge shared catalogue. Only albums
+        # explicitly added by the user belong in this library.
+        disc = [] if a['mbid'] == '89ad4ac3-39f7-470e-963a-56509c546377' else metadata.discography(a['mbid'], prof)
         upd = {'name': info['name'], 'sort_name': info.get('sort_name'), 'disambiguation': info.get('disambiguation'),
                'artist_type': info.get('type'), 'country': info.get('country'), 'last_refreshed': db.now(),
                'status': 'ok', 'aliases': db.json_dumps(info.get('aliases') or [])}
@@ -296,6 +298,9 @@ def get_album(alid, with_tracks=True):
 def album_target_folder(artist, album):
     """Where an album's files belong. When two of the artist's releases would get the same folder name (the "Butterfly"
     single and album, both 1997), the non-album one gets its type added: "Butterfly (1997) [Single]"."""
+    source = album.get('source_path')
+    if source and _managed_album_source(source):
+        return source
     media = config.get('media')
     name = naming.album_folder(media, artist, album)
     if (album.get('album_type') or 'Album') != 'Album':
@@ -465,24 +470,37 @@ def adopt_owned(a, dirs):
     return added
 
 
+def _managed_album_source(path):
+    return any(inside(os.path.realpath(path), os.path.realpath(r['path']))
+               and not same_path(os.path.realpath(path), os.path.realpath(r['path']))
+               for r in db.q('SELECT path FROM root_folders'))
+
+
 def scan_artist(aid, adopt=True):
     """Register every audio file under the artist folder, attach it to an album, and link tracks."""
     a = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
-    if not a or not os.path.isdir(a['path']):
-        db.x('DELETE FROM track_files WHERE artist_id=? AND path LIKE ?', (aid, (a or {}).get('path', '') + '%'))
+    if not a:
         return {'files': 0}
     albums = db.q('SELECT * FROM albums WHERE artist_id=?', (aid,))
+    explicit = [(al['source_path'], al) for al in albums if al.get('source_path')
+                and _managed_album_source(al['source_path']) and os.path.isdir(al['source_path'])]
+    if not os.path.isdir(a['path']) and not explicit:
+        db.x('DELETE FROM track_files WHERE artist_id=? AND path LIKE ?', (aid, (a or {}).get('path', '') + '%'))
+        return {'files': 0}
     known = {f['path']: f for f in db.q('SELECT * FROM track_files WHERE artist_id=?', (aid,))}
     seen = set()
     unmatched_dirs = set()
-    for entry in sorted(os.listdir(a['path'])):
-        full = os.path.join(a['path'], entry)
+    folders = explicit + [(os.path.join(a['path'], entry), None) for entry in
+                          (sorted(os.listdir(a['path'])) if os.path.isdir(a['path']) else [])
+                          if not any(same_path(os.path.join(a['path'], entry), p) for p, _ in explicit)]
+    for full, chosen in folders:
+        entry = os.path.basename(full)
         if not os.path.isdir(full):
             continue
-        files = _audio_files(full)
+        files = [p for p in _audio_files(full) if not chosen or inside(os.path.realpath(p), os.path.realpath(full))]
         if not files:
             continue
-        al = match_album_folder(entry, albums, a['name'])
+        al = chosen or match_album_folder(entry, albums, a['name'])
         if not al:
             # fall back to the album tag of the first file
             info = tags.read(files[0])

@@ -269,6 +269,12 @@ def _refresh_artist(artist_id, initial_monitor=None, search=False):
     return {'new_albums': n}
 
 
+@handler('ImportLibraryAlbum')
+def _import_library_album(plan):
+    from . import library_import
+    return library_import.adopt_album(plan)
+
+
 @handler('ImportLidarr')
 def _import_lidarr(plan, search=False):
     from . import lidarr
@@ -425,6 +431,7 @@ def find_unmapped():
     from .util import norm
     known = {norm(os.path.basename(a['path'])) for a in db.q('SELECT path FROM artists')}
     known_paths = {a['path'] for a in db.q('SELECT path FROM artists')}
+    known_paths.update(a['source_path'] for a in db.q('SELECT source_path FROM albums WHERE source_path IS NOT NULL'))
     with db.tx() as c:
         c.execute("DELETE FROM unmapped_folders WHERE kind='artist'")
         for rf in db.q('SELECT * FROM root_folders'):

@@ -471,12 +471,12 @@ function lidarrDone(r,onDone) {
 /* ================================================================ library import */
 page(/^\/import$/, async (m, el) => {
   el.innerHTML = (S.setup?.state==='active' ? '<div class="notice info setup-resume">Setup is saved. <a href="#/setup">Continue setup wizard</a> when you are ready.</div>' : '') + '<div class="toolbar">' + tbtn('imp-all', 'import', 'Import all') + tbtn('imp-rescan', 'refresh', 'Rescan folders') + tbtn('lidarr-import', 'copy', 'Import from Lidarr') + '</div><div class="page"><h1>Library Import</h1>' +
-    '<p class="muted">Folders in your root folders that don\'t belong to any artist yet. Pick the right MusicBrainz artist and Audarr adopts the existing folder (nothing is moved or renamed).</p><div id="implist"><div class="loading">Scanning</div></div></div>';
+    '<p class="muted">Match existing artist folders or individual albums and compilations. Album folders are identified using their audio tags and CD folders. Review the edition before importing. Nothing is moved, renamed or downloaded.</p><div id="implist"><div class="loading">Scanning</div></div></div>';
   const rows = await GET('/unmapped');
   if (!S.roots.length) { $('#implist').innerHTML = '<div class="notice warn">' + icon('warn') + '<div>Add a root folder first: <a href="#/settings/media">Settings › Media Management</a></div></div>'; return; }
   if (!rows.length) { $('#implist').innerHTML = '<div class="empty">' + icon('ok') + '<h2>Nothing to import</h2><p>Every folder in your root folders belongs to an artist.</p></div>'; return; }
   $('#implist').innerHTML = '<div class="notice info" id="impsum" style="display:none"></div><div class="tablewrap"><table class="t"><thead><tr><th>Folder</th><th>MusicBrainz match</th><th></th></tr></thead><tbody>' +
-    rows.map((r, i) => '<tr data-i="' + i + '"><td class="mono small">' + esc(r.path) + '</td><td class="match"><button class="btn sm" data-act="imp-match" data-i="' + i + '">' + icon('search', 14) + ' Find match</button></td><td class="act"></td></tr>').join('') + '</tbody></table></div>';
+    rows.map((r, i) => '<tr data-i="' + i + '"><td class="mono small">' + esc(r.path) + '</td><td class="match"><button class="btn sm" data-act="imp-match" data-i="' + i + '">' + icon('search', 14) + ' Find match</button></td><td class="act"><button class="btn sm" data-act="imp-manual" data-i="' + i + '">Change match</button></td></tr>').join('') + '</tbody></table></div>';
   window._imp = rows;
   // auto-match the first 25 (MusicBrainz search is rate-limited)
   for (let i = 0; i < Math.min(rows.length, 25); i++) { if (location.hash !== '#/import') break; await impMatch(i); }
@@ -487,8 +487,12 @@ function impNorm(s) {
 }
 // the candidate whose name IS the folder name (case/accents/"The"/punctuation ignored) — the only kind Import all trusts
 function impConfident(r) {
+  if (r.match_kind !== 'artist') return null;
+  if (r.manualChoice) return r.cands.find(c => c.mbid === r.manualChoice) || null;
+  if (r.explicit_match && r.cands.length===1) return r.cands[0];
   const f = impNorm(r.path.split(/[\\/]/).pop());
-  return (r.cands || []).find(c => impNorm(c.name) === f) || null;
+  const exact = (r.cands || []).filter(c => impNorm(c.name) === f);
+  return exact.length === 1 ? exact[0] : null;
 }
 ACT['imp-all'] = async () => {
   const rows = window._imp || [];
@@ -517,7 +521,7 @@ ACT['imp-all'] = async () => {
       const cell = $('.act', tr);
       if (!c) {
         skipped++;
-        cell.insertAdjacentHTML('afterbegin', '<span class="pill warn" title="Pick the right artist from the list, then Import">' + (r.cands && r.cands.length ? 'not an exact match — choose' : 'no match') + '</span> ');
+        cell.insertAdjacentHTML('afterbegin', '<span class="pill warn">' + (r.match_kind === 'album' ? 'Review album separately' : 'Choose a match') + '</span> ');
         continue;
       }
       if (c.in_library || done.has(c.mbid)) { skipped++; cell.innerHTML = '<span class="pill">already in library</span>'; continue; }
@@ -538,26 +542,75 @@ ACT['imp-all'] = async () => {
     toast('Imported ' + ok + ' artists' + (skipped ? ', ' + skipped + ' need a choice' : ''));
   };
 };
-async function impMatch(i) {
+async function impMatch(i, override) {
   const tr = $('tr[data-i="' + i + '"]'); if (!tr) return;
   const r = window._imp[i];
+  const request=r.matchRequest=(r.matchRequest||0)+1;
   $('.match', tr).innerHTML = '<span class="dim">searching…</span>';
   try {
-    const res = await GET('/libraryimport/match?path=' + encodeURIComponent(r.path));
-    r.cands = res.candidates;
-    if (!r.cands.length) { $('.match', tr).innerHTML = '<span class="muted">No match</span> <button class="btn sm" data-act="imp-manual" data-i="' + i + '">Search…</button>'; return; }
-    $('.match', tr).innerHTML = '<select data-i="' + i + '">' + r.cands.map((c, j) => '<option value="' + j + '">' + esc(c.name) + (c.disambiguation ? ' (' + esc(c.disambiguation) + ')' : '') + ' — ' + c.score + '%</option>').join('') + '</select>';
-    $('.act', tr).innerHTML = '<button class="btn sm primary" data-act="imp-add" data-i="' + i + '">Import</button>';
-  } catch (e) { $('.match', tr).innerHTML = '<span class="rej">' + esc(e.message) + '</span>'; }
+    const query = override ? '&kind=' + encodeURIComponent(override.kind) + '&term=' + encodeURIComponent(override.term) : '';
+    const res = await GET('/libraryimport/match?path=' + encodeURIComponent(r.path) + query);
+    if(r.matchRequest!==request || tr.isConnected===false)return;
+    Object.assign(r, res, {cands: res.candidates, manualChoice: null});
+    impDrawMatch(i);
+  } catch (e) {
+    if(r.matchRequest!==request || tr.isConnected===false)return;
+    $('.match', tr).innerHTML = '<span class="rej">' + esc(e.message) + '</span>';
+    $('.act', tr).innerHTML = '<button class="btn sm" data-act="imp-manual" data-i="'+i+'">Change match</button>';
+  }
+}
+function impDrawMatch(i) {
+  const r=window._imp[i],tr=$('tr[data-i="'+i+'"]');if(!tr)return;
+  const album=r.match_kind==='album', selected=impConfident(r), index=selected?r.cands.indexOf(selected):r.explicit_match&&r.cands.length===1?0:-1;
+  const label=c=>album ? [c.title,c.artist,c.date,c.country,c.format,c.tracks?c.tracks+' tracks':'',c.disambiguation].filter(Boolean).join(' · ') :
+    c.name+(c.disambiguation?' ('+c.disambiguation+')':'')+' · '+(c.exact_name?'Exact name':'Search suggestion');
+  $('.match',tr).innerHTML='<div class="small muted">'+(album?'Album / compilation':r.match_kind==='artist'?'Artist folder':'Choose folder type')+
+    (r.file_count?' · '+r.file_count+' audio files':'')+'</div>'+(r.cands.length?'<select aria-label="MusicBrainz match for '+esc(lastPart(r.path))+'"><option value="">Choose a '+(album?'release / edition':'matching artist')+'…</option>'+
+    r.cands.map((c,j)=>'<option value="'+j+'" '+(j===index?'selected':'')+'>'+esc(label(c))+'</option>').join('')+'</select>':'<span class="muted">'+esc(r.message||'No match found. Search again or paste a MusicBrainz link.')+'</span>');
+  $('.act',tr).innerHTML='<div class="btns"><button class="btn sm" data-act="imp-manual" data-i="'+i+'">Change match</button>'+
+    (r.cands.length?'<button class="btn sm primary" data-act="imp-add" data-i="'+i+'" '+(index<0?'disabled':'')+'>'+(album?'Review album':'Import artist')+'</button>':'')+'</div>';
+  const select=$('select',tr);
+  if(select)select.onchange=()=>{const c=select.value===''?null:r.cands[+select.value];r.manualChoice=c?.mbid||null;$('[data-act="imp-add"]',tr).disabled=!c;};
 }
 ACT['imp-match'] = b => impMatch(+b.dataset.i);
 ACT['imp-rescan'] = () => route();
-ACT['imp-manual'] = b => { const r = window._imp[+b.dataset.i]; location.hash = '#/add?term=' + encodeURIComponent(lastPart(r.path)); };
-ACT['imp-add'] = b => {
-  const i = +b.dataset.i, r = window._imp[i], sel = $('tr[data-i="' + i + '"] select');
-  const c = r.cands[+sel.value];
-  addArtistModal(c, { path: r.path, done: () => { $('tr[data-i="' + i + '"]').remove(); S.artists = null; } });
+ACT['imp-manual'] = b => {
+  const i=+b.dataset.i,r=window._imp[i];
+  const m=modal('Change MusicBrainz match','<p>Search for the correct match or paste a MusicBrainz artist, release or release-group link. This stays attached to <b>'+esc(r.path)+'</b>.</p>'+formHtml([
+    {k:'kind',label:'Match this folder as',type:'select',options:[['album','Album / compilation'],['artist','Artist folder']],def:r.match_kind||'album'},
+    {k:'term',label:'Name or MusicBrainz link',def:r.match_kind==='artist'?lastPart(r.path):r.title||lastPart(r.path)}]),
+    {footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Find matches</button>'});
+  m.querySelector('[data-ok]').onclick=async event=>{const v=readForm(m);event.currentTarget.disabled=true;closeModal(m);await impMatch(i,v);};
 };
+ACT['imp-add'] = async b => {
+  const i = +b.dataset.i, r = window._imp[i], sel = $('tr[data-i="' + i + '"] select');
+  if (!sel || sel.value === '') return;
+  const c = r.cands[+sel.value];
+  if(r.match_kind==='album') {
+    b.disabled=true;try{return await impReviewAlbum(i,c);}finally{if(b.isConnected)b.disabled=false;}
+  }
+  addArtistModal(c, { path: r.path, browseOnly: true, done: () => { $('tr[data-i="' + i + '"]').remove(); S.artists = null; } });
+};
+async function impReviewAlbum(i,c) {
+  const r=window._imp[i],preview=await GET('/libraryimport/album?path='+encodeURIComponent(r.path)+'&release_mbid='+encodeURIComponent(c.release_mbid));
+  const a=preview.album,last=store('addDefaults')||{};
+  const m=modal('Review '+esc(a.title),'<p><b>'+esc(a.artist)+'</b> · '+esc([a.date,a.country,a.format].filter(Boolean).join(' · '))+'</p><p class="mono small">'+esc(r.path)+'</p>'+
+    '<p>'+preview.file_count+' local audio files · '+preview.tracks.length+' tracks in this edition · '+preview.matched_titles+' matching titles in '+preview.sampled_files+' sampled files.</p>'+
+    (preview.warning?'<div class="notice warn">'+esc(preview.warning)+'</div>':'<div class="notice ok">Track count and sampled titles agree.</div>')+
+    '<details><summary>View edition tracklist</summary><ol>'+preview.tracks.map(t=>'<li>'+esc(t.medium+'.'+t.number+' · '+t.title)+'</li>').join('')+'</ol></details>'+
+    '<p class="muted">Adopts this album only, in its existing folder. Original files and song-artist tags are kept. Monitoring and downloads stay off.</p>'+formHtml([
+      {k:'quality_profile_id',label:'Quality profile',type:'select',options:S.profiles.map(p=>[p.id,p.name]),def:last.quality_profile_id||S.profiles[0].id},
+      {k:'metadata_profile_id',label:'Metadata profile',type:'select',options:S.mprofiles.map(p=>[p.id,p.name]),def:last.metadata_profile_id||S.mprofiles[0].id}]),
+    {footer:'<button class="btn" data-close>Back</button><button class="btn primary" data-ok>Import this album</button>'});
+  m.querySelector('[data-ok]').onclick=async event=>{
+    const button=event.currentTarget;button.disabled=true;
+    try {const v=readForm(m);const job=await POST('/libraryimport/album',{path:r.path,release_mbid:a.release_mbid,fingerprint:preview.fingerprint,
+      quality_profile_id:+v.quality_profile_id,metadata_profile_id:+v.metadata_profile_id});
+      closeModal(m);r.imported=true;const tr=$('tr[data-i="'+i+'"]');if(tr){$('.act',tr).innerHTML='<span class="pill">Import queued…</span>';const select=$('select',tr);if(select)select.disabled=true;}
+      S.artists=null;toast('Album import queued');watchCommand(job.command_id,'Import '+a.title,()=>{if(tr?.isConnected)tr.remove();});
+    }catch(error){button.disabled=false;toast(error.message,'err');}
+  };
+}
 
 /* ================================================================ artist details */
 let stopArtistUpdates = () => {};

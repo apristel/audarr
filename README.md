@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.19-9a7be6?style=flat-square" alt="v0.9.19">
+  <img src="https://img.shields.io/badge/version-0.9.20-9a7be6?style=flat-square" alt="v0.9.20">
 </p>
 
 <p align="center">
@@ -24,6 +24,11 @@
 </p>
 
 ---
+
+## Library Import and Plugins
+
+- Import artist folders, individual albums and multi-disc compilations. Review the exact edition and tracklist, or use **Change match** to search again or paste a MusicBrainz artist, release or release-group link. Search relevance is never presented as match confidence. Album adoption keeps files and per-song artist tags in place, leaves monitoring off and never browses the whole Various Artists catalogue.
+- Open **Plugins** in the sidebar for **Installed** and **Browse plugins**. Manage packages and source connections, install/update or disable providers, uninstall managed packages, and download the official Windows/portable packages and checksums directly. Soulseek is an included connector to a separately running slskd service.
 
 ## Why Audarr?
 
@@ -91,7 +96,7 @@ The rest follows from getting the artist right:
 
 - **Automatic song imports:** confident artist/title/audio-duration matches import without another prompt. Only uncertain recordings need your help in Activity.
 - **Soulseek:** connect slskd, search peers and select files without leaving Audarr. Use a shared completed-download spool, including when slskd runs on another computer. [Setup guide](docs/soulseek.md).
-- **Optional YouTube provider:** install a separate verified package from Settings → Download Clients. Queue multiple playlist songs or an artist's missing songs. Google sign-in remains read-only and separate from the provider.
+- **Optional YouTube provider:** install a separate verified package from Plugins → Browse plugins. Queue multiple playlist songs or an artist's missing songs. Google sign-in remains read-only and separate from the provider.
 - **Indexer-first fallback:** check each album once, then choose another source for songs with no suitable release. Searches do not download automatically, and failed/incomplete searches are labeled honestly.
 - **Track matching for packs:** select and map individual downloaded files; skip the rest. Restart-safe choices protect against changed files and tracklists. [Track import guide](docs/track-match-import.md).
 

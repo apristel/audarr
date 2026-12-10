@@ -1164,6 +1164,18 @@ def download_plugin_status(h, q, b):
     return [download_plugins.status()]
 
 
+@route('GET', '/plugins')
+def plugin_catalog(h,q,b):
+    from . import download_plugins
+    return download_plugins.catalog()
+
+
+@route('POST', '/downloadplugins/youtube/uninstall')
+def plugin_uninstall(h,q,b):
+    from . import download_plugins
+    return download_plugins.uninstall()
+
+
 @route('POST', '/downloadplugins/youtube/inspect')
 def download_plugin_inspect(h, q, b):
     from . import download_plugins
@@ -2041,9 +2053,22 @@ def unmapped(h, q, b):
 @route('GET', '/libraryimport/match')
 def library_import_match(h, q, b):
     need(q, 'path')
-    name = last_part(q['path'])
-    res = metadata.search_artist(name, limit=5)
-    return {'folder': name, 'candidates': res}
+    from . import library_import
+    return library_import.match(q['path'], q.get('term'), q.get('kind'))
+
+
+@route('GET', '/libraryimport/album')
+def library_import_album_review(h, q, b):
+    need(q, 'path', 'release_mbid')
+    from . import library_import
+    return library_import.review(q['path'], q['release_mbid'])
+
+
+@route('POST', '/libraryimport/album')
+def library_import_album(h, q, b):
+    from . import library_import
+    plan = library_import.plan_album(b)
+    return {'command_id': jobs.enqueue('ImportLibraryAlbum', {'plan': plan})}
 
 
 @route('POST', '/libraryimport')
@@ -2051,6 +2076,9 @@ def library_import(h, q, b):
     """Add an artist using an EXISTING folder (keeps the folder, scans its files)."""
     need(b, 'mbid', 'path', 'quality_profile_id', 'metadata_profile_id')
     path = os.path.normpath(b['path'])
+    from . import library_import
+    if library_import.facts(path)['kind'] != 'artist':
+        raise ApiError(400, 'This contains album-level audio. Use Album / compilation matching and review its edition instead.')
     rf = next((r for r in db.q('SELECT * FROM root_folders') if inside(path, r['path']) and not inside(r['path'], path)), None)
     if not rf:
         raise ApiError(400, 'folder is not inside a root folder')

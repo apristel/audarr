@@ -8,7 +8,7 @@ slskd for ordinary searches and downloads.
    credentials. Configure a dedicated completed-download directory.
 2. Create a slskd API key with `readwrite` access. Restrict service/network access
    to your trusted network; do not expose an unauthenticated slskd instance.
-3. In Audarr, open **Settings → Download Clients → Configure Soulseek**. Enter the
+3. In Audarr, open **Plugins → Soulseek → Configure service**. Enter the
    service address, API key and completed-download root as Audarr sees it.
 4. Test the saved connection. The result shows whether Soulseek is logged in.
 

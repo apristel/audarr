@@ -4,7 +4,7 @@ ACT['download-plugin-settings'] = async () => {
   const p = providers.find(p => p.id === 'youtube');
   const m = modal('YouTube download plugin',
     '<p class="muted">A separate provider fetches audio on this server. It does not use Google sign-in. Confident artist, title and duration matches import automatically; uncertain recordings wait in Activity.</p>' +
-    '<p class="small">Plugin: <b>' + (p.installed ? 'Installed' : 'Not installed') + '</b>. Install Audarr’s optional provider below, or enter an existing executable path. The package is verified against this release’s checksum. FFmpeg is included with Audarr’s Windows installer and Docker image. <a href="https://apristel.github.io/audarr/plugins.html" target="_blank" rel="noopener">Plugin guide ↗</a></p>' +
+    '<p class="small">Plugin: <b>' + (p.installed ? 'Installed' : 'Not installed') + '</b>. Install Audarr’s optional provider below, or enter an existing executable path. The package is verified against this release’s checksum. FFmpeg is included with Audarr’s Windows installer and Docker image. Manage packages and direct downloads in Plugins → Browse plugins.</p>' +
     formHtml([{k:'youtube_enabled',label:'Enable plugin',type:'checkbox'},
       {k:'auto_import_confident',label:'Import confident song matches automatically',type:'checkbox'},
       {k:'youtube_command',label:'Plugin executable',help:'Full path to audarr-youtube.exe (Windows), or audarr-youtube on PATH. Executable only; no shell commands or arguments.'}],

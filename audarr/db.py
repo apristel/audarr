@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 SCHEMA = [
     # ---- v1
@@ -202,6 +202,10 @@ SCHEMA = [
     # ---- v21: persist explicit file-to-track choices across restarts and retries
     """
     ALTER TABLE downloads ADD COLUMN file_matches TEXT;
+    """,
+    # ---- v22: adopt flat album/compilation folders without moving their files
+    """
+    ALTER TABLE albums ADD COLUMN source_path TEXT;
     """,
 ]
 
