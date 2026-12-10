@@ -38,7 +38,7 @@ test('connected users with no saved collections get an Open YouTube Music invita
 
 test('a late response does not replace the page after navigation',async()=>{
   const f=fixture(feed());let resolve;f.ctx.GET=()=>new Promise(r=>{resolve=r;});
-  const pending=f.start();f.ctx.location.hash='#/youtube';resolve(feed());await pending;assert.equal(f.writes(),0);
+  const pending=f.start();const initial=f.writes();f.ctx.location.hash='#/youtube';resolve(feed());await pending;assert.equal(f.writes(),initial);
 });
 
 test('Fresh mix remains usable when the server returns an unchanged cached feed',async()=>{
@@ -48,7 +48,7 @@ test('Fresh mix remains usable when the server returns an unchanged cached feed'
 test('refreshing recommendations retry after a transient polling failure',async()=>{
   const f=fixture(feed({refreshing:true}));await f.start();assert.equal(f.timers.size,1);
   f.ctx.GET=async()=>{throw Error('Offline');};const [id,tick]=f.timers.entries().next().value;f.timers.delete(id);await tick();
-  assert.equal(f.timers.size,1);assert.equal(f.writes(),1);
+  assert.equal(f.timers.size,1);assert.equal(f.writes(),2);
 });
 
 test('opening a feed never sends an artist, monitor or download command',async()=>{

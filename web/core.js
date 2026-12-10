@@ -280,7 +280,7 @@ function pname(list, id) { const p = (list || []).find(x => x.id === id); return
 /* ---------------------------------------------------------------- navigation */
 const NAV = [
   ['#/', 'library', 'Library', [['#/', 'Artists'], ['#/add', 'Add New'], ['#/import', 'Library Import'], ['#/library-health', 'Library health']]],
-  ['#/discover', 'discover', 'Discover'],
+  ['#/discover', 'discover', 'Discover', [['#/discover','Find artists'],['#/discover/mixtapes','Mixtape Maker']]],
   ['#/buddies', 'user', 'Buddies'],
   ['#/calendar', 'calendar', 'Calendar'],
   ['#/rip', 'disc', 'Rip CD'],

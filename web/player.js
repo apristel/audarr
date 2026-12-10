@@ -66,9 +66,10 @@ function playerLoad(index) {
   if (typeof playerLyricsChanged === 'function') playerLyricsChanged();
   audio.pause();
   $('#player-title',root).textContent = track.title;
-  $('#player-album',root).textContent = album.artist+' · '+album.title;
+  const artist=track.artist||album.artist,albumTitle=track.album||album.title,albumId=track.album_id||album.id;
+  $('#player-album',root).textContent = artist+' · '+albumTitle;
   $('#player-state',root).textContent = 'Loading…';
-  const cover = $('#player-cover',root); cover.style.visibility = 'visible'; cover.src = B+'/api/v1/mediacover/album/'+album.id;
+  const cover = $('#player-cover',root); cover.style.visibility = 'visible'; cover.src = B+'/api/v1/mediacover/album/'+albumId;
   $('#player-prev',root).disabled = false;
   $('#player-next',root).disabled = index+1 >= PLAYER.tracks.length;
   audio.src = B+'/api/v1/playback/track/'+track.id+'/stream';
@@ -79,11 +80,21 @@ function playerLoad(index) {
     $('#player-state',root).textContent = error.name === 'NotAllowedError' ? 'Press Play to start listening.' : 'Unable to play this file. Try another track or browser.';
   });
   if (navigator.mediaSession && typeof MediaMetadata !== 'undefined') {
-    navigator.mediaSession.metadata = new MediaMetadata({title:track.title,artist:album.artist,album:album.title});
+    navigator.mediaSession.metadata = new MediaMetadata({title:track.title,artist,album:albumTitle});
     for (const [action,fn] of Object.entries({play:()=>audio.play().catch(()=>{}),pause:()=>audio.pause(),previoustrack:()=>$('#player-prev',root).click(),nexttrack:()=>playerLoad(PLAYER.index+1),stop:playerStop})) {
       try { navigator.mediaSession.setActionHandler(action,fn); } catch (_) {}
     }
   }
+}
+
+async function playerStartMix(ids,name,startTid) {
+  const request=++PLAYER.request;
+  const mix=await POST('/playback/mixtape',{track_ids:ids,name});
+  if(request!==PLAYER.request)return;
+  const index=startTid===undefined?0:mix.tracks.findIndex(t=>t.id===startTid);
+  if(index<0)throw Error('This song is no longer available. Reload the mixtape.');
+  playerInit();PLAYER.album=mix;PLAYER.tracks=mix.tracks;PLAYER.root.hidden=false;document.body.classList.add('has-player');playerLoad(index);
+  if(mix.missing_count)toast(mix.missing_count+' unavailable songs skipped','warn');
 }
 
 function playerQueue() {

@@ -55,7 +55,7 @@ async function playerLyrics(refresh=false) {
   const track=PLAYER.tracks[PLAYER.index];if(!track)return;
   playerLyricsClose();
   const request=++LYRICS.request,generation=PLAYER.generation;
-  const m=modal('Lyrics','<p class="muted">'+esc(PLAYER.album.artist)+' · '+esc(track.title)+'</p><div id="lyrics-content" role="status">Looking for lyrics…</div>',{cls:'lyrics-modal'});
+  const m=modal('Lyrics','<p class="muted">'+esc(track.artist||PLAYER.album.artist)+' · '+esc(track.title)+'</p><div id="lyrics-content" role="status">Looking for lyrics…</div>',{cls:'lyrics-modal'});
   LYRICS.modal=m;
   const current=()=>m.isConnected&&request===LYRICS.request&&generation===PLAYER.generation;
   try {

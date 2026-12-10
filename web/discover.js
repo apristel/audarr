@@ -4,6 +4,7 @@ function discoverPortrait(artist, cls) {
 }
 
 page(/^\/discover$/, async (_m, el) => {
+  el.innerHTML='<div class="page discover-page"><nav class="discover-modes" aria-label="Discover views"><a href="#/discover" class="on">Find artists</a><a href="#/discover/mixtapes">Mixtape Maker</a></nav><p class="muted">Finding your next discovery…</p></div>';
   const view = {}; el._discoverView = view;
   const active = () => el.isConnected && el._discoverView === view && location.hash === '#/discover';
   let data, tab = 'all', timer, signature = '', request = 0;
@@ -20,7 +21,7 @@ page(/^\/discover$/, async (_m, el) => {
       if (key !== signature && !modalStack.length) { signature = key; render(); }
     } catch (error) {
       if (!active() || seq !== request) return;
-      if (!data) el.innerHTML = '<div class="page"><h1>Discover</h1><div class="notice err">' + esc(error.message) + '</div><button class="btn" id="discover-retry">Try again</button></div>';
+      if (!data) el.innerHTML = '<div class="page"><h1>Discover</h1><a class="btn" href="#/discover/mixtapes">Open Mixtape Maker</a><div class="notice err">' + esc(error.message) + '</div><button class="btn" id="discover-retry">Try again</button></div>';
       if (!data) $('#discover-retry', el).onclick = () => load();
       else if (fresh) toast(error.message, 'err');
     } finally {
@@ -44,7 +45,7 @@ page(/^\/discover$/, async (_m, el) => {
     '<section class="discover-section"><div class="discover-section-heading"><span class="discover-number">' + number + '</span><div><h2>' + title + '</h2><p>' + description + '</p></div>' + (tab === 'all' && rows.length > 5 ? '<button class="btn sm ghost" style="margin-left:auto" data-discover-tab="' + kind + '">View all ' + rows.length + '</button>' : '<span class="discover-section-count">' + rows.length + ' artists</span>') + '</div>' + renderCards(tab === 'all' ? rows.slice(0,5) : rows) + '</section>' : '';
   const render = () => {
     const count = all().length;
-    el.innerHTML = '<div class="page discover-page"><header class="discover-page-head"><div class="discover-wordmark">' + icon('discover',20) + ' DISCOVER</div><button class="btn sm ghost" id="discover-hidden">Hidden artists' + (data.hidden.length ? ' (' + data.hidden.length + ')' : '') + '</button></header>' +
+    el.innerHTML = '<div class="page discover-page"><nav class="discover-modes" aria-label="Discover views"><a href="#/discover" class="on">Find artists</a><a href="#/discover/mixtapes">Mixtape Maker</a></nav><header class="discover-page-head"><div class="discover-wordmark">' + icon('discover',20) + ' DISCOVER</div><button class="btn sm ghost" id="discover-hidden">Hidden artists' + (data.hidden.length ? ' (' + data.hidden.length + ')' : '') + '</button></header>' +
       '<section class="discover-hero"><div class="discover-hero-copy"><span class="discover-eyebrow">YOUR MUSIC. NEW CONNECTIONS.</span><h1>Meet your<br><em>next favorite.</em></h1><p>Artists connected to the music you already love.<br>A few familiar sounds. A few new directions.</p><div class="discover-hero-actions"><button class="btn primary" id="discover-tune">' + icon('discover',17) + ' Shape your mix</button><button class="btn" id="discover-refresh" ' + (data.refreshing ? 'disabled' : '') + '>' + icon('refresh',16) + (data.refreshing ? ' Finding artists…' : ' Fresh mix') + '</button></div>' +
       '<div class="discover-basis">' + (data.library_count ? 'Inspired by ' + data.library_count + ' artists in your library' : data.custom_seeds.length ? 'Inspired by the artists you picked' : 'Start with an artist you love. No library required.') + (data.playlist_count ? ' + your saved playlists' : '') + '</div></div>' +
       '<div class="discover-hero-art" aria-hidden="true"><div class="discover-orbit"></div><div class="discover-record"><span>audarr<span>ON REPEAT / UP NEXT</span></span></div>' + data.seeds.slice(0,3).map((a,i) => discoverPortrait(a,'discover-seed discover-seed-' + i)).join('') + '<span class="discover-stamp">A GOOD PLACE<br>TO GET LOST.</span></div></section>' +

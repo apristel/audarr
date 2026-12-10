@@ -50,3 +50,13 @@ test('queue selections still work after a song ends while the queue is open',asy
   f.ctx.$$=()=>buttons;f.ctx.playerQueue();f.audio.onended();assert.equal(f.state().index,1);
   buttons[0].onclick();assert.equal(f.state().index,0);assert.match(f.audio.src,/track\/11\/stream$/);
 });
+
+test('mixtapes update artwork and artist labels for each album without starting any download',async()=>{
+  const f=fixture(),calls=[];f.ctx.POST=async(url,body)=>{calls.push(url);return {id:null,title:'Road mix',artist:'Mixtape',tracks:[{id:11,title:'First',artist:'Artist A',album:'Album A',album_id:20},{id:12,title:'Second',artist:'Artist B',album:'Album B',album_id:21}]};};
+  await f.ctx.playerStartMix([11,12],'Road mix');assert.equal(f.nodes['#player-album'].textContent,'Artist A · Album A');assert.match(f.nodes['#player-cover'].src,/album\/20$/);
+  f.audio.onended();assert.equal(f.nodes['#player-album'].textContent,'Artist B · Album B');assert.match(f.nodes['#player-cover'].src,/album\/21$/);assert.deepEqual(calls,['/playback/mixtape']);
+});
+
+test('Stop invalidates a pending mixtape play request',async()=>{
+  const f=fixture();let finish;f.ctx.POST=()=>new Promise(resolve=>finish=resolve);const pending=f.ctx.playerStartMix([11],'Mix');f.ctx.playerStop();finish({tracks:[{id:11}]});await pending;assert.equal(f.audio.plays,0);assert.equal(f.state().tracks.length,0);
+});

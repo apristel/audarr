@@ -73,7 +73,8 @@ class Playback(unittest.TestCase):
         for method,path in [('GET','/extension-hooks/lyrics/%d'%self.tracks[0]),('POST','/extension-hooks/lyrics/%d/save'%self.tracks[0]),
                             ('POST','/extension-hooks/identify'),('POST','/extensions/lyrics/install'),('PUT','/extensions/lyrics'),('POST','/extensions/refresh'),
                             ('GET','/time-machine'),('PUT','/time-machine/settings'),('POST','/time-machine/abc/undo'),
-                            ('GET','/album/%d/sleeve'%self.alid),('POST','/album/%d/sleeve'%self.alid),('DELETE','/album/%d/sleeve/abc'%self.alid)]:
+                            ('GET','/album/%d/sleeve'%self.alid),('POST','/album/%d/sleeve'%self.alid),('DELETE','/album/%d/sleeve/abc'%self.alid),
+                            ('GET','/discover/mixtapes'),('POST','/discover/mixtapes/generate'),('POST','/playback/mixtape')]:
             self.assertEqual(self.call(method,path='/api/v1'+path)[0],401)
         config.get('host')['password_hash']=''
         self.assertEqual(self.call(headers={'Sec-Fetch-Site':'cross-site'})[0],403)

@@ -1178,6 +1178,56 @@ def discover_feed(h, q, b):
     return discover.feed()
 
 
+@route('GET', '/discover/mixtapes')
+def mixtape_options(h,q,b):
+    from . import mixtapes
+    return mixtapes.options()
+
+
+@route('POST', '/discover/mixtapes/generate')
+def mixtape_generate(h,q,b):
+    from . import mixtapes
+    return mixtapes.generate(b)
+
+
+@route('POST', '/discover/mixtapes/swap')
+def mixtape_swap(h,q,b):
+    from . import mixtapes
+    return mixtapes.swap(b)
+
+
+@route('POST', '/discover/mixtapes/export')
+def mixtape_export(h,q,b):
+    from . import mixtapes
+    return mixtapes.export(b)
+
+
+@route('POST', '/discover/mixtapes')
+def mixtape_save(h,q,b):
+    from . import mixtapes
+    return mixtapes.save(b)
+
+
+@route('GET', '/discover/mixtapes/{mid}')
+def mixtape_get(h,q,b,mid):
+    from . import mixtapes
+    return mixtapes.load(mid)
+
+
+@route('DELETE', '/discover/mixtapes/{mid}')
+def mixtape_remove(h,q,b,mid):
+    from . import mixtapes
+    return mixtapes.remove(mid,b.get('revision'))
+
+
+@route('POST', '/playback/mixtape')
+def mixtape_playback(h,q,b):
+    from . import mixtapes
+    tracks,missing=mixtapes.resolve(b.get('track_ids'))
+    if not tracks:raise ValueError('This mixtape has no available library files. Check your music folders or build another mix.')
+    return {'id':None,'title':str(b.get('name') or 'Your mixtape')[:80],'artist':'Mixtape','tracks':tracks,'missing_count':missing}
+
+
 @route('POST', '/discover/refresh')
 def discover_refresh(h, q, b):
     return discover.feed(refresh=True)
