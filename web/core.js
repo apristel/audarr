@@ -289,7 +289,7 @@ const NAV = [
   ['#/wanted/missing', 'wanted', 'Wanted', [['#/wanted/missing', 'Missing'], ['#/wanted/cutoff', 'Cutoff Unmet'], ['#/wanted/mismatch', 'Wrong Files']]],
   ['#/settings/media', 'settings', 'Settings', [['#/settings/media', 'Media Management'], ['#/settings/profiles', 'Profiles'], ['#/settings/indexers', 'Indexers'],
     ['#/settings/clients', 'Download Clients'], ['#/settings/search', 'Search'], ['#/settings/connect', 'Connect'], ['#/settings/metadata', 'Metadata'], ['#/settings/general', 'General'], ['#/settings/library-mode', 'Library Only'], ['#/settings/ui', 'UI'], ['#/setup', 'Setup wizard']]],
-  ['#/system/status', 'system', 'System', [['#/system/status', 'Status'], ['#/system/sync', 'AudarrSync'], ['#/system/tasks', 'Tasks'], ['#/system/updates', 'Updates'], ['#/system/backup', 'Backup'], ['#/system/logs', 'Logs']], 'health'],
+  ['#/system/status', 'system', 'System', [['#/system/status', 'Status'], ['#/system/time-machine','Library Time Machine'], ['#/system/sync', 'AudarrSync'], ['#/system/tasks', 'Tasks'], ['#/system/updates', 'Updates'], ['#/system/backup', 'Backup'], ['#/system/logs', 'Logs']], 'health'],
   ['#/buddy-library', 'library', 'Buddy Browser'],
   ['#/plugins', 'grid', 'Plugins']
 ];

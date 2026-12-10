@@ -496,6 +496,11 @@ def manual_import_candidates(path):
 
 
 def rename_files(items):
+    from .time_machine import Operation
+    with Operation('Rename library files') as history:return _rename_files(items,history)
+
+
+def _rename_files(items,history):
     """Apply a rename preview (list of {track_file_id,new})."""
     done = 0
     for it in items:
@@ -503,8 +508,9 @@ def rename_files(items):
         if not f or not os.path.exists(f['path']) or (os.path.exists(it['new']) and not same_path(it['new'], f['path'])):
             continue
         _makedirs(os.path.dirname(it['new']))
-        rename_case_safe(f['path'], it['new'])
-        db.x('UPDATE track_files SET path=? WHERE id=?', (it['new'], f['id']))
+        with history.change('move',f['path'],it['new'],file_id=f['id'],album_id=f.get('album_id')):
+            rename_case_safe(f['path'], it['new'])
+            db.x('UPDATE track_files SET path=? WHERE id=?', (it['new'], f['id']))
         old_dir = os.path.dirname(f['path'])
         try:
             if not os.listdir(old_dir):
@@ -517,6 +523,12 @@ def rename_files(items):
 
 
 def organize_apply(preview):
+    from .time_machine import Operation
+    with Operation('Organize '+str(preview.get('artist') or 'library files'),artist_id=preview.get('artist_id')) as history:
+        return _organize_apply(preview,history)
+
+
+def _organize_apply(preview,history):
     """Carry out library.organize_preview(): move/rename files, bring cover art & extras along, remove emptied folders."""
     moved, folders = 0, set()
     for al in preview['albums']:
@@ -528,26 +540,27 @@ def organize_apply(preview):
             if os.path.exists(m['new']) and not same_path(m['new'], m['old']):
                 continue                                   # never overwrite
             _makedirs(os.path.dirname(m['new']))
-            try:
-                rename_case_safe(m['old'], m['new'])
-            except PermissionError:
-                raise
-            except OSError:
-                retry_io(shutil.move, m['old'], m['new'])
-            db.x('UPDATE track_files SET path=? WHERE id=?', (m['new'], f['id']))
+            with history.change('move',m['old'],m['new'],file_id=f['id'],album_id=al['album_id']):
+                try:
+                    rename_case_safe(m['old'], m['new'])
+                except PermissionError:
+                    raise
+                except OSError:
+                    retry_io(shutil.move, m['old'], m['new'])
+                db.x('UPDATE track_files SET path=? WHERE id=?', (m['new'], f['id']))
             folders.add(os.path.dirname(m['old']))
             moved += 1
         # non-audio leftovers (cover.jpg, .cue, .log...) follow the album; then drop emptied folders
         for src in al['sources']:
             folders.add(src)
-            _move_leftovers(src, al['target'])
+            _move_leftovers(src, al['target'],history,al['album_id'])
     removed = 0
     for d in sorted(folders, key=len, reverse=True):
         removed += _remove_if_empty(d)
     return {'moved': moved, 'folders_removed': removed}
 
 
-def _move_leftovers(src, target):
+def _move_leftovers(src, target, history=None, album_id=None):
     exts = tuple(config.get('media')['allowed_extensions'])
     if not os.path.isdir(src):
         return
@@ -559,7 +572,9 @@ def _move_leftovers(src, target):
             dst = os.path.join(target, fn)
             if not os.path.exists(dst):
                 try:
-                    shutil.move(p, dst)
+                    if history:
+                        with history.change('move',p,dst,album_id=album_id):shutil.move(p,dst)
+                    else:shutil.move(p, dst)
                 except OSError:
                     pass
 

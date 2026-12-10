@@ -115,8 +115,12 @@ def save(identity,token):
     try:
         with open(record,encoding='utf-8') as stream:info=json.load(stream)
         if info['id']!=row['id'] or info['mbid']!=row['mbid'] or time.time()-info['created']>3600:raise ValueError()
-        destination=path(row);os.makedirs(os.path.dirname(destination),exist_ok=True);os.replace(source,destination)
+        if not os.path.isfile(source):raise ValueError()
     except (OSError,ValueError,KeyError,TypeError):raise ValueError('That preview expired or belongs to another album. Preview the image again.') from None
+    destination=path(row);os.makedirs(os.path.dirname(destination),exist_ok=True)
+    from .time_machine import Operation
+    with Operation('Change album artwork',album_id=row['id']) as history:
+        with history.change('cover',destination,album_id=row['id'],replacement=source):os.replace(source,destination)
     os.unlink(record)
     changed=int(time.time()*1000);db.update('albums',row['id'],{'artwork_version':changed})
     return {'ok':True,'artwork_version':changed,'url':'/api/v1/mediacover/album/'+str(row['id'])+'?v='+str(changed)}

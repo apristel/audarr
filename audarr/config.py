@@ -70,6 +70,7 @@ DEFAULTS = {
     'ui': {'sidebar_layout': '', 'theme': 'dark', 'first_day_of_week': 0, 'show_relative_dates': True, 'date_format': 'MMM D YYYY'},
     'library_mode': {'calendar': False, 'discover': False, 'youtube': False, 'rip': False, 'buddies': True},
     'backup': {'interval_days': 7, 'retention_days': 28},
+    'time_machine': {'enabled': True, 'max_mb': 2048},
     'buddies': {'enabled': False, 'relay_url': 'https://audarr-buddies.asecomputerrepair.com'},
     'rip': {
         'max_rereads': 3,            # extra reads of a track that doesn't match AccurateRip

@@ -115,7 +115,11 @@ def _replace(source,replacement):
         if not replace(source,replacement,None,0,None,None):raise ctypes.WinError(ctypes.get_last_error())
     else:os.replace(replacement,source)
 
-def embed_file(row,jpeg,dimensions,token):
+def embed_file(row,jpeg,dimensions,token,history=None):
+    if history is None:
+        from .time_machine import Operation
+        with Operation('Embed artwork in track tags',album_id=row.get('album_id')) as operation:
+            return embed_file(row,jpeg,dimensions,token,operation)
     import mutagen
     source=row['path'];real=os.path.realpath(source)
     if os.path.islink(source) or not row.get('artist_path') or not row.get('root_path') or not inside(real,os.path.realpath(row['artist_path'])) or not inside(real,os.path.realpath(row['root_path'])):
@@ -146,15 +150,19 @@ def embed_file(row,jpeg,dimensions,token):
         current=os.stat(source)
         if (before.st_size,before.st_mtime_ns,before.st_ino)!=(current.st_size,current.st_mtime_ns,current.st_ino):raise ValueError('The music file changed during the update. Retry when other library work is finished.')
         os.utime(temporary,ns=(before.st_atime_ns,before.st_mtime_ns))
-        _replace(source,temporary)
-        db.update('track_files',row['id'],{'size':os.path.getsize(source)})
+        with history.change('rewrite',source,file_id=row['id'],album_id=row.get('album_id'),replacement=temporary):
+            current=os.stat(source)
+            if (before.st_size,before.st_mtime_ns,before.st_ino)!=(current.st_size,current.st_mtime_ns,current.st_ino):raise ValueError('The music file changed while its undo snapshot was being saved. Retry when other library work is finished.')
+            _replace(source,temporary)
+            db.update('track_files',row['id'],{'size':os.path.getsize(source)})
         return 'updated'
     finally:
         if os.path.exists(temporary):os.unlink(temporary)
 
 def run(album_id,job_token,cover_hash):
     with _lock:guard=_album_locks.setdefault(int(album_id),threading.Lock())
-    with guard:
+    from .time_machine import Operation
+    with guard, Operation('Embed album artwork in track tags',album_id=int(album_id)) as history:
         report={'album_id':int(album_id),'state':'working','items':[],'done':0,'total':0,'message':'Reading album files'}
         try:
             _write(job_token,report);jpeg=Path(artwork.path(artwork.album(album_id))).read_bytes()
@@ -168,7 +176,7 @@ def run(album_id,job_token,cover_hash):
             for row in rows:
                 item={'file_id':row['id'],'name':os.path.basename(row['path'])}
                 report['message']='Updating '+item['name'];_write(job_token,report)
-                try:item['status']=embed_file(row,jpeg,dimensions,job_token)
+                try:item['status']=embed_file(row,jpeg,dimensions,job_token,history)
                 except NotImplementedError as error:item.update(status='unsupported',message=str(error))
                 except Exception as error:item.update(status='failed',message=str(error)[:240])
                 report['items'].append(item);report['done']+=1;_write(job_token,report)

@@ -1008,6 +1008,69 @@ def artist_rename_preview(h, q, b, aid):
 
 
 # ================================================================== albums
+@route('GET', '/time-machine')
+def time_machine_list(h,q,b):
+    from . import time_machine
+    return time_machine.listing(_int(q['albumId']) if q.get('albumId') else None,_int(q['artistId']) if q.get('artistId') else None,_int(q.get('offset'),0))
+
+
+@route('PUT', '/time-machine/settings')
+def time_machine_settings(h,q,b):
+    from . import time_machine
+    return time_machine.configure(b)
+
+
+@route('POST', '/time-machine/{token}/preview')
+def time_machine_preview(h,q,b,token):
+    from . import time_machine
+    return time_machine.preview(token)
+
+
+@route('POST', '/time-machine/{token}/undo')
+def time_machine_undo(h,q,b,token):
+    from . import time_machine
+    return time_machine.undo(token,b.get('receipt'))
+
+
+@route('DELETE', '/time-machine/{token}')
+def time_machine_forget(h,q,b,token):
+    from . import time_machine
+    return time_machine.forget(token)
+
+
+@route('GET', '/album/{alid}/sleeve')
+def sleeve_get(h,q,b,alid):
+    from . import sleeve_notes
+    return sleeve_notes.get(_int(alid))
+
+
+@route('PUT', '/album/{alid}/sleeve')
+def sleeve_save(h,q,b,alid):
+    from . import sleeve_notes
+    return sleeve_notes.save(_int(alid),b)
+
+
+@route('POST', '/album/{alid}/sleeve')
+def sleeve_upload(h,q,b,alid):
+    from . import sleeve_notes
+    return sleeve_notes.upload(_int(alid),b)
+
+
+@route('GET', '/album/{alid}/sleeve/{file_id}')
+def sleeve_download(h,q,b,alid,file_id):
+    from . import sleeve_notes
+    raw,item=sleeve_notes.attachment(_int(alid),file_id)
+    disposition='attachment' if item['mime']=='application/pdf' else 'inline'
+    return raw,item['mime'],{'Content-Disposition':disposition+"; filename*=UTF-8''"+urllib.parse.quote(item['name'],safe=''),
+        'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"}
+
+
+@route('DELETE', '/album/{alid}/sleeve/{file_id}')
+def sleeve_remove(h,q,b,alid,file_id):
+    from . import sleeve_notes
+    return sleeve_notes.remove(_int(alid),file_id,b.get('revision'))
+
+
 @route('GET', '/playback/album/{alid}')
 def playback_album(h, q, b, alid):
     from . import playback

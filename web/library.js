@@ -802,11 +802,13 @@ async function albumModal(id, tab, trackIds, options) {
   m._youtubeSources = options.youtubeSources || [];
   m._onPluginQueued = options.onPluginQueued;
   if (options.onBack) $('#album-flow-back', m).onclick = () => advanceModal(m, options.onBack);
-  const tabs = [['tracks', 'Tracks & files'], ['search', m._trackIds ? 'Releases for selected songs' : 'Interactive search · whole album'], ['explanation', 'Search details'], ['history', 'History'], ['release', 'Edition']].filter(x => !libraryOnly() || !['search','explanation'].includes(x[0]));
+  const tabs = [['tracks', 'Tracks & files'], ['sleeve','Sleeve Notes'], ['search', m._trackIds ? 'Releases for selected songs' : 'Interactive search · whole album'], ['explanation', 'Search details'], ['history', 'History'], ['release', 'Edition'],['memory','Time Machine']].filter(x => !libraryOnly() || !['search','explanation'].includes(x[0]));
   const show = t => {
+    if(m._sleeveGuard&&!m._sleeveGuard())return;
+    m._sleeveGuard=null;m._canClose=null;
     $('#altabs', m).innerHTML = '<div class="tabs">' + tabs.map(x => '<button data-tab="' + x[0] + '" class="' + (x[0] === t ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div><div id="altab"></div>';
     $$('.tabs button', m).forEach(bt => bt.onclick = () => show(bt.dataset.tab));
-    ({ tracks: albumTracks, search: albumSearch, explanation: careSearchDetails, history: albumHistory, release: albumRelease })[t](m, al);
+    Promise.resolve(({ tracks: albumTracks, sleeve:(m,a)=>albumSleeve(m,a),memory:(m,a)=>albumTimeMachine(m,a), search: albumSearch, explanation: careSearchDetails, history: albumHistory, release: albumRelease })[t](m, al)).catch(e=>{if(m.isConnected)toast(e.message,'err');});
     if(t==='tracks' && m._focusTrack){const row=$('[data-track-id="'+m._focusTrack+'"]',m);if(row){row.classList.add('search-track-match');row.scrollIntoView({block:'center'});}}
   };
   if (!m._trackIds && !libraryOnly()) $('#album-interactive', m).onclick = () => show('search');

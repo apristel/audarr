@@ -2,6 +2,9 @@
 
 ## [0.9.21] — Unreleased
 
+- **Library Time Machine.** Review and undo new file organization, custom cover changes and artwork embedding. Check current hashes, original-name conflicts and library links before restoring; keep byte-exact originals for file replacements, with a configurable 2 GB snapshot limit and recovery for interrupted undo. Access the full timeline in System or filter it from an album. Audio snapshots remain on the config volume and are excluded from standard configuration ZIP backups.
+- **Sleeve Notes.** Add album notes, credits, sleeve images and PDF booklets directly on an album. Protect unsaved drafts and concurrent edits. Include notes and attachments in configuration backup/restore without changing music folders or sharing them with buddies.
+
 - **Optional synced lyrics.** See the current timed line in the play bar using local `.lrc` sidecars or the new LRCLIB plugin. Click for the full view, which automatically follows the active line through playback and seeking. Save lyrics beside a song only when requested, preserving existing files and audio tags.
 - **Audio identification during track matching.** The optional fingerprint plugin uses bundled FFmpeg and SongRec to recognize a short sample. Review the recognized artist and recording, then apply an eligible destination suggestion or choose your own. Identification never starts an import.
 - **Independent feature-plugin updates.** A versioned capability protocol, separate official package catalogue and checksum-verified universal packages let these plugins update without a new Audarr release. Manage enable/disable, install/update and uninstall in Plugins; verified packages support offline reinstall. No additional API account is needed.

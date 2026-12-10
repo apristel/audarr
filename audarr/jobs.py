@@ -418,6 +418,8 @@ def backup(manual=False, label=''):
         for cover in glob.glob(config.path('Artwork','Albums','*.jpg')):
             if os.path.isfile(cover):
                 z.write(cover, 'Artwork/Albums/'+os.path.basename(cover))
+        from . import sleeve_notes
+        for relative,raw in sleeve_notes.backup_files().items():z.writestr(relative,raw)
     os.remove(tmpdb)
     keep = time.time() - config.get('backup')['retention_days'] * 86400
     for p in glob.glob(config.path('Backups', 'scheduled', '*.zip')):

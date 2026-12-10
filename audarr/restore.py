@@ -88,6 +88,10 @@ def _artwork(data):
 def stage(data):
     raw_db, cfg, info = _check(data)
     covers = _artwork(data)
+    from . import sleeve_notes
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        database=min((n for n in archive.namelist() if n.replace('\\','/').rsplit('/',1)[-1].lower()=='audarr.db'),key=len)
+        sleeves=sleeve_notes.restore_files(archive,database[:-len('audarr.db')])
     from . import jobs
     safety = jobs.backup(manual=True, label='_before_restore')['file']                       # undo point
     d = config.path(STAGE)
@@ -101,6 +105,9 @@ def stage(data):
     artwork_dir=os.path.join(d,'Artwork','Albums');os.makedirs(artwork_dir,exist_ok=True)
     for name,raw in covers.items():
         with open(os.path.join(artwork_dir,name),'wb') as stream:stream.write(raw)
+    for relative,raw in sleeves.items():
+        destination=os.path.join(d,*relative.split('/'));os.makedirs(os.path.dirname(destination),exist_ok=True)
+        with open(destination,'wb') as stream:stream.write(raw)
     L.info('Restore staged (%d artists, schema v%d); restarting. Previous state saved as %s', info['artists'], info['schema'], safety)
     threading.Thread(target=_restart, daemon=True).start()
     return dict(info, safety_backup=safety)
@@ -126,6 +133,11 @@ def apply_pending():
     if os.path.isdir(staged_artwork):
         os.makedirs(os.path.dirname(current_artwork),exist_ok=True)
         shutil.move(staged_artwork,current_artwork)
+    # Validated album notes follow the restored database. Existing change snapshots
+    # stay on the config volume; their hashes prevent undo against a different library.
+    current_sleeves=config.path('SleeveNotes');shutil.rmtree(current_sleeves,ignore_errors=True)
+    staged_sleeves=os.path.join(d,'SleeveNotes')
+    if os.path.isdir(staged_sleeves):shutil.move(staged_sleeves,current_sleeves)
     shutil.rmtree(d, ignore_errors=True)
     return True
 

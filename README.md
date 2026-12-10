@@ -30,6 +30,7 @@
 - Import artist folders, individual albums and multi-disc compilations. Review the exact edition and tracklist, or use **Change match** to search again or paste a MusicBrainz artist, release or release-group link. Search relevance is never presented as match confidence. Album adoption keeps files and per-song artist tags in place, leaves monitoring off and never browses the whole Various Artists catalogue.
 - Open **Plugins** in the sidebar for **Installed** and **Browse plugins**. Manage packages and source connections, install/update or disable providers, uninstall managed packages, and download the official Windows/portable packages and checksums directly. Soulseek is an included connector to a separately running slskd service.
 - **In private testing for 0.9.21:** [synced lyrics and audio fingerprint matching](docs/feature-plugins.md), with independently versioned plugin packages. Follow lyrics in the player or identify an uncertain file while reviewing track matches. Neither feature changes your audio automatically.
+- **Also in private testing:** [Library Time Machine and Sleeve Notes](docs/library-memory.md). Review and undo library organization, covers and embedded artwork; keep booklets, sleeve scans, credits and personal album notes together.
 
 ## Why Audarr?
 

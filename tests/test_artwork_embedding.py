@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest import mock
 from PIL import Image
 import mutagen
-from audarr import artwork,artwork_embedding as embed,config,db,jobs
+from audarr import artwork,artwork_embedding as embed,config,db,jobs,time_machine
 from audarr.__main__ import seed
 
 class Embedding(unittest.TestCase):
@@ -38,10 +38,12 @@ class Embedding(unittest.TestCase):
  def test_supported_formats_preserve_decoded_audio_and_titles(self):
   for name,codec in [('song.flac','flac'),('song.mp3','libmp3lame'),('song.m4a','aac'),('lossless.m4a','alac'),('song.ogg','libvorbis'),('song.opus','libopus'),('song.wav','pcm_s16le'),('song.aiff','pcm_s16be')]:
    with self.subTest(format=name):
-    row=self.file(name,codec);audio=mutagen.File(row['path']);original_title=self.title(audio);pcm=self.pcm(row['path'])
+    row=self.file(name,codec);original=Path(row['path']).read_bytes();audio=mutagen.File(row['path']);original_title=self.title(audio);pcm=self.pcm(row['path'])
     self.assertEqual(embed.embed_file(row,self.jpeg,(80,80),'a'*32),'updated')
     self.assertEqual(self.pcm(row['path']),pcm);self.assertEqual(self.title(mutagen.File(row['path'])),original_title)
     self.assertEqual(embed.embed_file(row,self.jpeg,(80,80),'b'*32),'already_set')
+    entry=time_machine.listing()['entries'][0];plan=time_machine.preview(entry['id']);self.assertTrue(plan['can_undo'],plan['conflicts'])
+    time_machine.undo(entry['id'],plan['receipt']);self.assertEqual(Path(row['path']).read_bytes(),original)
  def test_failed_commit_keeps_original_audio_file_and_cleans_temporary_copy(self):
   row=self.file('safe.flac','flac');original=Path(row['path']).read_bytes()
   with mock.patch.object(embed,'_replace',side_effect=PermissionError('locked')):
