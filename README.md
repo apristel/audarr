@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.21-9a7be6?style=flat-square" alt="v0.9.21">
+  <img src="https://img.shields.io/badge/version-0.9.22-9a7be6?style=flat-square" alt="v0.9.22">
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 ## Mixtapes, listening and help
 
-Hand-pick songs from your library in **Discover → Mixtape Maker**, arrange and save them, and play them in Audarr. Connect [Music Assistant](docs/music-assistant.md) to browse the library and play saved mixtapes on your speakers. Open **Help & guides** in the sidebar to search the built-in documentation.
+Hand-pick songs from your library in **Discover → Mixtape Maker**, browse by genre, or suggest a mix from a genre already tagged in your files. Arrange and save your selections, and play them in Audarr. Connect [Music Assistant](docs/music-assistant.md) to browse the library and play saved mixtapes on your speakers. Open **Help & guides** in the sidebar to search the built-in documentation.
 
 [Library Time Machine and Sleeve Notes](docs/library-memory.md) help you review reversible organization changes and keep album notes and artwork together.
 
@@ -35,8 +35,8 @@ Hand-pick songs from your library in **Discover → Mixtape Maker**, arrange and
 
 - Import artist folders, individual albums and multi-disc compilations. Review the exact edition and tracklist, or use **Change match** to search again or paste a MusicBrainz artist, release or release-group link. Search relevance is never presented as match confidence. Album adoption keeps files and per-song artist tags in place, leaves monitoring off and never browses the whole Various Artists catalogue.
 - Open **Plugins** in the sidebar for **Installed** and **Browse plugins**. Manage packages and source connections, install/update or disable providers, uninstall managed packages, and download the official Windows/portable packages and checksums directly. Soulseek is an included connector to a separately running slskd service.
-- **New in 0.9.21:** [synced lyrics and audio fingerprint matching](docs/feature-plugins.md), with independently versioned plugin packages. Follow lyrics in the player or identify an uncertain file while reviewing track matches. Neither feature changes your audio automatically.
-- **Also in private testing:** [Library Time Machine and Sleeve Notes](docs/library-memory.md). Review and undo library organization, covers and embedded artwork; keep booklets, sleeve scans, credits and personal album notes together.
+- [Synced lyrics and audio fingerprint matching](docs/feature-plugins.md) have independently versioned plugin packages. Follow lyrics in the player or identify an uncertain file while reviewing track matches. Neither feature changes your audio automatically.
+- [Library Time Machine and Sleeve Notes](docs/library-memory.md) help you review and undo library organization, covers and embedded artwork, and keep booklets, sleeve scans, credits and personal album notes together.
 
 ## Why Audarr?
 

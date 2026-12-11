@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.22] — 2026-12-11
+
+- **Mixtapes by genre.** Browse and select songs by their embedded genre tags, or suggest a mixtape from a chosen genre. The background scan reads existing tags without changing your music; songs without genre tags do not appear in genre-filtered results.
+- **Clearer album disambiguation.** MusicBrainz comments now appear in the album selection and details screens, and the album picker can filter by those comments. This makes similarly named albums easier to tell apart. Artist and album comments continue to be shown where MusicBrainz provides them.
+
+### Upgrade
+
+Back up your configuration before updating. Existing library files, connections and saved mixtapes are preserved. Docker users can pull `ghcr.io/apristel/audarr:0.9.22` or `:latest` and recreate the container with the same mounts. Windows installations on 0.9.11 or later can use the in-app update; older versions need one manual installer run over the existing installation. Time Machine audio snapshots require a separate backup of the `TimeMachine/` configuration directory.
+
 ## [0.9.21] — 2026-12-10
 
 - **Library Time Machine.** Review and undo new file organization, custom cover changes and artwork embedding. Check current hashes, original-name conflicts and library links before restoring; keep byte-exact originals for file replacements, with a configurable 2 GB snapshot limit and recovery for interrupted undo. Access the full timeline in System or filter it from an album. Audio snapshots remain on the config volume and are excluded from standard configuration ZIP backups.

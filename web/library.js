@@ -276,12 +276,12 @@ function artistDownloadChoices(added, mode, finish, state) {
         '<div id="add-album-rows" style="max-height:420px;overflow:auto;margin-top:12px"></div>' +
         (mode === 'albums' ? '<p><label><input type="checkbox" id="add-albums-search" checked> Search selected albums now</label></p><button class="btn primary" id="add-albums-save" disabled>Get selected albums</button>' : '') +
         '<p class="muted small">Choose songs opens a track picker and release review. Packed NZBs may require the full album download; only chosen songs are imported.</p>';
-      const visible = () => artist.albums.filter(al => al.title.toLowerCase().includes($('#add-album-filter', m).value.trim().toLowerCase()));
+      const visible = () => artist.albums.filter(al => [al.title, al.disambiguation].filter(Boolean).join(' ').toLowerCase().includes($('#add-album-filter', m).value.trim().toLowerCase()));
       const render = () => {
         $('#add-album-rows', m).innerHTML = visible().map(al => '<div class="row" style="padding:10px 0;border-bottom:1px solid var(--border);gap:12px">' +
-          (mode === 'albums' ? '<input type="checkbox" data-add-album="' + al.id + '" aria-label="Select ' + esc(al.title) + '" ' + (selected.has(al.id) ? 'checked' : '') + '>' : '') +
-          '<div style="flex:1"><b>' + esc(al.title) + '</b><div class="muted small">' + esc(al.album_type) + ' · ' + esc(year(al.release_date)) + ' · ' + al.track_count + ' tracks</div></div>' +
-          '<button class="btn sm" data-add-songs="' + al.id + '">Choose songs</button></div>').join('') || '<p class="muted">No albums found. Try a broader metadata profile on the artist page.</p>';
+          (mode === 'albums' ? '<input type="checkbox" data-add-album="' + al.id + '" aria-label="Select ' + esc([al.title, al.disambiguation].filter(Boolean).join(' · ')) + '" ' + (selected.has(al.id) ? 'checked' : '') + '>' : '') +
+          '<div style="flex:1"><b>' + esc(al.title) + '</b>' + (al.disambiguation ? ' <span class="muted">(' + esc(al.disambiguation) + ')</span>' : '') + '<div class="muted small">' + esc(al.album_type) + ' · ' + esc(year(al.release_date)) + ' · ' + al.track_count + ' tracks</div></div>' +
+          '<button class="btn sm" data-add-songs="' + al.id + '" aria-label="Choose songs from ' + esc([al.title, al.disambiguation].filter(Boolean).join(' · ')) + '">Choose songs</button></div>').join('') || '<p class="muted">No albums found. Try a broader metadata profile on the artist page.</p>';
         $$('[data-add-album]', m).forEach(input => input.onchange = () => {
           input.checked ? selected.add(+input.dataset.addAlbum) : selected.delete(+input.dataset.addAlbum);
           update();
@@ -787,7 +787,7 @@ async function albumModal(id, tab, trackIds, options) {
   options = options || {};
   const al = await GET('/album/' + id);
   if (options.replace && !options.replace.isConnected) return;
-  const open = () => modal(esc(al.title) + ' <span class="muted" style="font-weight:400">· ' + esc(al.artist_name) + '</span>', '<div id="altabs"></div>', { cls: 'xwide album-details', noFocus: true, onClose:options.onDone,
+  const open = () => modal(esc(al.title) + (al.disambiguation ? ' <span class="muted" style="font-weight:400">(' + esc(al.disambiguation) + ')</span>' : '') + ' <span class="muted" style="font-weight:400">· ' + esc(al.artist_name) + '</span>', '<div id="altabs"></div>', { cls: 'xwide album-details', noFocus: true, onClose:options.onDone,
     footer:(options.onBack ? '<button class="btn" id="album-flow-back">Back</button>' : '') + '<button class="btn" data-close>' + (options.onBack ? 'Cancel' : 'Close') + '</button>',
     footerLeft: trackIds ? '' : '<div class="album-actions"><div class="album-action-row" role="group" aria-label="Download music">' +
       '<button class="btn primary" data-act="al-songs">' + icon('download', 16) + ' Choose songs to download</button>' +

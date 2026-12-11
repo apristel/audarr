@@ -258,6 +258,26 @@ test('album interactive shortcut switches the existing dialog to whole-album rel
   assert.equal(m._trackIds,null);
 });
 
+test('album details show the MusicBrainz comment when supplied',async()=>{
+  const f=fixture();
+  f.ctx.GET=async()=>({id:10,title:'Weezer',artist_name:'Weezer',disambiguation:'Red Album',tracks:[],extra_files:[],history:[]});
+  const m=await f.ctx.albumModal(10,'history');
+  assert.match(m.title,/Weezer.*Red Album.*Weezer/);
+});
+
+test('artist album picker displays and filters disambiguation comments',async()=>{
+  const f=fixture();f.ctx.year=x=>String(x||'').slice(0,4);
+  f.ctx.GET=async()=>({albums:[
+    {id:1,title:'Weezer',disambiguation:'Red Album',album_type:'Album',release_date:'2008',track_count:10},
+    {id:2,title:'Weezer',disambiguation:'Green Album',album_type:'Album',release_date:'2001',track_count:10}
+  ]});
+  f.ctx.artistDownloadChoices({id:7,name:'Weezer'},'songs',()=>{});await settle();
+  const m=f.top(), rows=f.ctx.$('#add-album-rows',m), filter=f.ctx.$('#add-album-filter',m);
+  assert.match(rows.innerHTML,/Red Album/);assert.match(rows.innerHTML,/Green Album/);
+  filter.value='green';filter.oninput();
+  assert.match(rows.innerHTML,/Green Album/);assert.doesNotMatch(rows.innerHTML,/Red Album/);
+});
+
 test('automatic album search closes only after acceptance and permits retry on failure',async()=>{
   const f=fixture(),m=f.ctx.modal('Album','');
   const b={dataset:{id:'10'},closest:()=>m};let resolve;
