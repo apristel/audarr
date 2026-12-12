@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Audarr feature tour: library, song selection, Discover, verified Google sign-in, YouTube Music, Buddies and browser playback" width="100%">
+  <a href="docs/demo.mp4"><img src="docs/demo-poster.jpg" alt="Watch the 30-second Audarr tour: library, song selection, Discover, verified Google sign-in, YouTube Music, Buddies and browser playback" width="100%"></a>
 </p>
 
 ---
