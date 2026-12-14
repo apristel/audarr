@@ -1,7 +1,9 @@
 """HTTP-level tests: a real Audarr server on 127.0.0.1 with a temporary config. Covers who counts as "home network",
 cross-site request refusal, sign-in lockout, sessions, and input validation."""
 import json
+import http.client
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -26,11 +28,14 @@ class Http(unittest.TestCase):
         cls.api = api
         cls.srv = api.bind()
         cls.base = 'http://127.0.0.1:%d' % cls.srv.server_address[1]
-        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.thread.start()
 
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.thread.join(timeout=3)
 
     def setUp(self):
         h = config.get('host')
@@ -174,6 +179,36 @@ class Http(unittest.TestCase):
                                    headers={'Content-Type': 'application/x-www-form-urlencoded'})[0], 403)
         self.assertEqual(self.call('POST', '/api/v1/system/backup', {}, headers={'Sec-Fetch-Site': 'cross-site'})[0], 403)
         self.assertEqual(self.call('POST', '/api/v1/system/backup', {}, headers={'Sec-Fetch-Site': 'same-origin'})[0], 200)
+
+    def test_early_rejections_deliver_response_with_unread_body(self):
+        for _ in range(100):
+            status, _, headers = self.call('POST', '/api/v1/system/backup', {}, headers={'Sec-Fetch-Site': 'cross-site'})
+            self.assertEqual(status, 403)
+            self.assertEqual(headers.get('Connection'), 'close')
+
+    def test_early_rejection_does_not_wait_for_an_unfinished_upload(self):
+        port = self.srv.server_address[1]
+        with socket.create_connection(('127.0.0.1', port), timeout=2) as client:
+            client.sendall(b'POST /api/v1/system/backup HTTP/1.1\r\nHost: localhost\r\n'
+                           b'Content-Type: text/plain\r\nContent-Length: 10000000\r\n\r\nx')
+            response = client.recv(4096)
+            self.assertIn(b' 403 ', response)
+            self.assertIn(b'Connection: close', response)
+
+    def test_consumed_invalid_body_can_reuse_the_connection(self):
+        connection = http.client.HTTPConnection('127.0.0.1', self.srv.server_address[1], timeout=3)
+        try:
+            connection.request('POST', '/api/v1/system/backup', body=b'{', headers={'Content-Type': 'application/json'})
+            response = connection.getresponse()
+            self.assertEqual(response.status, 400)
+            self.assertNotEqual(response.getheader('Connection'), 'close')
+            response.read()
+            connection.request('GET', '/api/v1/system/status')
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            response.read()
+        finally:
+            connection.close()
 
     def test_api_key_works_for_scripts(self):
         key = config.get('host')['api_key']

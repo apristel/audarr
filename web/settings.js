@@ -22,8 +22,8 @@ const pref = (sec, fields) => fields.map(f => Object.assign({}, f, { k: f.type =
 page(/^\/settings\/media$/, async (m, el) => {
   const c = S.config.media;
   const roots = await GET('/rootfolder/stats');
-  const tokens = ['{Artist Name}', '{Artist CleanName}', '{Album Title}', '{Album Type}', '{Release Year}', '{Release Date}', '{track:00}', '{medium:0}', '{Track Title}', '{Quality Title}', '{Original Title}'];
-  const tk = id => '<div class="tokens">' + tokens.map(t => '<button type="button" data-act="tok" data-t="' + esc(t) + '" data-f="' + id + '">' + esc(t) + '</button>').join('') + '</div>';
+  const tokens = ['{Artist Name}', '{Artist CleanName}', '{Artist Disambiguation}', '{Album Title}', '{Album Type}', '{Album Disambiguation}', '{Release Year}', '{Release Date}', '{track:00}', '{medium:0}', '{Track Title}', '{Quality Title}', '{Original Title}'];
+  const tk = (id, choices = tokens) => '<div class="tokens">' + choices.map(t => '<button type="button" data-act="tok" data-t="' + esc(t) + '" data-f="' + id + '">' + esc(t) + '</button>').join('') + '</div>';
   settingsPage(el, 'Media Management', 'Where your music lives and how Audarr names it. Paths are as seen <b>inside the Audarr container</b>.',
     '<div class="section"><h3>' + icon('folder') + ' Root folders</h3>' +
     (roots.length ? '<div class="tablewrap" style="margin-bottom:12px"><table class="t"><thead><tr><th>Path</th><th>Free space</th><th>Unmapped folders</th><th></th></tr></thead><tbody>' +
@@ -31,12 +31,12 @@ page(/^\/settings\/media$/, async (m, el) => {
     (S.windowsMode === 'service' ? '<div class="notice info" style="margin-bottom:12px">' + icon('info') + '<div><b>Audarr runs as a Windows service.</b> It can use folders on this PC\'s drives, but Windows services can\'t see <b>network shares</b> (<span class="mono">\\\\NAS\\Music</span>) or mapped drives. ' +
       'If your music is on a NAS, switch Audarr to start when you sign in — it then runs as you and sees everything File Explorer sees.<div style="margin-top:8px"><button class="btn sm" data-act="win-signin">' + icon('refresh', 14) + ' Switch to “Start when I sign in”</button></div></div></div>' : '') +
     '<button class="btn" data-act="rf-add">' + icon('add', 16) + ' Add root folder</button></div>' +
-    '<div class="section"><h3>' + icon('rename') + ' Track naming</h3>' + formHtml(pref('media', [
+    '<div class="section"><h3>' + icon('rename') + ' Track naming</h3><p class="muted small">Disambiguation tokens use MusicBrainz comments when available and are empty otherwise. Changing a format does not rename existing files until you organize them.</p>' + formHtml(pref('media', [
       { k: 'rename_tracks', label: 'Rename tracks', type: 'checkbox', help: 'Off = keep the file names from the download.' },
       { k: 'colon_replacement', label: 'Replace colons', type: 'select', options: [['smart', 'Smart ("Title: Sub" → "Title - Sub")'], ['space_dash', 'Space dash'], ['dash', 'Dash'], ['delete', 'Delete'], ['underscore', 'Underscore (legacy)']] },
       { k: 'standard_track_format', label: 'Standard track format', extra: tk('f_media_standard_track_format') },
       { k: 'multi_disc_track_format', label: 'Multi-disc track format', extra: tk('f_media_multi_disc_track_format') },
-      { k: 'artist_folder_format', label: 'Artist folder format' },
+      { k: 'artist_folder_format', label: 'Artist folder format', extra: tk('f_media_artist_folder_format', ['{Artist Name}', '{Artist CleanName}', '{Artist Disambiguation}']) },
       { k: 'album_folder_format', label: 'Album folder format', extra: tk('f_media_album_folder_format') },
       { k: '_ex', label: 'Examples', type: 'info', html: '<div class="example" id="ex1"></div><div class="example" id="ex2" style="margin-top:6px"></div>' }
     ]), flat({ media: c })) + '</div>' +
@@ -65,7 +65,7 @@ page(/^\/settings\/media$/, async (m, el) => {
   ex();
   ACT['set-save'] = () => saveSection('media', el);
 });
-ACT.tok = b => { const f = document.getElementById(b.dataset.f); const p = f.selectionStart || f.value.length; f.value = f.value.slice(0, p) + b.dataset.t + f.value.slice(p); f.focus(); f.dispatchEvent(new Event('input')); };
+ACT.tok = b => { const f = document.getElementById(b.dataset.f); const start = f.selectionStart ?? f.value.length, end = f.selectionEnd ?? start; f.value = f.value.slice(0, start) + b.dataset.t + f.value.slice(end); f.focus(); f.setSelectionRange(start + b.dataset.t.length, start + b.dataset.t.length); f.dispatchEvent(new Event('input')); };
 ACT['rf-add'] = async () => {
   const p = await browseFolder(S.platform === 'windows' ? 'Computer' : '/data');
   if (!p) return;

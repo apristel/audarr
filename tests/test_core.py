@@ -254,6 +254,22 @@ class Naming(unittest.TestCase):
         ex = naming.examples(self.M)
         self.assertIn('2-01 - Back in the U.S.S.R.flac', ex['multi'])
 
+    def test_disambiguation_in_folders_tracks_and_examples(self):
+        media = dict(self.M, artist_folder_format='{Artist Name} ({Artist Disambiguation})',
+                     album_folder_format='{Album Title} ({Album Disambiguation})',
+                     standard_track_format='{Artist Disambiguation} - {Album Disambiguation} - {Track Title}')
+        artist = {'name': 'Example', 'disambiguation': 'UK band'}
+        album = {'title': 'Example album', 'disambiguation': 'red edition'}
+        track = {'title': 'Song', 'number': 1}
+        self.assertEqual(naming.artist_folder(media, artist), 'Example (UK band)')
+        self.assertEqual(naming.album_folder(media, artist, album), 'Example album (red edition)')
+        self.assertEqual(naming.track_filename(media, artist, album, track, 'flac', '.flac'), 'UK band - red edition - Song.flac')
+        self.assertEqual(naming.artist_folder(media, {'name': 'Example'}), 'Example')
+        self.assertEqual(naming.album_folder(media, artist, {'title': 'Example album'}), 'Example album')
+        examples = naming.examples(media)
+        self.assertIn('English rock band', examples['artist_folder'])
+        self.assertIn('example edition', examples['album_folder'])
+
     def test_illegal(self):
         self.assertNotRegex(naming.clean_component('What? "Yes" <no> | *'), r'[?"<>|*]')
 

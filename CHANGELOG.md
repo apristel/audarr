@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.23] — 2026-12-13
+
+- **Disambiguation in naming settings.** Insert MusicBrainz artist and album disambiguation comments into supported folder and track formats using the new buttons in Settings → Media Management. The live examples illustrate both tokens; missing comments leave the token empty. Changing a format does not rename existing files until you organize them.
+- **More reliable rejected requests on Windows.** Cross-site requests and unavailable or busy recognition uploads receive their error response before the connection closes, avoiding intermittent connection-aborted errors. Rejected uploads are not processed, and the cleanup is bounded in size and time.
+
+### Upgrade
+
+Back up your configuration before updating. Existing library files, settings, connections and saved mixtapes are preserved. Docker users can pull `ghcr.io/apristel/audarr:0.9.23` or `:latest` and recreate the container with the same mounts. Windows installations on 0.9.11 or later can use the in-app update; older versions need one manual installer run over the existing installation. Time Machine audio snapshots require a separate backup of the `TimeMachine/` configuration directory.
+
 ## [0.9.22] — 2026-12-11
 
 - **Mixtapes by genre.** Browse and select songs by their embedded genre tags, or suggest a mixtape from a chosen genre. The background scan reads existing tags without changing your music; songs without genre tags do not appear in genre-filtered results.

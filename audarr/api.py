@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import sqlite3
 import sys
 import time
@@ -182,6 +183,14 @@ class Handler(BaseHTTPRequestHandler):
         return valid_session(self._cookies().get('audarr_session', ''))
 
     def _send(self, status, body, ctype='application/json', headers=None):
+        # Rejecting a request before reading its body requires closing the
+        # connection. On Windows, closing with unread data can reset the socket
+        # before the client receives the response, so finish it gracefully.
+        early_rejection = (status >= 400 and not getattr(self, '_body_consumed', False)
+                           and (_int(self.headers.get('Content-Length'), 0) > 0
+                                or bool(self.headers.get('Transfer-Encoding'))))
+        if early_rejection:
+            self.close_connection = True
         if isinstance(body, (dict, list)) or body is None:
             body = json.dumps(body, default=str).encode()
         elif isinstance(body, str):
@@ -190,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('X-Content-Type-Options', 'nosniff')
+        if early_rejection:
+            self.send_header('Connection', 'close')
         path = self._path()
         if path in ('/login', '/api/v1/login') or path.startswith(('/api/v1/security/two-factor',
                                                                  '/api/v1/music/identify/history')):
@@ -199,6 +210,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(body)
+        if early_rejection:
+            self._finish_early_rejection()
+
+    def _finish_early_rejection(self):
+        # Deliver the response first; then discard only a small, time-bounded
+        # amount already in flight. Never parse or process the rejected body.
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + 0.1
+            remaining = 64 * 1024
+            while remaining:
+                timeout = deadline - time.monotonic()
+                if timeout <= 0:
+                    break
+                self.connection.settimeout(timeout)
+                data = self.connection.recv(min(remaining, 8192))
+                if not data:
+                    break
+                remaining -= len(data)
+        except OSError:
+            pass
 
     def _body(self):
         try:
@@ -213,6 +246,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             raise ApiError(413, 'request too large (limit %d MB)' % (cap >> 20))
         raw = self.rfile.read(n)
+        self._body_consumed = True
         if 'application/zip' in ct or 'application/octet-stream' in ct:
             return {'_raw': raw}
         if 'application/x-www-form-urlencoded' in ct:
@@ -248,6 +282,7 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch('DELETE')
 
     def _dispatch(self, method):
+        self._body_consumed = False
         path = self._path()
         query = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
         try:
@@ -380,6 +415,7 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(10)
             try:
                 sample = self.rfile.read(length)
+                self._body_consumed = True
             except TimeoutError as error:
                 self.close_connection = True
                 raise ApiError(408, 'The recording took too long to upload.') from error

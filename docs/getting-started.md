@@ -3,7 +3,7 @@
 ## Docker on AMD64 and ARM64
 
 Both architectures use the same image tags: `ghcr.io/apristel/audarr:latest` or
-`ghcr.io/apristel/audarr:0.9.21`. Docker automatically selects the image for your
+`ghcr.io/apristel/audarr:0.9.23`. Docker automatically selects the image for your
 server. ARM64 requires a 64-bit OS, including on Raspberry Pi; 32-bit ARM is not
 supported. Audio recognition, artwork, Google sign-in and buddy encryption are
 included on both architectures.
@@ -29,6 +29,10 @@ Choose the music folder visible to the computer running Audarr. In Docker, use t
 ## Library Only mode
 
 Enable **Settings → Library Only → Use Library Only mode** to organize and play existing music without configuring indexers or download clients. Importing, organizing, renaming, metadata, artwork and playback remain available. Calendar, Discover, YouTube and CD ripping are hidden/off by default in this mode; enable each individually on the same settings page. Globally enabled Buddies remains available for browsing, manual copies and top-bar search unless turned off here. See the [Library Only guide](library-only.md).
+
+## Naming with MusicBrainz comments
+
+Under **Settings → Media Management**, use the naming buttons to insert `{Artist Disambiguation}` into artist-folder, album-folder, or track formats, and `{Album Disambiguation}` into album-folder or track formats. These use the comments supplied by MusicBrainz to distinguish similarly named artists and albums. Comments are optional, so a token is empty when its comment is missing. The examples are illustrative. Saving a format does not rename existing files; use an artist's **Organize** action to preview and apply changes.
 
 Release-search/download controls and missing-download acquisition pages are hidden. Automatic/manual release acquisition and download-client polling are paused. Existing monitoring and connection settings are retained so you can switch back. Downloads already in another application are not cancelled; switch back to resume their automatic handling, or use local import tools.
 

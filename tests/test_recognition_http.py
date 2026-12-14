@@ -99,6 +99,17 @@ class RecognitionHTTP(unittest.TestCase):
             slots.acquire.return_value=False
             self.assertEqual(self.upload()[0],429);slots.release.assert_not_called()
 
+    def test_repeated_busy_uploads_return_a_response_without_processing_audio(self):
+        with mock.patch.object(recognition,'tools',return_value=('ffmpeg','songrec')), \
+             mock.patch.object(recognition,'SLOTS') as slots, \
+             mock.patch.object(recognition,'identify') as identify:
+            slots.acquire.return_value=False
+            for _ in range(100):
+                status, _, headers = self.upload()
+                self.assertEqual(status,429)
+                self.assertEqual(headers.get('Connection'),'close')
+            identify.assert_not_called();slots.release.assert_not_called()
+
     def test_provider_errors_release_capacity_and_do_not_save_history(self):
         with mock.patch.object(recognition,'tools',return_value=('ffmpeg','songrec')), \
              mock.patch.object(recognition,'identify',side_effect=recognition.RecognitionError(504,'Recognition timed out')), \

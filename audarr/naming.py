@@ -107,10 +107,12 @@ def track_filename(media, artist, album, track, qid, ext, medium_count=1, origin
 
 
 def examples(media):
-    a = {'name': 'The Beatles', 'sort_name': 'Beatles, The'}
-    al = {'title': 'Abbey Road', 'release_date': '1969-09-26', 'album_type': 'Album', 'track_count': 17}
+    a = {'name': 'The Beatles', 'sort_name': 'Beatles, The', 'disambiguation': 'English rock band'}
+    al = {'title': 'Abbey Road', 'release_date': '1969-09-26', 'album_type': 'Album', 'track_count': 17,
+          'disambiguation': 'example edition'}
     t = {'title': 'Come Together', 'number': 1, 'medium': 1}
-    al2 = {'title': 'The Beatles (White Album)', 'release_date': '1968-11-22', 'album_type': 'Album', 'track_count': 30}
+    al2 = {'title': 'The Beatles (White Album)', 'release_date': '1968-11-22', 'album_type': 'Album', 'track_count': 30,
+           'disambiguation': 'example edition'}
     t2 = {'title': 'Back in the U.S.S.R.', 'number': 1, 'medium': 2}
     root = '/music'
     single = os.path.join(root, artist_folder(media, a), album_folder(media, a, al),
