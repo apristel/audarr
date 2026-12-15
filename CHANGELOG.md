@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.24] — 2026-12-15
+
+- **Choose artist images.** Upload a JPEG, PNG or WebP image or preview a public image URL on an artist page. Custom artist images take priority over automatic artwork and are included in Audarr configuration backups.
+- **Prioritize download sources.** Set the order for Usenet, torrents and Soulseek under Settings → Search. Automatic Soulseek searches select suggested tracks within the quality profile, verify imported audio, and continue looking for missing tracks after a partial batch. Unsure matches remain in the queue for review.
+- **Torrent clients and indexers.** Connect qBittorrent and Torznab indexers, including those imported from Prowlarr. Audarr requests that torrents stop at completion, copies music into the library, and removes completed torrents after a successful import when the existing Remove completed option is enabled. Blocked imports retain their source. BitTorrent may upload pieces during a download. qBittorrent requires Web API 2.16.2 or newer.
+- **Safer cleanup and clearer health.** Torrent paths overlapping a library root are blocked before import or cleanup; Soulseek-only installations no longer show missing-indexer or missing-client warnings.
+
+### Upgrade
+
+Back up your configuration before updating. Existing library files, settings, connections and saved mixtapes are preserved. Docker users can pull `ghcr.io/apristel/audarr:0.9.24` or `:latest` and recreate the container with the same mounts. Windows installations on 0.9.11 or later can use the in-app update; older versions need one manual installer run over the existing installation. Time Machine audio snapshots require a separate backup of the `TimeMachine/` configuration directory.
+
 ## [0.9.23] — 2026-12-13
 
 - **Disambiguation in naming settings.** Insert MusicBrainz artist and album disambiguation comments into supported folder and track formats using the new buttons in Settings → Media Management. The live examples illustrate both tokens; missing comments leave the token empty. Changing a format does not rename existing files until you organize them.

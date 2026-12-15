@@ -4,7 +4,7 @@ import time
 from collections import Counter
 
 from . import clients, config, db, decision, importer, indexers, library, notify, quality
-from .util import HttpError, credit_names, log
+from .util import HttpError, credit_names, log, inside
 
 L = log('search')
 _grab_lock = threading.Lock()
@@ -74,9 +74,24 @@ def failed_search_details(ranked, errors, attempts):
                                   for d in ranked[:10]]}
 
 
-def search_album(album_id, interactive=False):
+def search_album(album_id, interactive=False, _source=None):
     if config.library_only():
         raise ValueError('Release searches and downloads are off in Library Only mode. Change the mode in Settings > General to enable them.')
+    if not interactive and _source is None:
+        if active_download(album_id):return {'grabbed':False,'results':0,'reason':'already downloading'}
+        from . import soulseek
+        order=config.get('search').get('source_priority') or ['usenet','torrent','soulseek']
+        last={'grabbed':False,'results':0,'reason':'No configured sources'}
+        for source in order:
+            if source=='soulseek':
+                if not soulseek.settings().get('enabled'):continue
+                try:last=soulseek.auto_search_album(album_id)
+                except Exception as error:last={'grabbed':False,'reason':str(error),'incomplete':True}
+            else:
+                if not any(('torrent' if x.get('kind')=='torznab' else 'usenet')==source for x in indexers.enabled('search')):continue
+                last=search_album(album_id,_source=source)
+            if last.get('grabbed') or last.get('reason')=='already downloading':return last
+        return last
     al, ar, _p, _o, _h = _context(album_id)
     if not interactive and active_download(album_id):
         return {'grabbed': False, 'results': 0, 'reason': 'already downloading'}   # two searches for one album overlapped
@@ -91,6 +106,7 @@ def search_album(album_id, interactive=False):
     ranked = []
     for i, name in enumerate(names):
         for ix in indexers.enabled('search'):
+            if _source and ('torrent' if ix.get('kind')=='torznab' else 'usenet')!=_source:continue
             checked_indexers.add(ix['id'])
             if ix['id'] in limited_indexers: continue
             try:
@@ -210,11 +226,19 @@ def grab(album_id, release, qid=None, client_id=None, track_ids=None):
         al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
         if not al:
             raise ValueError('album not found')
-        row, cli = clients.get(client_id) if client_id else clients.first_enabled()
+        protocol=release.get('protocol') or 'usenet'
+        if protocol not in ('usenet','torrent'):raise ValueError('unsupported release protocol')
+        row, cli = clients.get(client_id) if client_id else clients.first_enabled(protocol)
         if not cli:
-            raise ValueError('no download client configured (Settings > Download Clients)')
-        nzb = indexers.download_nzb(release)
-        did = cli.add(nzb, release['title'], clients.category(row))
+            raise ValueError('no %s download client configured (Settings > Download Clients)' % protocol)
+        if (row['kind']=='qbittorrent') != (protocol=='torrent'):
+            raise ValueError('The selected download client does not support this release')
+        if protocol=='torrent':
+            url=release.get('download_url') or ''
+            if url.startswith('magnet:?'):payload=url
+            else:payload,_=indexers.http(url,headers={'Accept':'application/x-bittorrent, */*'},timeout=60,raw=True)
+        else:payload=indexers.download_nzb(release)
+        did = cli.add(payload, release['title'], clients.category(row))
         qid = qid or quality.from_title(release['title'])
         db.insert('downloads', {'album_id': album_id, 'artist_id': al['artist_id'], 'client_id': row['id'],
                                 'download_id': did, 'title': release['title'], 'indexer': release.get('indexer'),
@@ -275,6 +299,7 @@ def rss_sync():
         by_artist.setdefault(al['artist_id'], []).append(al)
     artists = {a['id']: a for a in db.q('SELECT * FROM artists WHERE id IN (%s)' % ','.join(str(i) for i in by_artist))}
     items, grabbed = 0, 0
+    checked_priority=set()
     for ix in indexers.enabled('rss'):
         try:
             feed = indexers.rss(ix)
@@ -294,6 +319,15 @@ def rss_sync():
                     ds = evaluate_releases(al['id'], [rel])
                     if ds and ds[0].approved:
                         try:
+                            source=rel.get('protocol') or 'usenet'
+                            order=config.get('search').get('source_priority') or ['usenet','torrent','soulseek']
+                            before=order[:order.index(source)] if source in order else []
+                            if before and al['id'] not in checked_priority:
+                                checked_priority.add(al['id'])
+                                preferred=search_album(al['id'])
+                                if preferred.get('grabbed'):
+                                    grabbed+=1;break
+                                if active_download(al['id']):break
                             grab(al['id'], rel, ds[0].quality); grabbed += 1
                         except Exception as e:
                             L.warning('RSS grab failed: %s', e)
@@ -353,8 +387,12 @@ def _import(d, path, cli=None, force=False, file_matches=None):
     if file_matches is None:
         file_matches = db.jload(d.get('file_matches'))
     db.update('downloads', d['id'], {'status': 'importing', 'output_path': path, 'updated': db.now()})
+    row=db.q1('SELECT kind FROM download_clients WHERE id=?',(d.get('client_id'),)) if d.get('client_id') else None
+    torrent=bool(row and row['kind']=='qbittorrent')
     try:
-        r = importer.import_album(d['album_id'], path, d['title'], force=force, download_id=d['download_id'],
+        if torrent and path and any(inside(path,r['path']) or inside(r['path'],path) for r in db.q('SELECT path FROM root_folders')):
+            raise importer.ImportBlocked('Torrent download path overlaps a library root. Use a separate download folder and check remote path mappings.')
+        r = importer.import_album(d['album_id'], path, d['title'], force=force, mode='copy' if torrent else None, download_id=d['download_id'],
                                   selected_tracks=db.jload(d.get('selected_tracks')), file_matches=file_matches)
     except importer.ImportBlocked as e:
         db.update('downloads', d['id'], {'status': 'blocked', 'status_message': str(e), 'updated': db.now()})
@@ -383,6 +421,10 @@ def _import(d, path, cli=None, force=False, file_matches=None):
         from . import soulseek
         soulseek.cleanup(d)
     notify.send('import', album_id=d['album_id'], title=d['title'], quality=r.get('quality'))
+    if str(d.get('download_id') or '').startswith('soulseek:'):
+        from . import soulseek
+        try:soulseek.continue_automatic_batch(d)
+        except Exception as error:L.warning('Could not continue Soulseek album search: %s',error)
     return {'ok': True, 'result': r}
 
 

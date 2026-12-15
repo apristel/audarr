@@ -4,6 +4,12 @@
                                                                                           completed|failed|missing
   remove(id, delete_files) ; test()"""
 import base64
+from http.cookiejar import CookieJar
+import json
+import re
+import time
+import urllib.error
+import urllib.request
 import urllib.parse
 import uuid
 
@@ -157,7 +163,94 @@ class SABnzbd:
         self._api({'mode': 'history', 'name': 'delete', 'value': did, 'del_files': int(delete_files)})
 
 
-KINDS = {'nzbget': NZBGet, 'sabnzbd': SABnzbd}
+class QBittorrent:
+    """qBittorrent Web API; completed torrents stop before import."""
+    def __init__(self,s):
+        self.s=s
+        scheme='https' if s.get('ssl') else 'http'
+        self.base='%s://%s:%s%s' % (scheme,s.get('host','localhost'),s.get('port',8080),(s.get('url_base') or '').rstrip('/'))
+        self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        self.logged_in=False
+
+    def _request(self,path,fields=None,body=None,content_type=None):
+        if path!='/auth/login' and not self.logged_in:
+            self._request('/auth/login',{'username':self.s.get('username',''),'password':self.s.get('password','')})
+            self.logged_in=True
+        headers={'Referer':self.base+'/'}
+        if fields is not None:
+            body=urllib.parse.urlencode(fields).encode();headers['Content-Type']='application/x-www-form-urlencoded'
+        if content_type:headers['Content-Type']=content_type
+        req=urllib.request.Request(self.base+'/api/v2'+path,data=body,headers=headers)
+        try:
+            with self.opener.open(req,timeout=30) as response:raw=response.read()
+        except (urllib.error.URLError,TimeoutError,OSError) as error:
+            raise HttpError('Cannot connect to qBittorrent: '+str(error)) from error
+        text=raw.decode('utf8','replace')
+        if path=='/auth/login' and text.strip() not in ('','Ok.'):raise HttpError('qBittorrent login failed')
+        try:return json.loads(text)
+        except ValueError:return text
+
+    def _require_stop_limits(self):
+        version=str(self._request('/app/webapiVersion') or '')
+        nums=re.findall(r'\d+',version)
+        if len(nums)<3 or tuple(map(int,nums[:3]))<(2,16,2):
+            raise HttpError('Update qBittorrent to a version supporting stop-at-completion share limits (Web API 2.16.2 or newer)')
+
+    def test(self):
+        version=self._request('/app/version')
+        self._require_stop_limits()
+        return {'ok':True,'version':version}
+
+    def add(self,source,name,category):
+        self._require_stop_limits()
+        tag='audarr-'+uuid.uuid4().hex
+        parts=[];boundary=uuid.uuid4().hex
+        def field(key,value):
+            parts.append(('--'+boundary+'\r\nContent-Disposition: form-data; name="'+key+'"\r\n\r\n'+value+'\r\n').encode())
+        field('tags',tag)
+        field('ratioLimit','0');field('seedingTimeLimit','0');field('shareLimitsMode','MatchAny');field('shareLimitAction','Stop')
+        if category:field('category',category)
+        if isinstance(source,str) and source.startswith('magnet:?'):field('urls',source)
+        elif isinstance(source,bytes) and source.startswith(b'd') and len(source)<=10*1024*1024:
+            parts.append(('--'+boundary+'\r\nContent-Disposition: form-data; name="torrents"; filename="release.torrent"\r\nContent-Type: application/x-bittorrent\r\n\r\n').encode()+source+b'\r\n')
+        else:raise HttpError('Indexer did not provide a valid torrent or magnet')
+        parts.append(('--'+boundary+'--\r\n').encode())
+        result=self._request('/torrents/add',body=b''.join(parts),content_type='multipart/form-data; boundary='+boundary)
+        if isinstance(result,dict):
+            added=result.get('added_torrent_ids') or []
+            if len(added)==1 and not result.get('failure_count'):return added[0]
+            raise HttpError('qBittorrent did not add the torrent')
+        if str(result).strip() not in ('','Ok.'):raise HttpError('qBittorrent rejected the torrent')
+        for _ in range(10):
+            rows=self._request('/torrents/info?'+urllib.parse.urlencode({'tag':tag})) or []
+            if isinstance(rows,list) and len(rows)==1 and rows[0].get('hash'):return rows[0]['hash']
+            time.sleep(.5)
+        error=HttpError('qBittorrent accepted the request but did not report the torrent; check qBittorrent before retrying')
+        error.client=True
+        raise error
+
+    def status(self,ids):
+        ids={str(i).lower() for i in ids};out={}
+        rows=self._request('/torrents/info?'+urllib.parse.urlencode({'hashes':'|'.join(ids)})) or []
+        for row in rows:
+            identity=str(row.get('hash','')).lower()
+            if identity not in ids:continue
+            state=str(row.get('state','')).lower();progress=float(row.get('progress') or 0)
+            if state in ('error','missingfiles'):status='failed'
+            elif progress>=1 and state not in ('checkingup','checkingresumedata'):status='completed'
+            elif state.startswith('paused') or state.startswith('stopped'):status='paused'
+            elif state.startswith('queued'):status='queued'
+            else:status='downloading'
+            out[identity]={'state':status,'progress':round(progress*100,1),'size':row.get('size') or 0,
+                           'left':row.get('amount_left') or 0,'message':state,'path':row.get('content_path')}
+        for identity in ids-set(out):out[identity]={'state':'missing','message':'not found in qBittorrent'}
+        return out
+
+    def remove(self,did,delete_files=True):
+        self._request('/torrents/delete',{'hashes':str(did),'deleteFiles':'true' if delete_files else 'false'})
+
+
+KINDS = {'nzbget': NZBGet, 'sabnzbd': SABnzbd, 'qbittorrent': QBittorrent}
 
 
 def make(row):
@@ -173,8 +266,9 @@ def get(cid):
     return (r, make(r)) if r else (None, None)
 
 
-def first_enabled():
-    r = db.q1('SELECT * FROM download_clients WHERE enabled=1 ORDER BY priority, id LIMIT 1')
+def first_enabled(protocol='usenet'):
+    kinds=('qbittorrent',) if protocol=='torrent' else ('nzbget','sabnzbd')
+    r = db.q1('SELECT * FROM download_clients WHERE enabled=1 AND kind IN (%s) ORDER BY priority, id LIMIT 1' % ','.join('?' for _ in kinds),kinds)
     return (r, make(r)) if r else (None, None)
 
 

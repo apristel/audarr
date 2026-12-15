@@ -32,3 +32,18 @@ test('a changed URL invalidates a pending response and a failed save can be retr
  f.ctx.post=null;await f.get('#artwork-load').onclick();f.ctx.fail=true;await f.get('#artwork-save').onclick();
  assert.equal(f.dialog.isConnected,true);assert.equal(f.get('#artwork-save').disabled,false);assert.equal(f.get('#artwork-url').disabled,false);
 });
+
+
+test('artist image previews and saves through artist endpoints',async()=>{
+ const nodes={},calls=[];let dialog,saved;
+ const element=()=>({value:'',disabled:false,files:[],textContent:'',innerHTML:'',isConnected:true});
+ const ctx=vm.createContext({esc:String,icon:()=>'',toast(){},$:(s,m)=>m.nodes[s]||(m.nodes[s]=element()),
+  modal:(title,html,options)=>dialog={title,html,options,nodes:{},isConnected:true},closeModal:m=>m.isConnected=false,
+  POST:async(url,body)=>{calls.push([url,body]);return url.endsWith('/preview')?{preview:'token',image:'data:image/jpeg;base64,aW1hZ2U=',width:300,height:300}:{ok:true,artwork_version:10};}});
+ const source=fs.readFileSync(require('node:path').join(__dirname,'../web/library.js'),'utf8');
+ vm.runInContext(source.slice(source.indexOf('function chooseArtistArtwork('),source.indexOf('function chooseAlbumArtwork(')),ctx);
+ ctx.chooseArtistArtwork({id:5,name:'Artist'},result=>saved=result);
+ const get=s=>ctx.$(s,dialog);get('#artwork-url').value='https://example.test/artist.jpg';await get('#artwork-load').onclick();
+ assert.equal(calls[0][0],'/artist/5/artwork/preview');assert.equal(get('#artwork-save').disabled,false);
+ await get('#artwork-save').onclick();assert.equal(calls[1][0],'/artist/5/artwork');assert.equal(saved.artwork_version,10);assert.equal(dialog.isConnected,false);
+});

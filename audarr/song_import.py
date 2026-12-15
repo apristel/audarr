@@ -72,6 +72,13 @@ def finish(download, folder, path, evidence=None):
                 break
         if not config.get('download_plugins')['auto_import_confident']:
             trusted=False;reasons=['Automatic song import is turned off']
+        if trusted and str(d.get('download_id') or '').startswith('soulseek:') and db.jload(d.get('guid'),{}).get('automatic_upgrade'):
+            from . import quality
+            profile=library.quality_profile(artist['quality_profile_id'])
+            qid=quality.from_file(os.path.splitext(path)[1],local.get('bits'),local.get('bitrate'),local.get('vbr'),local.get('codec'))
+            old=db.q1('SELECT quality,path FROM track_files WHERE id=?',(track.get('track_file_id'),)) if track.get('track_file_id') else None
+            if not quality.allowed(profile,qid) or (old and os.path.isfile(old['path']) and not quality.is_upgrade(profile,old['quality'],qid)):
+                trusted=False;reasons=['Downloaded file does not meet the quality profile or improve the current file']
         if trusted:
             stat=os.stat(path)
             mappings=[{'path':path,'size':stat.st_size,'mtime_ns':str(stat.st_mtime_ns),'track_id':track['id'],

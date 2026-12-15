@@ -60,7 +60,7 @@ def _parse(xml_text, ix_name):
             if value.isdigit(): setattr(out, key, int(value))
     for it in root.iter('item'):
         attrs = {}
-        for a in it.findall('newznab:attr', NS):
+        for a in (node for node in it if node.tag.split('}')[-1] == 'attr'):
             n, v = a.get('name'), a.get('value')
             if n == 'category':
                 attrs.setdefault('categories', []).append(v)
@@ -92,7 +92,9 @@ def _feed(ix, params, timeout):
     if remaining > 0:
         raise HttpError('Indexer request limit reached; retry in %d seconds' % (remaining + 1), 429, remaining)
     try:
-        return _parse(http(_url(ix, params), headers={'Accept': 'application/xml'}, timeout=timeout), ix['name'])
+        items=_parse(http(_url(ix, params), headers={'Accept': 'application/xml'}, timeout=timeout), ix['name'])
+        for item in items:item['protocol']='torrent' if ix.get('kind')=='torznab' else 'usenet'
+        return items
     except HttpError as error:
         if error.status == 429:
             value = getattr(error, 'retry_after', None)

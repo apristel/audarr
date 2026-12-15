@@ -87,8 +87,8 @@ def normalize(raw):
     except (UnidentifiedImageError,OSError,Image.DecompressionBombError) as error:
         raise ValueError('That file is not a readable JPEG, PNG or WebP image. If using a URL, copy the image address rather than the web page address.') from error
 
-def prepare(identity,body):
-    row=album(identity)
+def prepare(identity,body,kind='album'):
+    row=album(identity) if kind=='album' else artist(identity)
     if bool(body.get('image'))==bool(body.get('url')):raise ValueError('Choose an image file or paste one image URL.')
     if body.get('url'):raw=fetch_image(body['url'])
     else:
@@ -105,7 +105,7 @@ def prepare(identity,body):
             except OSError:pass
     token=secrets.token_hex(16)
     with open(os.path.join(folder,token+'.jpg'),'wb') as stream:stream.write(jpeg)
-    with open(os.path.join(folder,token+'.json'),'w',encoding='utf-8') as stream:json.dump({'id':row['id'],'mbid':row['mbid'],'created':time.time()},stream)
+    with open(os.path.join(folder,token+'.json'),'w',encoding='utf-8') as stream:json.dump({'id':row['id'],'mbid':row['mbid'],'created':time.time(),'kind':kind},stream)
     return {'preview':token,'image':'data:image/jpeg;base64,'+base64.b64encode(jpeg).decode(),'width':width,'height':height}
 
 def save(identity,token):
@@ -114,7 +114,7 @@ def save(identity,token):
     source=config.path('Artwork','Pending',token+'.jpg');record=config.path('Artwork','Pending',token+'.json')
     try:
         with open(record,encoding='utf-8') as stream:info=json.load(stream)
-        if info['id']!=row['id'] or info['mbid']!=row['mbid'] or time.time()-info['created']>3600:raise ValueError()
+        if info.get('kind','album')!='album' or info['id']!=row['id'] or info['mbid']!=row['mbid'] or time.time()-info['created']>3600:raise ValueError()
         if not os.path.isfile(source):raise ValueError()
     except (OSError,ValueError,KeyError,TypeError):raise ValueError('That preview expired or belongs to another album. Preview the image again.') from None
     destination=path(row);os.makedirs(os.path.dirname(destination),exist_ok=True)
@@ -124,3 +124,25 @@ def save(identity,token):
     os.unlink(record)
     changed=int(time.time()*1000);db.update('albums',row['id'],{'artwork_version':changed})
     return {'ok':True,'artwork_version':changed,'url':'/api/v1/mediacover/album/'+str(row['id'])+'?v='+str(changed)}
+
+
+def artist(identity):
+    row=db.q1('SELECT id,mbid FROM artists WHERE id=?',(int(identity),))
+    if not row:raise ValueError('Artist not found')
+    return row
+
+def artist_path(row):
+    key=str(int(row['id']))+'-'+hashlib.sha256(row['mbid'].encode()).hexdigest()[:16]+'.jpg'
+    return config.path('Artwork','Artists',key)
+
+def save_artist(identity,token):
+    row=artist(identity)
+    if not isinstance(token,str) or not re.fullmatch(r'[0-9a-f]{32}',token):raise ValueError('Preview the image before saving it.')
+    source=config.path('Artwork','Pending',token+'.jpg');record=config.path('Artwork','Pending',token+'.json')
+    try:
+        with open(record,encoding='utf-8') as stream:info=json.load(stream)
+        if info.get('kind')!='artist' or info['id']!=row['id'] or info['mbid']!=row['mbid'] or time.time()-info['created']>3600 or not os.path.isfile(source):raise ValueError()
+    except (OSError,ValueError,KeyError,TypeError):raise ValueError('That preview expired or belongs to another artist. Preview the image again.') from None
+    destination=artist_path(row);os.makedirs(os.path.dirname(destination),exist_ok=True)
+    os.replace(source,destination);os.unlink(record)
+    return {'ok':True,'artwork_version':int(time.time()*1000)}

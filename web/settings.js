@@ -149,20 +149,20 @@ ACT['mp-edit'] = b => {
 /* ================================================================ indexers */
 page(/^\/settings\/indexers$/, async (m, el) => {
   const ixs = await GET('/indexer');
-  el.innerHTML = '<div class="page"><h1>Indexers</h1><p class="muted">Newznab (usenet) indexers. To use indexers you manage in Prowlarr, add each one with its Prowlarr proxy URL (<span class="mono">http://prowlarr:9696/&lt;id&gt;</span>) — or let Audarr import them all.</p>' +
+  el.innerHTML = '<div class="page"><h1>Indexers</h1><p class="muted">Newznab (Usenet) and Torznab (torrent) indexers. To use indexers you manage in Prowlarr, add each one with its Prowlarr proxy URL (<span class="mono">http://prowlarr:9696/&lt;id&gt;</span>) — or let Audarr import them all.</p>' +
     '<div class="cards">' + ixs.map(i => '<div class="card" data-act="ix-edit" data-id="' + i.id + '"><b>' + esc(i.name) + '</b><div class="small muted mono ellipsis">' + esc(i.settings.url || '') + '</div><div class="tags">' +
       (i.enabled ? '' : '<span class="pill err">disabled</span>') + (i.rss ? '<span class="pill ok">RSS</span>' : '') + (i.search ? '<span class="pill ok">Search</span>' : '') + '<span class="pill">priority ' + i.priority + '</span></div></div>').join('') +
     '<div class="card add" data-act="ix-edit" data-id="">+</div></div><h2>Import from Prowlarr</h2><div class="section">' + formHtml([{ k: 'url', label: 'Prowlarr URL', ph: 'http://192.168.1.10:9696' }, { k: 'api_key', label: 'Prowlarr API key', type: 'password' }]) +
-    '<div class="formact"><button class="btn" data-act="ix-prowlarr">' + icon('import', 16) + ' Import usenet indexers</button></div></div></div>';
+    '<div class="formact"><button class="btn" data-act="ix-prowlarr">' + icon('import', 16) + ' Import indexers</button></div></div></div>';
   window._ixs = ixs;
 });
 function testBtn(act) { return '<button class="btn" data-act="' + act + '" style="margin-right:auto">' + icon('check', 16) + ' Test</button>'; }
 ACT['ix-edit'] = b => {
-  const i = (window._ixs || []).find(x => x.id === +b.dataset.id) || { name: '', enabled: 1, rss: 1, search: 1, priority: 25, settings: { url: '', api_path: '/api', api_key: '', categories: [3000, 3010, 3040], music_search: true } };
+  const i = (window._ixs || []).find(x => x.id === +b.dataset.id) || { name: '', kind: 'newznab', enabled: 1, rss: 1, search: 1, priority: 25, settings: { url: '', api_path: '/api', api_key: '', categories: [3000, 3010, 3040], music_search: true } };
   const v = Object.assign({}, i, flat({ settings: i.settings }));
   v['settings.categories'] = (i.settings.categories || []).join(', ');
   const m = modal(i.id ? 'Edit indexer' : 'Add indexer (Newznab)', formHtml([
-    { k: 'name', label: 'Name' }, { k: 'enabled', label: 'Enabled', type: 'checkbox' }, { k: 'rss', label: 'Enable RSS', type: 'checkbox', help: 'Grab wanted albums as they are posted.' }, { k: 'search', label: 'Enable search', type: 'checkbox' },
+    { k: 'name', label: 'Name' }, { k: 'kind', label: 'Protocol', type: 'select', options: [['newznab','Usenet (Newznab)'],['torznab','Torrent (Torznab)']] }, { k: 'enabled', label: 'Enabled', type: 'checkbox' }, { k: 'rss', label: 'Enable RSS', type: 'checkbox', help: 'Grab wanted albums as they are posted.' }, { k: 'search', label: 'Enable search', type: 'checkbox' },
     { k: 'settings.url', label: 'URL', ph: 'https://api.nzbgeek.info  or  http://prowlarr:9696/1' }, { k: 'settings.api_path', label: 'API path', ph: '/api' },
     { k: 'settings.api_key', label: 'API key', type: 'password' }, { k: 'settings.categories', label: 'Categories', help: 'Newznab audio categories: 3000 Audio, 3010 MP3, 3040 Lossless.' },
     { k: 'settings.music_search', label: 'Use music search (t=music)', type: 'checkbox', help: 'Artist+album search; Audarr falls back to plain search when unsupported.' },
@@ -188,8 +188,8 @@ ACT['ix-prowlarr'] = async b => {
 page(/^\/settings\/clients$/, async (m, el) => {
   const [cl, maps] = await Promise.all([GET('/downloadclient'), GET('/remotepathmapping')]);
   const c = S.config.download;
-  settingsPage(el, 'Download Clients', 'Usenet clients that download what Audarr grabs. Audarr fetches the NZB itself and uploads it, then watches the job and imports the result.',
-    '<div class="cards" style="margin-bottom:20px">' + cl.map(x => '<div class="card" data-act="dc-edit" data-id="' + x.id + '"><b>' + esc(x.name) + '</b><div class="small muted">' + esc(x.kind === 'nzbget' ? 'NZBGet' : 'SABnzbd') + ' · ' + esc(x.settings.host + ':' + x.settings.port) + ' · category ' + esc(x.settings.category || '') + '</div><div class="tags">' + (x.enabled ? '<span class="pill ok">enabled</span>' : '<span class="pill err">disabled</span>') + '</div></div>').join('') +
+  settingsPage(el, 'Download Clients', 'Configure Usenet and torrent clients. Torrents are set to stop when complete and are copied into the library. Completed jobs are removed after import when Remove completed is enabled.',
+    '<div class="cards" style="margin-bottom:20px">' + cl.map(x => '<div class="card" data-act="dc-edit" data-id="' + x.id + '"><b>' + esc(x.name) + '</b><div class="small muted">' + esc(x.kind === 'nzbget' ? 'NZBGet' : x.kind === 'qbittorrent' ? 'qBittorrent' : 'SABnzbd') + ' · ' + esc(x.settings.host + ':' + x.settings.port) + ' · category ' + esc(x.settings.category || '') + '</div><div class="tags">' + (x.enabled ? '<span class="pill ok">enabled</span>' : '<span class="pill err">disabled</span>') + '</div></div>').join('') +
     '<div class="card add" data-act="dc-edit" data-id="">+</div></div>' +
     '<div class="section"><h3>Additional music sources</h3><p class="muted small">Install and manage optional providers from the Plugins menu. Google sign-in remains read-only.</p><a class="btn" href="#/plugins">Open Plugins manager</a></div>' +
     '<div class="section"><h3>Completed download handling</h3>' + formHtml(pref('download', [
@@ -212,20 +212,21 @@ page(/^\/settings\/clients$/, async (m, el) => {
 ACT['dc-edit'] = b => {
   const x = (window._cl || []).find(c => c.id === +b.dataset.id);
   const pick = kind => {
-    const i = x || { name: kind === 'nzbget' ? 'NZBGet' : 'SABnzbd', kind: kind, enabled: 1, priority: 1, settings: { host: 'localhost', port: kind === 'nzbget' ? 6789 : 8080, category: kind === 'nzbget' ? 'Music' : 'music' } };
+    const i = x || { name: kind === 'nzbget' ? 'NZBGet' : kind === 'qbittorrent' ? 'qBittorrent' : 'SABnzbd', kind: kind, enabled: 1, priority: 1, settings: { host: 'localhost', port: kind === 'nzbget' ? 6789 : 8080, category: kind === 'nzbget' ? 'Music' : 'music' } };
     const v = Object.assign({}, i, flat({ settings: i.settings }));
     const fields = [{ k: 'name', label: 'Name' }, { k: 'enabled', label: 'Enabled', type: 'checkbox' }, { k: 'settings.host', label: 'Host' }, { k: 'settings.port', label: 'Port', type: 'number' },
       { k: 'settings.ssl', label: 'Use SSL', type: 'checkbox' }, { k: 'settings.url_base', label: 'URL base', ph: 'usually empty' }]
-      .concat(i.kind === 'nzbget' ? [{ k: 'settings.username', label: 'Username' }, { k: 'settings.password', label: 'Password', type: 'password' }] : [{ k: 'settings.api_key', label: 'API key', type: 'password' }])
-      .concat([{ k: 'settings.category', label: 'Category', help: 'Keeps music separate from other downloads.' }, { k: 'settings.priority', label: 'Client priority', type: 'number', help: 'Job priority inside the client (NZBGet: -100…900, SAB: -100 default).' },
-        { k: 'settings.add_paused', label: 'Add paused', type: 'checkbox' }, { k: 'priority', label: 'Order', type: 'number', help: 'The lowest-numbered enabled client is used.' }]);
-    const m = modal((x ? 'Edit ' : 'Add ') + (i.kind === 'nzbget' ? 'NZBGet' : 'SABnzbd'), formHtml(fields, v), { footer: (x ? '<button class="btn danger" data-del>Delete</button>' : '') + testBtn('dc-test') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+      .concat(i.kind !== 'sabnzbd' ? [{ k: 'settings.username', label: 'Username' }, { k: 'settings.password', label: 'Password', type: 'password' }] : [{ k: 'settings.api_key', label: 'API key', type: 'password' }])
+      .concat([{ k: 'settings.category', label: 'Category', help: 'Keeps music separate from other downloads.' }])
+      .concat(i.kind === 'qbittorrent' ? [] : [{ k: 'settings.priority', label: 'Client priority', type: 'number', help: 'Job priority inside the client (NZBGet: -100…900, SAB: -100 default).' }, { k: 'settings.add_paused', label: 'Add paused', type: 'checkbox' }])
+      .concat([{ k: 'priority', label: 'Order', type: 'number', help: 'The lowest-numbered compatible enabled client is used.' }]);
+    const m = modal((x ? 'Edit ' : 'Add ') + (i.kind === 'nzbget' ? 'NZBGet' : i.kind === 'qbittorrent' ? 'qBittorrent' : 'SABnzbd'), formHtml(fields, v), { footer: (x ? '<button class="btn danger" data-del>Delete</button>' : '') + testBtn('dc-test') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
     m._body = () => Object.assign(readForm(m), { kind: i.kind });
     m.querySelector('[data-ok]').onclick = async () => { const f = m._body(); if (x) await PUT('/downloadclient/' + x.id, f); else await POST('/downloadclient', f); closeModal(m); toast('Saved'); refreshPage(); };
     const d = m.querySelector('[data-del]'); if (d) d.onclick = async () => { await DEL('/downloadclient/' + x.id); closeModal(m); refreshPage(); };
   };
   if (x) return pick(x.kind);
-  const m = modal('Add download client', '<div class="cards"><div class="card" data-k="nzbget"><b>NZBGet</b><span class="small muted">JSON-RPC</span></div><div class="card" data-k="sabnzbd"><b>SABnzbd</b><span class="small muted">API key</span></div></div>');
+  const m = modal('Add download client', '<div class="cards"><div class="card" data-k="nzbget"><b>NZBGet</b><span class="small muted">JSON-RPC</span></div><div class="card" data-k="sabnzbd"><b>SABnzbd</b><span class="small muted">API key</span></div><div class="card" data-k="qbittorrent"><b>qBittorrent</b><span class="small muted">Torrent client</span></div></div>');
   $$('.card', m).forEach(c => c.onclick = () => { closeModal(m); pick(c.dataset.k); });
 };
 ACT['dc-test'] = async b => {
@@ -243,6 +244,7 @@ ACT['rpm-del'] = async b => { await DEL('/remotepathmapping/' + b.dataset.id); r
 /* ================================================================ search settings */
 page(/^\/settings\/search$/, async (m, el) => {
   settingsPage(el, 'Search', 'How Audarr finds and judges releases.', '<div class="section">' + formHtml(pref('search', [
+    { k: 'source_priority', label: 'Source order', type: 'list', help: 'List each source once, in order: usenet, torrent, soulseek. Audarr tries the next source when the previous one has no suitable match. RSS results also check preferred sources first.' },
     { k: 'search_on_add', label: 'Search when adding an artist', type: 'checkbox' },
     { k: 'rss_interval_min', label: 'RSS sync interval (minutes)', type: 'number', help: '0 disables RSS.' },
     { k: 'missing_search_interval_h', label: 'Missing album search (hours)', type: 'number', help: 'Periodic search for missing albums and cutoff upgrades. 0 disables it.' },

@@ -1,0 +1,9 @@
+# Download sources and priority
+
+Audarr can use Usenet indexers, Torznab torrent indexers with qBittorrent, and the optional Soulseek plugin. Configure them in **Settings → Indexers**, **Settings → Download Clients**, and **Plugins → Soulseek**. Prowlarr import can add its enabled Usenet and torrent indexers. Configure a shared download folder and remote path mapping when Audarr and the download client see different paths.
+
+In **Settings → Search**, enter the three source names in the order you prefer: `usenet`, `torrent`, and `soulseek`. Audarr tries configured sources in that order for automatic album searches and upgrades. A source without a suitable result falls through to the next. For Soulseek, Audarr searches for individual tracks and only queues suggested matches allowed by the quality profile; a partial selection can be queued when only some tracks have a suitable match. The actual downloaded audio and the existing quality are checked again before import. Uncertain matches wait for review.
+
+Indexers have their own priority, and compatible download clients have an order in their settings. A torrent goes only to a compatible torrent client, and an NZB goes only to a Usenet client. Interactive searches let you choose a result yourself.
+
+For torrents, Audarr requires a qBittorrent Web API supporting per-torrent stop limits (2.16.2 or newer). It requests zero seeding time and ratio and the stop action. After a successful import, **Remove completed** removes the torrent and its files from the client; if import is blocked, the source is retained for review. Imported music is copied so cleanup does not delete the library copy. The stop limit applies after completion: BitTorrent peers may exchange pieces during the download, so this is not a guarantee of zero upload traffic. Client and network configuration remain under the installer's control.

@@ -95,7 +95,7 @@ const STATUS = {
 function spill(st) { const s = STATUS[st] || ['', st]; return '<span class="pill ' + s[0] + '"' + (st === 'mismatch' ? ' title="The files in this album\'s folder don\'t match its tracklist — probably a different album was downloaded. Open it to compare, then search again."' : '') + '>' + esc(s[1]) + '</span>'; }
 function initials(n) { return esc((n || '?').replace(/^the\s+/i, '').split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase()); }
 function artistImg(a, cls) {
-  return '<img class="' + (cls || '') + '" loading="lazy" src="' + B + '/api/v1/mediacover/artist/' + a.id + '" alt="" onerror="this.replaceWith(phEl(\'' + initials(a.name).replace(/'/g, '') + '\'))">';
+  return '<img class="' + (cls || '') + '" loading="lazy" src="' + B + '/api/v1/mediacover/artist/' + a.id + '?v=' + (window._artistArtworkRevision || 0) + '" alt="" onerror="this.replaceWith(phEl(\'' + initials(a.name).replace(/'/g, '') + '\'))">';
 }
 function albumImg(al, cls) {
   return '<img class="' + (cls || 'thumb') + '" loading="lazy" src="' + B + '/api/v1/mediacover/album/' + al.id + '?v=' + Math.max(al.artwork_version||0,S.artworkRevision||0) + '" alt="" onerror="this.style.visibility=\'hidden\'">';

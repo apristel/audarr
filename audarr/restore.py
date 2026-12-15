@@ -76,12 +76,12 @@ def _artwork(data):
         prefix=min(databases,key=len)[:-len('audarr.db')]
         for entry in archive.infolist():
             relative=entry.filename[len(prefix):] if entry.filename.startswith(prefix) else ''
-            if not re.fullmatch(r'Artwork/Albums/[1-9][0-9]{0,15}-[0-9a-f]{16}\.jpg',relative):continue
+            if not re.fullmatch(r'Artwork/(?:Albums|Artists)/[1-9][0-9]{0,15}-[0-9a-f]{16}\.jpg',relative):continue
             total+=entry.file_size
             if entry.file_size>900000 or total>256*1024*1024:raise ValueError('The backup artwork is too large')
             raw=archive.read(entry)
             if not raw.startswith(b'\xff\xd8\xff'):raise ValueError('The backup contains invalid album artwork')
-            covers[relative.rsplit('/',1)[-1]]=raw
+            covers[relative]=raw
     return covers
 
 
@@ -102,9 +102,9 @@ def stage(data):
     if cfg is not None:
         with open(os.path.join(d, 'config.json'), 'w', encoding='utf-8') as f:
             json.dump(cfg, f, indent=2)
-    artwork_dir=os.path.join(d,'Artwork','Albums');os.makedirs(artwork_dir,exist_ok=True)
-    for name,raw in covers.items():
-        with open(os.path.join(artwork_dir,name),'wb') as stream:stream.write(raw)
+    for kind in ('Albums','Artists'):os.makedirs(os.path.join(d,'Artwork',kind),exist_ok=True)
+    for relative,raw in covers.items():
+        with open(os.path.join(d,*relative.split('/')),'wb') as stream:stream.write(raw)
     for relative,raw in sleeves.items():
         destination=os.path.join(d,*relative.split('/'));os.makedirs(os.path.dirname(destination),exist_ok=True)
         with open(destination,'wb') as stream:stream.write(raw)
@@ -127,12 +127,13 @@ def apply_pending():
     shutil.move(src, config.path('audarr.db'))
     if os.path.isfile(os.path.join(d, 'config.json')):
         shutil.move(os.path.join(d, 'config.json'), config.path('config.json'))
-    current_artwork=config.path('Artwork','Albums')
-    shutil.rmtree(current_artwork,ignore_errors=True)
-    staged_artwork=os.path.join(d,'Artwork','Albums')
-    if os.path.isdir(staged_artwork):
-        os.makedirs(os.path.dirname(current_artwork),exist_ok=True)
-        shutil.move(staged_artwork,current_artwork)
+    for kind in ('Albums','Artists'):
+        current_artwork=config.path('Artwork',kind)
+        shutil.rmtree(current_artwork,ignore_errors=True)
+        staged_artwork=os.path.join(d,'Artwork',kind)
+        if os.path.isdir(staged_artwork):
+            os.makedirs(os.path.dirname(current_artwork),exist_ok=True)
+            shutil.move(staged_artwork,current_artwork)
     # Validated album notes follow the restored database. Existing change snapshots
     # stay on the config volume; their hashes prevent undo against a different library.
     current_sleeves=config.path('SleeveNotes');shutil.rmtree(current_sleeves,ignore_errors=True)

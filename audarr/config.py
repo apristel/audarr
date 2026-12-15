@@ -7,7 +7,7 @@ import os
 import secrets
 import threading
 
-VERSION = '0.9.23'
+VERSION = '0.9.24'
 WINDOWS = os.name == 'nt'
 WINDOWS_SERVICE = WINDOWS and os.environ.get('AUDARR_SERVICE') == '1'    # set by AudarrService.xml
 CONFIG_DIR = os.environ.get('AUDARR_CONFIG') or (
@@ -56,6 +56,7 @@ DEFAULTS = {
         'min_size_mb': 20, 'max_size_mb': 6000, 'retention_days': 0,
         'rss_interval_min': 30, 'missing_search_interval_h': 12, 'search_on_add': True,
         'prefer_artist_first': True, 'max_grabs_per_run': 50,
+        'source_priority': ['usenet', 'torrent', 'soulseek'],
         'reject_words': ['karaoke', 'tribute', 'cover version', 'ringtone'],
         'required_words': [],
     },
@@ -137,6 +138,10 @@ def update(section, values):
     """Validate + store one section. Unknown keys are dropped; types are coerced to the default's type."""
     with _lock:
         cur = get(section)
+        if section == 'search' and 'source_priority' in (values or {}):
+            priority=values['source_priority']
+            if not isinstance(priority,list) or len(priority)!=3 or any(not isinstance(x,str) for x in priority) or set(priority)!={'usenet','torrent','soulseek'}:
+                raise ValueError('Choose each source exactly once: usenet, torrent, soulseek')
         if section == 'ui' and 'sidebar_layout' in (values or {}):
             validate_sidebar(values['sidebar_layout'])
         for k, v in (values or {}).items():

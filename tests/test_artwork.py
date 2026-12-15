@@ -51,6 +51,23 @@ class Artwork(unittest.TestCase):
   self.assertTrue(result['safety_backup'])
   db.conn().close();db._local.c=None;self.assertTrue(restore.apply_pending());db.init(config.path('audarr.db'))
   self.assertEqual(target.read_bytes(),original)
+ def test_artist_image_is_independent_of_album_and_survives_backup(self):
+  image=base64.b64encode(self.image()).decode()
+  preview=artwork.prepare(self.aid,{'image':image},kind='artist')
+  with self.assertRaises(ValueError):artwork.save(self.alid,preview['preview'])
+  other=db.insert('artists',{'mbid':'other-artist','name':'Other','path':self.temp.name})
+  with self.assertRaises(ValueError):artwork.save_artist(other,preview['preview'])
+  artwork.save_artist(self.aid,preview['preview'])
+  target=Path(artwork.artist_path(artwork.artist(self.aid)));original=target.read_bytes()
+  with mock.patch.object(api.metadata,'deezer_artist_image',side_effect=AssertionError('custom artwork must win')):
+   data,mime,_=api.cover_artist(None,{}, {},str(self.aid))
+  self.assertEqual(data,original);self.assertEqual(mime,'image/jpeg')
+  backup=jobs.backup(manual=True);data=Path(config.path('Backups','manual',backup['file'])).read_bytes()
+  preview=artwork.prepare(self.aid,{'image':base64.b64encode(self.image('red')).decode()},kind='artist');artwork.save_artist(self.aid,preview['preview'])
+  with mock.patch.object(restore,'_restart'):restore.stage(data)
+  db.conn().close();db._local.c=None;restore.apply_pending();db.init(config.path('audarr.db'))
+  self.assertEqual(target.read_bytes(),original)
+  self.assertNotEqual(artwork.artist_path({'id':1,'mbid':'first'}),artwork.artist_path({'id':1,'mbid':'second'}))
  def test_strict_folder_selection_does_not_silently_choose_a_parent(self):
   with self.assertRaisesRegex(api.ApiError,'not found'):api.filesystem(None,{'path':config.path('missing-folder'),'strict':'true'}, {})
   with mock.patch.object(config,'WINDOWS',True):

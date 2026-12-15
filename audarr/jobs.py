@@ -415,9 +415,10 @@ def backup(manual=False, label=''):
     with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(tmpdb, 'audarr.db')
         z.write(config.path('config.json'), 'config.json')
-        for cover in glob.glob(config.path('Artwork','Albums','*.jpg')):
-            if os.path.isfile(cover):
-                z.write(cover, 'Artwork/Albums/'+os.path.basename(cover))
+        for kind in ('Albums','Artists'):
+            for cover in glob.glob(config.path('Artwork',kind,'*.jpg')):
+                if os.path.isfile(cover):
+                    z.write(cover, 'Artwork/'+kind+'/'+os.path.basename(cover))
         from . import sleeve_notes
         for relative,raw in sleeve_notes.backup_files().items():z.writestr(relative,raw)
     os.remove(tmpdb)

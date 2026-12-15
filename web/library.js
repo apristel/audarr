@@ -646,10 +646,10 @@ page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
   a.albums.forEach(al => { const g = al.album_type + (al.secondary_types.length ? ' · ' + al.secondary_types.join(', ') : ''); (groups[g] = groups[g] || []).push(al); });
   const order = Object.keys(groups).sort((x, y) => (x === 'Album' ? -1 : y === 'Album' ? 1 : x.localeCompare(y)));
   el.innerHTML = '<div class="toolbar">' + tbtn('ar-songs', 'disc', 'Choose songs') + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + tbtn('ar-rename', 'folder', 'Organize') +
-    '<span class="sep"></span>' + tbtn('ar-monevery', artistAlbumsMonitored(a) ? 'bookmarkf' : 'bookmark', artistAlbumsMonitored(a) ? 'Unmonitor all albums' : 'Monitor all albums', 'aria-pressed="'+artistAlbumsMonitored(a)+'" '+(!a.albums.length?'disabled':'')+' title="Change monitoring for every album; existing files and active transfers are kept"') + tbtn('ar-edit', 'edit', 'Edit') + tbtn('ar-delete', 'trash', 'Delete') + '<span class="grow"></span>' +
+    '<span class="sep"></span>' + tbtn('ar-monevery', artistAlbumsMonitored(a) ? 'bookmarkf' : 'bookmark', artistAlbumsMonitored(a) ? 'Unmonitor all albums' : 'Monitor all albums', 'aria-pressed="'+artistAlbumsMonitored(a)+'" '+(!a.albums.length?'disabled':'')+' title="Change monitoring for every album; existing files and active transfers are kept"') + tbtn('ar-artwork', 'edit', 'Change image') + tbtn('ar-edit', 'edit', 'Edit') + tbtn('ar-delete', 'trash', 'Delete') + '<span class="grow"></span>' +
     tbtn('ar-expand', 'chevd', 'Expand all') + tbtn('ar-collapse', 'chevron', 'Collapse all') + '</div>' +
-    '<div class="hero"><div class="bg" style="background-image:url(' + B + '/api/v1/mediacover/artist/' + a.id + ')"></div><div class="in">' +
-    '<img class="pic" src="' + B + '/api/v1/mediacover/artist/' + a.id + '" onerror="this.style.visibility=\'hidden\'">' +
+    '<div class="hero"><div class="bg" style="background-image:url(' + B + '/api/v1/mediacover/artist/' + a.id + '?v=' + (window._artistArtworkRevision || 0) + ')"></div><div class="in">' +
+    '<img class="pic" src="' + B + '/api/v1/mediacover/artist/' + a.id + '?v=' + (window._artistArtworkRevision || 0) + '" onerror="this.style.visibility=\'hidden\'">' +
     '<div style="min-width:0;flex:1"><h1>' + monBtn(a.monitored, 'ar-mon') + esc(a.name) + '</h1>' +
     (a.disambiguation ? '<div style="color:#b9c2cf">' + esc(a.disambiguation) + '</div>' : '') +
     (((a.extra_names || []).length + (a.aliases || []).length) ? '<div class="small" style="color:#b9c2cf;margin-top:2px" title="Audarr also searches for and recognises releases under these names">Also known as ' +
@@ -829,6 +829,35 @@ function albumTracks(m, al) {
     if(m.isConnected)albumTracks(m,al);refreshPage();
   });
 }
+ACT['ar-artwork'] = () => chooseArtistArtwork(window._artist, result => { window._artistArtworkRevision=result.artwork_version; S.artists=null; const main=$('#main'); if(main && main._artistView) main._artistView.snapshot=null; refreshPage(); });
+function chooseArtistArtwork(al,saved) {
+  const search='https://www.google.com/search?tbm=isch&q='+encodeURIComponent(al.name+' artist photo');
+  const m=modal('Choose artwork · '+esc(al.name),'<p>Upload an image or paste its image address. Preview it, then save it to this artist.</p><div class="artwork-editor"><div id="artwork-preview" class="artwork-preview"><span>'+icon('disc',64)+'</span></div><div class="grow"><label for="artwork-file">Image file</label><input type="file" id="artwork-file" accept="image/jpeg,image/png,image/webp"><p class="muted small">JPEG, PNG or WebP · up to 8 MB</p><label for="artwork-url">Or paste an image URL</label><input type="url" id="artwork-url" placeholder="https://…/cover.jpg"><button class="btn" id="artwork-load" style="margin-top:10px">Preview image</button><p><a href="'+search+'" target="_blank" rel="noopener noreferrer">Find an image on Google Images ↗</a></p><p class="muted small">From Google, open the image’s source and copy the image address, or save the picture and upload it here. Artwork is stored with Audarr and included in its backups.</p></div></div><p id="artwork-message" role="status"></p>',{cls:'wide',noFocus:true,footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="artwork-save" disabled>Save artwork</button>'});
+  const file=$('#artwork-file',m),url=$('#artwork-url',m),button=$('#artwork-save',m),load=$('#artwork-load',m),message=$('#artwork-message',m);let token=null,generation=0;
+  const reset=()=>{generation++;token=null;button.disabled=true;message.textContent='';$('#artwork-preview',m).innerHTML='<span>'+icon('disc',64)+'</span>';};
+  const preview=async()=>{
+    reset();const request=generation;load.disabled=true;message.textContent='Preparing preview…';
+    try{
+      let body;
+      if(file.files[0]){
+        if(file.files[0].size>8*1024*1024)throw Error('Choose an image smaller than 8 MB.');
+        const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('The image file could not be read.'));reader.readAsDataURL(file.files[0]);});body={image:data};
+      }else{if(!url.value.trim())throw Error('Choose an image file or paste an image URL.');body={url:url.value.trim()};}
+      const result=await POST('/artist/'+al.id+'/artwork/preview',body);
+      if(!m.isConnected||request!==generation)return;
+      token=result.preview;$('#artwork-preview',m).innerHTML='<img src="'+result.image+'" alt="Artwork preview">';message.textContent=result.width+' × '+result.height+' pixels · Ready to save';button.disabled=false;
+    }catch(error){if(m.isConnected&&request===generation)message.textContent=error.message;}
+    finally{if(m.isConnected&&request===generation)load.disabled=false;}
+  };
+  file.onchange=()=>{url.value='';preview();};url.oninput=()=>{file.value='';reset();load.disabled=false;};
+  load.onclick=preview;
+  button.onclick=async()=>{
+    if(!token)return;button.disabled=true;load.disabled=true;file.disabled=true;url.disabled=true;
+    try{const result=await POST('/artist/'+al.id+'/artwork',{preview:token});if(!m.isConnected)return;closeModal(m);saved(result);toast('Artist image saved');}
+    catch(error){if(m.isConnected){message.textContent=error.message;button.disabled=false;load.disabled=false;file.disabled=false;url.disabled=false;}}
+  };
+}
+
 function chooseAlbumArtwork(al,saved) {
   const search='https://www.google.com/search?tbm=isch&q='+encodeURIComponent((al.artist_credit||al.artist_name)+' '+al.title+' album cover');
   const m=modal('Choose artwork · '+esc(al.title),'<p>Upload an image or paste its image address. Preview it, then save it to this album.</p><div class="artwork-editor"><div id="artwork-preview" class="artwork-preview"><span>'+icon('disc',64)+'</span></div><div class="grow"><label for="artwork-file">Image file</label><input type="file" id="artwork-file" accept="image/jpeg,image/png,image/webp"><p class="muted small">JPEG, PNG or WebP · up to 8 MB</p><label for="artwork-url">Or paste an image URL</label><input type="url" id="artwork-url" placeholder="https://…/cover.jpg"><button class="btn" id="artwork-load" style="margin-top:10px">Preview image</button><p><a href="'+search+'" target="_blank" rel="noopener noreferrer">Find an image on Google Images ↗</a></p><p class="muted small">From Google, open the image’s source and copy the image address, or save the picture and upload it here. Artwork is stored with Audarr and included in its backups.</p></div></div><label class="chk artwork-embed-option"><input type="checkbox" id="artwork-embed-on-save"> Embed artwork in existing track files when saving</label><p class="muted small">FLAC, MP3, M4A/ALAC, Ogg Vorbis, Opus, WAV and AIFF. Other formats are reported as unsupported.</p><button class="btn" id="artwork-embed-current">Embed the current cover in track files</button><p id="artwork-message" role="status"></p>',{cls:'wide',noFocus:true,footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="artwork-save" disabled>Save artwork</button>'});

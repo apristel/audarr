@@ -655,10 +655,12 @@ def summary(h, q, b):
 
 @route('GET', '/health')
 def health(h, q, b):
+    from . import soulseek
     out = []
-    if not config.library_only() and not db.q1('SELECT id FROM indexers WHERE enabled=1'):
+    soulseek_enabled=bool(soulseek.settings().get('enabled'))
+    if not config.library_only() and not soulseek_enabled and not db.q1('SELECT id FROM indexers WHERE enabled=1'):
         out.append({'type': 'warning', 'source': 'Indexers', 'message': 'No indexers are enabled — Audarr cannot find releases.'})
-    if not config.library_only() and not db.q1('SELECT id FROM download_clients WHERE enabled=1'):
+    if not config.library_only() and not soulseek_enabled and not db.q1('SELECT id FROM download_clients WHERE enabled=1'):
         out.append({'type': 'warning', 'source': 'Download clients', 'message': 'No download client is enabled.'})
     rfs = db.q('SELECT * FROM root_folders')
     if not rfs:
@@ -2243,18 +2245,18 @@ def metadata_test(h, q, b):
 
 @route('POST', '/prowlarr/import')
 def prowlarr_import(h, q, b):
-    """Convenience: add every usenet indexer from a Prowlarr instance as Newznab proxies (Prowlarr URL + key)."""
+    """Convenience: add enabled Usenet and torrent indexers from Prowlarr as Newznab/Torznab proxies."""
     need(b, 'url', 'api_key')
     base = b['url'].rstrip('/')
     ixs = http('%s/api/v1/indexer' % base, headers={'X-Api-Key': b['api_key']}, timeout=20) or []
     added = []
     for ix in ixs:
-        if ix.get('protocol') != 'usenet' or not ix.get('enable'):
+        if ix.get('protocol') not in ('usenet','torrent') or not ix.get('enable'):
             continue
         name = '%s (Prowlarr)' % ix['name']
         if db.q1('SELECT id FROM indexers WHERE name=?', (name,)):
             continue
-        db.insert('indexers', {'name': name, 'kind': 'newznab', 'enabled': 1, 'rss': 1, 'search': 1, 'priority': 25,
+        db.insert('indexers', {'name': name, 'kind': 'torznab' if ix.get('protocol')=='torrent' else 'newznab', 'enabled': 1, 'rss': 1, 'search': 1, 'priority': 25,
                                'settings': db.json_dumps({'url': '%s/%d' % (base, ix['id']), 'api_path': '/api',
                                                           'api_key': b['api_key'], 'categories': indexers.DEFAULT_CATS,
                                                           'music_search': True})})
@@ -2431,13 +2433,31 @@ def cover_artist(h, q, b, aid):
     a = db.q1('SELECT * FROM artists WHERE id=?', (_int(aid),))
     if not a:
         raise ApiError(404, 'artist not found')
+    from . import artwork
+    custom=artwork.artist_path(a)
+    if os.path.isfile(custom):
+        data,mime,_=_img(custom)
+        return data,mime,{'Cache-Control':'no-cache'}
     urls = [a.get('image_url')]
     if not a.get('image_url'):
         u = metadata.deezer_artist_image(a['name'])
         if u:
             db.update('artists', a['id'], {'image_url': u}); urls = [u]
     p = _cover_cache('artist', a['mbid'], urls)
-    return _img(p)
+    data,mime,_=_img(p)
+    return data,mime,{'Cache-Control':'no-cache'}
+
+
+@route('POST', '/artist/{aid}/artwork/preview')
+def artist_artwork_preview(h,q,b,aid):
+    from . import artwork
+    return artwork.prepare(_int(aid),b,kind='artist')
+
+
+@route('POST', '/artist/{aid}/artwork')
+def artist_artwork_save(h,q,b,aid):
+    from . import artwork
+    return artwork.save_artist(_int(aid),b.get('preview'))
 
 
 @route('POST', '/album/{alid}/artwork/embed')

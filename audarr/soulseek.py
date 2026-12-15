@@ -112,13 +112,19 @@ def find_sources(track_id):
                 seen.add((username,filename));attrs={str(a.get('type')):a.get('value') for a in file.get('attributes') or []}
                 searchable=norm(filename);stem=os.path.splitext(filename.replace('\\','/').rsplit('/',1)[-1])[0]
                 title_ok=norm(track['title']) in norm(stem);artist_ok=all(t in set(tokens(filename)) for t in tokens(track['artist']))
-                duration=attrs.get('Length') or file.get('length');score=(50 if title_ok else 0)+(30 if artist_ok else 0)+(10 if response.get('hasFreeUploadSlot') else 0)
+                duration=attrs.get('Length') or file.get('length')
+                try:duration=float(duration) if duration is not None else None
+                except (ValueError,TypeError):duration=None
+                score=(50 if title_ok else 0)+(30 if artist_ok else 0)+(10 if response.get('hasFreeUploadSlot') else 0)
                 if not title_ok or not artist_ok:continue
                 if track.get('duration') and duration:score+=10 if abs(track['duration']-float(duration))<=8 else -35
                 offer={'track_id':track_id,'username':username,'filename':filename,'size':size,'search_id':sid,'expires':time.time()+3600}
-                qid=quality.from_file(extension,attrs.get('BitDepth') or file.get('bitDepth'),attrs.get('BitRate') or file.get('bitRate'),False,None)
+                def numeric(value):
+                    try:return int(value) if value is not None else None
+                    except (ValueError,TypeError):return None
+                qid=quality.from_file(extension,numeric(attrs.get('BitDepth') or file.get('bitDepth')),numeric(attrs.get('BitRate') or file.get('bitRate')),False,None)
                 candidates.append({'token':_sign(offer),'title':stem,'username':username,'size':size,'quality':quality.title(qid),
-                                   'duration':duration,'score':score,'suggested':score>=95})
+                                   'duration':duration,'score':score,'suggested':score>=95,'quality_id':qid})
         candidates.sort(key=lambda x:(-x['score'],-x['size']))
         return {'candidates':candidates[:30]}
     finally:
@@ -127,7 +133,7 @@ def find_sources(track_id):
         _search_slots.release()
 
 
-def queue_batch(items):
+def queue_batch(items, allow_upgrade=False, automatic_batch=None):
     _allowed()
     if not isinstance(items,list) or not 1<=len(items)<=5000:raise ValueError('Choose between 1 and 5,000 songs')
     prepared=[]
@@ -144,8 +150,10 @@ def queue_batch(items):
         targets={t.get('id') for r in active for t in db.jload(r['selected_tracks'],[]) if isinstance(t,dict)}
         if len(active)+len(prepared)>5000:raise ValueError('Soulseek queue is full; wait for existing transfers')
         for track,offer in prepared:
-            if track['id'] in targets or (track.get('file_path') and os.path.isfile(track['file_path'])):
+            if track['id'] in targets or (not allow_upgrade and track.get('file_path') and os.path.isfile(track['file_path'])):
                 skipped.append({'track_id':track['id'],'reason':'Already in library or Activity'});continue
+            if allow_upgrade:offer['automatic_upgrade']=True
+            if automatic_batch:offer['automatic_batch']=automatic_batch
             track.pop('file_path',None);identifier=str(uuid.uuid4())
             did=c.execute('''INSERT INTO downloads(album_id,artist_id,download_id,title,indexer,status,added,updated,guid,selected_tracks,size)
                              VALUES(?,?,?,?,?,'queued',?,?,?,?,?)''',(track['album_id'],track['artist_id'],'soulseek:'+identifier,
@@ -244,3 +252,45 @@ def retry(did):
     cancel(did);_allowed()
     db.update('downloads',did,{'status':'queued','download_id':'soulseek:'+str(uuid.uuid4()),'output_path':None,'updated':db.now()})
     return {'ok':True,'id':jobs.enqueue('SoulseekDownload',{'download_id':did})}
+
+
+def auto_search_album(album_id):
+    """Queue only high-confidence individual recordings; imports verify actual tags and quality."""
+    _allowed()
+    from . import library
+    album=db.q1('SELECT * FROM albums WHERE id=?',(album_id,))
+    if not album:raise ValueError('Album not found')
+    artist=db.q1('SELECT * FROM artists WHERE id=?',(album['artist_id'],))
+    profile=library.quality_profile(artist['quality_profile_id'])
+    if not profile:raise ValueError('Artist has no quality profile')
+    if not db.q1('SELECT id FROM tracks WHERE album_id=? LIMIT 1',(album_id,)):
+        library.load_tracks(album)
+    tracks=db.q("""SELECT t.*,f.quality file_quality,f.path file_path FROM tracks t
+        LEFT JOIN track_files f ON f.id=t.track_file_id WHERE t.album_id=? ORDER BY t.medium,t.number""",(album_id,))
+    selections=[];errors=[]
+    for track in tracks:
+        current=track.get('file_quality') if track.get('file_path') and os.path.isfile(track['file_path']) else None
+        if current and (not profile.get('upgrade_allowed') or quality.cutoff_met(profile,current)):continue
+        try:
+            found=find_sources(track['id'])['candidates']
+            for candidate in found:
+                qid=candidate.get('quality_id','unknown')
+                if not candidate.get('suggested') or not quality.allowed(profile,qid):continue
+                if current and not quality.is_upgrade(profile,current,qid):continue
+                selections.append({'track_id':track['id'],'token':candidate['token']});break
+        except Exception as error:errors.append(str(error))
+    result=queue_batch(selections,allow_upgrade=True,automatic_batch=uuid.uuid4().hex) if selections else {'queued':[]}
+    queued=result['queued']
+    return {'grabbed':bool(queued),'queued':len(queued),'reason':'; '.join(errors[:3]) if errors else 'No confident Soulseek matches','incomplete':bool(errors)}
+
+
+def continue_automatic_batch(download):
+    """After every song in a partial automatic batch imported, search for the remainder."""
+    offer=db.jload(download.get('guid'),{})
+    batch=offer.get('automatic_batch')
+    if not batch:return
+    rows=db.q("SELECT status,guid FROM downloads WHERE album_id=? AND download_id LIKE 'soulseek:%'",(download['album_id'],))
+    members=[r for r in rows if db.jload(r.get('guid'),{}).get('automatic_batch')==batch]
+    if not members or any(r['status']!='imported' for r in members):return
+    missing=db.q1('SELECT id FROM tracks WHERE album_id=? AND track_file_id IS NULL LIMIT 1',(download['album_id'],))
+    if missing:jobs.enqueue('AlbumSearch',{'album_id':download['album_id']},trigger='source-fallback')
