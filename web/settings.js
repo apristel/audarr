@@ -245,6 +245,7 @@ ACT['rpm-del'] = async b => { await DEL('/remotepathmapping/' + b.dataset.id); r
 page(/^\/settings\/search$/, async (m, el) => {
   settingsPage(el, 'Search', 'How Audarr finds and judges releases.', '<div class="section">' + formHtml(pref('search', [
     { k: 'source_priority', label: 'Source order', type: 'list', help: 'List each source once, in order: usenet, torrent, soulseek. Audarr tries the next source when the previous one has no suitable match. RSS results also check preferred sources first.' },
+    { k: 'automatic_soulseek', label: 'Use Soulseek in automatic searches', type: 'checkbox', help: 'Off by default. When enabled, automatic searches can download suggested matches through your configured Soulseek service.' },
     { k: 'search_on_add', label: 'Search when adding an artist', type: 'checkbox' },
     { k: 'rss_interval_min', label: 'RSS sync interval (minutes)', type: 'number', help: '0 disables RSS.' },
     { k: 'missing_search_interval_h', label: 'Missing album search (hours)', type: 'number', help: 'Periodic search for missing albums and cutoff upgrades. 0 disables it.' },

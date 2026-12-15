@@ -15,9 +15,13 @@ class SourcePriority(unittest.TestCase):
   config.update('search',{'source_priority':['soulseek','torrent','usenet']})
   self.assertEqual(config.get('search')['source_priority'][0],'soulseek')
  def test_soulseek_first_stops_before_indexers_when_it_queues(self):
-  config.update('search',{'source_priority':['soulseek','torrent','usenet']})
+  config.update('search',{'source_priority':['soulseek','torrent','usenet'],'automatic_soulseek':True})
   with patch.object(soulseek,'settings',return_value={'enabled':True}),patch.object(soulseek,'auto_search_album',return_value={'grabbed':True}) as auto,patch.object(indexers,'enabled') as ix:
    self.assertTrue(search.search_album(self.al)['grabbed']);auto.assert_called_once_with(self.al);ix.assert_not_called()
+ def test_soulseek_automatic_search_requires_opt_in(self):
+  config.update('search',{'source_priority':['soulseek','torrent','usenet']})
+  with patch.object(soulseek,'settings',return_value={'enabled':True}),patch.object(soulseek,'auto_search_album') as auto,patch.object(indexers,'enabled',return_value=[]):
+   self.assertFalse(search.search_album(self.al)['grabbed']);auto.assert_not_called()
  def test_soulseek_queues_only_suggested_profile_quality(self):
   config.get('host')['library_only']=False
   with patch.object(soulseek,'settings',return_value={'enabled':True}),patch.object(soulseek,'find_sources',return_value={'candidates':[{'suggested':False,'quality_id':'flac','token':'bad'},{'suggested':True,'quality_id':'flac','token':'good'}]}),patch.object(soulseek,'queue_batch',return_value={'queued':[{'track_id':self.t}]}) as queue:

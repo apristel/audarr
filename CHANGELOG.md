@@ -3,7 +3,7 @@
 ## [0.9.24] — 2026-12-15
 
 - **Choose artist images.** Upload a JPEG, PNG or WebP image or preview a public image URL on an artist page. Custom artist images take priority over automatic artwork and are included in Audarr configuration backups.
-- **Prioritize download sources.** Set the order for Usenet, torrents and Soulseek under Settings → Search. Automatic Soulseek searches select suggested tracks within the quality profile, verify imported audio, and continue looking for missing tracks after a partial batch. Unsure matches remain in the queue for review.
+- **Prioritize download sources.** Set the order for Usenet, torrents and Soulseek under Settings → Search. Opt-in automatic Soulseek searches select suggested tracks within the quality profile, verify imported audio, and continue looking for missing tracks after a partial batch. Unsure matches remain in the queue for review.
 - **Torrent clients and indexers.** Connect qBittorrent and Torznab indexers, including those imported from Prowlarr. Audarr requests that torrents stop at completion, copies music into the library, and removes completed torrents after a successful import when the existing Remove completed option is enabled. Blocked imports retain their source. BitTorrent may upload pieces during a download. qBittorrent requires Web API 2.16.2 or newer.
 - **Safer cleanup and clearer health.** Torrent paths overlapping a library root are blocked before import or cleanup; Soulseek-only installations no longer show missing-indexer or missing-client warnings.
 

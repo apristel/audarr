@@ -25,7 +25,7 @@ if desired; incomplete searches are distinguished from no suitable results.
 recordings and click Download to queue the selected songs together. Searching
 never downloads by itself in this manual flow; duplicate requests and existing library files are
 skipped. Locked source files are excluded. For automatic album searches and upgrades,
-set the source order in **Settings → Search**. Audarr selects only suggested matches
+enable **Use Soulseek in automatic searches** and set the source order in **Settings → Search**. This is off by default. Audarr selects only suggested matches
 that meet the artist’s quality profile. It verifies the downloaded audio again before
 import; uncertain matches wait in the queue for review.
 

@@ -84,7 +84,7 @@ def search_album(album_id, interactive=False, _source=None):
         last={'grabbed':False,'results':0,'reason':'No configured sources'}
         for source in order:
             if source=='soulseek':
-                if not soulseek.settings().get('enabled'):continue
+                if not config.get('search').get('automatic_soulseek') or not soulseek.settings().get('enabled'):continue
                 try:last=soulseek.auto_search_album(album_id)
                 except Exception as error:last={'grabbed':False,'reason':str(error),'incomplete':True}
             else:

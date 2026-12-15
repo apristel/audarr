@@ -56,7 +56,7 @@ DEFAULTS = {
         'min_size_mb': 20, 'max_size_mb': 6000, 'retention_days': 0,
         'rss_interval_min': 30, 'missing_search_interval_h': 12, 'search_on_add': True,
         'prefer_artist_first': True, 'max_grabs_per_run': 50,
-        'source_priority': ['usenet', 'torrent', 'soulseek'],
+        'source_priority': ['usenet', 'torrent', 'soulseek'], 'automatic_soulseek': False,
         'reject_words': ['karaoke', 'tribute', 'cover version', 'ringtone'],
         'required_words': [],
     },
