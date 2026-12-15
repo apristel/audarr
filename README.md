@@ -100,12 +100,18 @@ The rest follows from getting the artist right:
 
 ## Features
 
+### New in 0.9.24
+
+- **Artist images:** upload or paste an image URL, preview the result, and save it to an artist. Custom images are included in configuration backups.
+- **Source priority:** choose the order of Usenet, torrents and Soulseek. Opt in to automatic Soulseek searching when desired; matches and quality are checked before import.
+- **Torrent support:** connect Torznab indexers and qBittorrent (Web API 2.16.2 or newer), including indexers imported from Prowlarr. Audarr requests that torrents stop when complete and, by default, removes them after a successful import. Peers may upload pieces during a download. [Download source setup](docs/download-sources.md).
+
 ### New in 0.9.19
 
 - **Automatic song imports:** confident artist/title/audio-duration matches import without another prompt. Only uncertain recordings need your help in Activity.
 - **Soulseek:** connect slskd, search peers and select files without leaving Audarr. Use a shared completed-download spool, including when slskd runs on another computer. [Setup guide](docs/soulseek.md).
 - **Optional YouTube provider:** install a separate verified package from Plugins → Browse plugins. Queue multiple playlist songs or an artist's missing songs. Google sign-in remains read-only and separate from the provider.
-- **Indexer-first fallback:** check each album once, then choose another source for songs with no suitable release. Searches do not download automatically, and failed/incomplete searches are labeled honestly.
+- **Indexer-first fallback:** check each album once, then choose another source for songs with no suitable release. These manual searches do not download automatically, and failed/incomplete searches are labeled honestly.
 - **Track matching for packs:** select and map individual downloaded files; skip the rest. Restart-safe choices protect against changed files and tracklists. [Track import guide](docs/track-match-import.md).
 
 Explore the [Plugins page](https://apristel.github.io/audarr/plugins.html) for source options, one-click installation and setup.
