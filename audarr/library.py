@@ -9,6 +9,7 @@ from .util import core_title, credit_names, fix_mojibake, inside, log, norm, sam
 
 L = log('library')
 _refresh_lock = threading.Lock()
+_scan_lock = threading.RLock()
 
 
 # ------------------------------------------------------------------ profiles / roots
@@ -477,6 +478,12 @@ def _managed_album_source(path):
 
 
 def scan_artist(aid, adopt=True):
+    """Register an artist's files without overlapping another library scan."""
+    with _scan_lock:
+        return _scan_artist(aid, adopt)
+
+
+def _scan_artist(aid, adopt=True):
     """Register every audio file under the artist folder, attach it to an album, and link tracks."""
     a = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
     if not a:
@@ -510,6 +517,8 @@ def scan_artist(aid, adopt=True):
             unmatched_dirs.add(full)
             continue
         for p in files:
+            if p in seen:
+                continue  # overlapping adopted folders can enumerate the same path twice
             seen.add(p)
             k = known.get(p)
             try:
@@ -522,10 +531,22 @@ def scan_artist(aid, adopt=True):
             row = {'album_id': al['id'], 'artist_id': aid, 'path': p, 'size': size, 'quality': q,
                    'bits': info.get('bits'), 'bitrate': info.get('bitrate'), 'tag_title': fix_mojibake(info.get('title')),
                    'tag_track': info.get('track'), 'tag_disc': info.get('disc'), 'added': db.now()}
-            if k:
-                db.update('track_files', k['id'], row)
-            else:
-                db.insert('track_files', row)
+            # Other import workers can register the path after our initial snapshot.
+            # Check ownership and write under the same database lock. Never move a
+            # file record away from a different artist merely because paths overlap.
+            with db.tx() as c:
+                existing = c.execute('SELECT id,artist_id FROM track_files WHERE path=?', (p,)).fetchone()
+                if existing and existing['artist_id'] != aid:
+                    L.warning('Scan skipped a file already registered to another artist: %s', p)
+                    continue
+                if existing:
+                    keys = list(row)
+                    c.execute('UPDATE track_files SET %s WHERE id=?' % ','.join(key+'=?' for key in keys),
+                              [row[key] for key in keys] + [existing['id']])
+                else:
+                    keys = list(row)
+                    c.execute('INSERT INTO track_files (%s) VALUES (%s)' % (','.join(keys), ','.join('?' for _ in keys)),
+                              [row[key] for key in keys])
     gone = [f['id'] for p, f in known.items() if p not in seen]
     if gone:
         with db.tx() as c:

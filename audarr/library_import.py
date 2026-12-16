@@ -200,6 +200,11 @@ def _signature(plan):
 
 
 def adopt_album(plan):
+    with library._scan_lock:
+        return _adopt_album(plan)
+
+
+def _adopt_album(plan):
     with _adopt_lock:
         if not isinstance(plan,dict) or not isinstance(plan.get('signature'),str) or not hmac.compare_digest(plan['signature'],_signature(plan)):
             raise ValueError('The import plan changed; review the edition again')

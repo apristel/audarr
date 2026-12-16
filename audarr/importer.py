@@ -289,6 +289,13 @@ def validate_file_matches(album_id, source, mappings, selection=None):
 
 def import_album(album_id, source, release_title='', force=False, mode=None, download_id=None, selected_tracks=None,
                  file_matches=None):
+    """Import without racing a library scan over the same files."""
+    with library._scan_lock:
+        return _import_album(album_id, source, release_title, force, mode, download_id, selected_tracks, file_matches)
+
+
+def _import_album(album_id, source, release_title='', force=False, mode=None, download_id=None, selected_tracks=None,
+                  file_matches=None):
     """Returns a dict summary; raises ImportBlocked with a human reason when it refuses."""
     al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
     if not al:

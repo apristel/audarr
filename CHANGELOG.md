@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.25] — 2026-12-15
+
+- **More reliable library scans.** Refreshing an artist while downloads are importing no longer races to register the same file. Repeated scans and overlapping album folders are handled safely, and files belonging to another artist remain untouched.
+
+### Upgrade
+
+Back up your configuration before updating. Docker users can pull `ghcr.io/apristel/audarr:0.9.25` or `:latest` and recreate the container with the same mounts. Windows installations on 0.9.11 or later can use the in-app update; older versions need one manual installer run over the existing installation.
+
 ## [0.9.24] — 2026-12-15
 
 - **Choose artist images.** Upload a JPEG, PNG or WebP image or preview a public image URL on an artist page. Custom artist images take priority over automatic artwork and are included in Audarr configuration backups.
