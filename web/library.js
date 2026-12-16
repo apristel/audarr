@@ -645,7 +645,7 @@ page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
   const groups = {};
   a.albums.forEach(al => { const g = al.album_type + (al.secondary_types.length ? ' · ' + al.secondary_types.join(', ') : ''); (groups[g] = groups[g] || []).push(al); });
   const order = Object.keys(groups).sort((x, y) => (x === 'Album' ? -1 : y === 'Album' ? 1 : x.localeCompare(y)));
-  el.innerHTML = '<div class="toolbar">' + tbtn('ar-songs', 'disc', 'Choose songs') + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + tbtn('ar-rename', 'folder', 'Organize') +
+  el.innerHTML = '<div class="toolbar">' + tbtn('ar-add-album', 'disc', 'Add an album') + tbtn('ar-songs', 'disc', 'Choose songs') + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + tbtn('ar-rename', 'folder', 'Organize') +
     '<span class="sep"></span>' + tbtn('ar-monevery', artistAlbumsMonitored(a) ? 'bookmarkf' : 'bookmark', artistAlbumsMonitored(a) ? 'Unmonitor all albums' : 'Monitor all albums', 'aria-pressed="'+artistAlbumsMonitored(a)+'" '+(!a.albums.length?'disabled':'')+' title="Change monitoring for every album; existing files and active transfers are kept"') + tbtn('ar-artwork', 'edit', 'Change image') + tbtn('ar-edit', 'edit', 'Edit') + tbtn('ar-delete', 'trash', 'Delete') + '<span class="grow"></span>' +
     tbtn('ar-expand', 'chevd', 'Expand all') + tbtn('ar-collapse', 'chevron', 'Collapse all') + '</div>' +
     '<div class="hero"><div class="bg" style="background-image:url(' + B + '/api/v1/mediacover/artist/' + a.id + '?v=' + (window._artistArtworkRevision || 0) + ')"></div><div class="in">' +
@@ -699,6 +699,29 @@ ACT['ar-expand'] = () => { store('groupsClosed', {}); $$('.albumgroup').forEach(
 ACT['ar-collapse'] = () => { const o = {}; $$('.albumgroup').forEach(x => { o[x.dataset.g] = true; x.classList.add('closed'); }); store('groupsClosed', o); };
 ACT['ar-mon'] = async () => { const a = window._artist; await PUT('/artist/' + a.id, { monitored: !a.monitored }); toast(a.name + (a.monitored ? ' unmonitored' : ' monitored')); refreshPage(); };
 ACT['ar-refresh'] = b => { b.classList.add('spin'); return command('RefreshArtist', { artist_id: window._artist.id }, 'Refresh ' + window._artist.name); };
+ACT['ar-add-album'] = async () => {
+  const artist = window._artist;
+  const m = modal('Add an album', '<p>Find an album, live recording, soundtrack or other release by '+esc(artist.name)+'. Your metadata profile stays the same. Adding an album does not start a download.</p><label for="extra-album-filter">Search this artist’s releases</label><input id="extra-album-filter" type="search" placeholder="Album title" style="width:100%;margin:8px 0 14px"><div id="extra-album-results" aria-live="polite">Loading releases from MusicBrainz…</div>');
+  const results = $('#extra-album-results', m), filter = $('#extra-album-filter', m);
+  try {
+    const albums = await GET('/artist/' + artist.id + '/available-albums');
+    if (!m.isConnected) return;
+    function render() {
+      const term = filter.value.trim().toLowerCase();
+      const matches = albums.filter(x => (x.title+' '+(x.disambiguation||'')).toLowerCase().includes(term));
+      results.innerHTML = matches.length ? matches.map(x => '<div class="row" style="justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--border)"><div><b>'+esc(x.title)+'</b>'+(x.disambiguation?' <span class="muted">('+esc(x.disambiguation)+')</span>':'')+'<div class="muted small">'+esc([x.release_date, x.album_type].concat(x.secondary_types||[]).filter(Boolean).join(' · '))+'</div></div>'+(x.library_id?'<span class="muted small">In library</span>':'<button class="btn sm" data-pick-album="'+esc(x.mbid)+'">Add album</button>')+'</div>').join('') : '<p class="muted">No releases match that title.</p>';
+    }
+    filter.addEventListener('input', render); render();
+    results.addEventListener('click', async e => {
+      const button = e.target.closest('[data-pick-album]'); if (!button) return;
+      button.disabled = true; button.textContent = 'Adding…';
+      try {
+        await POST('/artist/'+artist.id+'/available-albums', {mbid:button.dataset.pickAlbum});
+        closeModal(m); toast('Album added. Choose it to search for music.'); await refreshPage();
+      } catch (error) { button.disabled = false; button.textContent = 'Add album'; toast(error.message || 'Could not add album', 'err'); }
+    });
+  } catch (error) { if (m.isConnected) results.textContent = 'Could not load releases: '+(error.message || 'Please try again.'); }
+};
 ACT['ar-search'] = () => command('ArtistSearch', { artist_id: window._artist.id }, 'Search ' + window._artist.name);
 function artistAlbumsMonitored(artist) { return !!artist.albums.length && artist.albums.every(album => !!album.monitored); }
 ACT['ar-monevery'] = async button => {

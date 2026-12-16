@@ -58,6 +58,10 @@ To put the cover inside the audio files, check **Embed artwork in existing track
 
 Embedding runs in the background and reports every file as updated, already embedded, unsupported or failed. Existing titles and decoded audio are preserved; files are checked before replacement. A locked or unwritable file reports a failure for retry. A private copy requires enough free space for the largest file being updated. New imports are not automatically retagged by this one-time action.
 
+## Add an individual album
+
+On an artist page, choose **Add an album**, search the artist's releases and select **Add album**. This keeps the chosen release in Audarr even if its type is outside the artist's metadata profile. It starts unmonitored and does not trigger a download; open the album to search for a release when you're ready. The artist's metadata profile stays unchanged.
+
 ## Existing albums and compilations
 
 Open **Library → Library Import**. Artist folders are matched to artists; folders
