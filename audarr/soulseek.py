@@ -385,6 +385,48 @@ def _transfer_message(t):
     return 'The peer rejected this transfer. Choose another source.'
 
 
+def _clear_replaced_rejections(loose, transfers):
+    """Only forget an unbatched rejection tied to a superseded Audarr request."""
+    if not loose or not config.get('download')['remove_completed']:
+        return
+    owned = {t.get('id') for t in transfers.values()}
+    for t in loose:
+        if (not t.get('id') or t['id'] in owned or t.get('batchId') or t.get('nextAttemptAt')
+                or t.get('state') != 'Completed, Rejected' or t.get('bytesTransferred') != 0
+                or not all(_identity(t)) or sum(_identity(x) == _identity(t) for x in loose) != 1):
+            continue
+        try:
+            when = datetime.datetime.fromisoformat(t['requestedAt'])
+            if not when.tzinfo:
+                when = when.replace(tzinfo=datetime.timezone.utc)
+            stamp = when.timestamp()
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        candidates = db.q("""SELECT id,status,guid,selected_tracks,updated FROM downloads
+            WHERE download_id LIKE 'soulseek:%' AND size=? AND added<=? AND updated>=?""",
+            (t['size'], stamp+2, stamp-2))
+        matching = [r for r in candidates if _identity(db.jload(r['guid'], {})) == _identity(t)]
+        if not matching or any(r['status'] != 'removed' for r in matching):
+            continue
+        selections = [db.jload(r['selected_tracks'], []) for r in matching]
+        if any(len(s) != 1 for s in selections):
+            continue
+        ids = {s[0].get('id') for s in selections}
+        if len(ids) != 1 or not next(iter(ids)):
+            continue
+        newer = db.q("""SELECT guid,selected_tracks,download_id FROM downloads WHERE id>?
+            AND status IN ('queued','downloading','completed','importing','imported')
+            AND (download_id LIKE 'soulseek:%' OR download_id LIKE 'plugin:%')""",
+            (max(r['id'] for r in matching),))
+        if any([x.get('id') for x in db.jload(r['selected_tracks'], [])] == list(ids)
+               and (r['download_id'].startswith('plugin:') or db.jload(r['guid'], {}).get('username') != t['username'])
+               for r in newer):
+            try:
+                _forget(t)
+            except Exception as error:
+                logging.warning('Deferred rejected transfer cleanup: %s', error)
+
+
 def _reconcile(transfers):
     # Include previous versions' terminal records and retry cleanup after outages.
     for identifier,t in transfers.items():
@@ -441,6 +483,7 @@ def check_downloads():
                 for t in batch.get('transfers',[]):
                     if t.get('batchId')==key:transfers[key]=t
         _reconcile(transfers)
+        _clear_replaced_rejections(loose, transfers)
         for d in rows:
             identifier=d['download_id'].split(':',1)[1];transfer=transfers.get(identifier)
             if d['status']=='importing' and d.get('file_matches'):

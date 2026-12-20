@@ -776,3 +776,5 @@ span.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid 
 .dl-flow li > span { display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); border-radius:50%; flex:0 0 30px; height:30px; font-weight:700; }
 .dl-flow li b { display:block; margin-bottom:4px; }
 .dl-note { display:inline-block; margin:3px 20px 3px 0; }
+.history-sort { font:inherit; color:inherit; letter-spacing:inherit; text-transform:inherit; background:none; border:0; padding:5px 0; white-space:nowrap; cursor:pointer; }
+.history-sort:hover, th[aria-sort=ascending] .history-sort, th[aria-sort=descending] .history-sort { color:var(--accent); }

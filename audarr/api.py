@@ -1875,9 +1875,19 @@ def history(h, q, b):
     if q.get('artistId'):
         where.append('h.artist_id=?'); args.append(_int(q['artistId']))
     w = ('WHERE ' + ' AND '.join(where)) if where else ''
+    columns = {'date':'h.date', 'artist':'ar.name COLLATE NOCASE', 'album':'al.title COLLATE NOCASE',
+               'event':'h.event COLLATE NOCASE', 'source':'h.source_title COLLATE NOCASE', 'quality':'h.quality'}
+    key = q.get('sort', 'date')
+    column = columns.get(key, 'h.date')
+    direction = 'ASC' if q.get('direction') == 'asc' else 'DESC'
+    order_args = []
+    if key == 'quality':
+        column = 'CASE h.quality ' + ' '.join('WHEN ? THEN ?' for _ in quality.QUALITIES) + ' ELSE -1 END'
+        order_args = [v for ident, _, _, rank in quality.QUALITIES for v in (ident, rank)]
+    order = column + ' ' + direction + ', h.date DESC, h.id DESC'
     rows = db.q('''SELECT h.*, ar.name artist_name, al.title album_title FROM history h
                    LEFT JOIN artists ar ON ar.id=h.artist_id LEFT JOIN albums al ON al.id=h.album_id %s
-                   ORDER BY h.date DESC LIMIT ? OFFSET ?''' % w, args + [size, (page - 1) * size])
+                   ORDER BY %s LIMIT ? OFFSET ?''' % (w, order), args + order_args + [size, (page - 1) * size])
     for r in rows:
         r['data'] = db.jload(r['data'], {})
         r['quality_title'] = quality.title(r['quality']) if r.get('quality') else None

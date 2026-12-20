@@ -12,3 +12,13 @@ test('saved search evidence escapes indexer metadata and shows the checked pages
  const html=fixture().historySearchDetails({results:12,rejected_releases:[{title:'<script>bad</script>',indexer:'<img>',rejections:['wrong <artist>']}],attempts:[{indexer:'<img>',type:'search',artist:'Artist',album:'Album',offset:100,returned:100}]});
  assert.match(html,/1 of 12/);assert.match(html,/offset 100/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>|<img>/);
 });
+test('history sorting toggles and resets pagination without changing the event filter',()=>{
+ const ctx=fixture();ctx.refreshPage=()=>{};
+ vm.runInContext("histPage=3;histEvent='grabbed'",ctx);
+ ctx.ACT['h-sort']({dataset:{key:'artist'}});
+ assert.equal(vm.runInContext('[histPage,histEvent,histSort,histDir].join()',ctx),'1,grabbed,artist,asc');
+ assert.match(ctx.historyTable([]),/aria-sort="ascending"/);
+ ctx.ACT['h-sort']({dataset:{key:'artist'}});
+ assert.equal(vm.runInContext('histDir',ctx),'desc');
+ assert.doesNotMatch(ctx.historyTable([],true),/h-sort/);
+});

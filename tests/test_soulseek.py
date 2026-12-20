@@ -152,6 +152,25 @@ class Soulseek(unittest.TestCase):
         with self.assertRaises(ValueError):soulseek.queue_batch([item])
         self.assertEqual(len(search.queue()),1)
 
+    def test_only_clear_unique_zero_byte_rejections_after_replacement(self):
+        import datetime
+        did=self.queue()
+        config.get('download')['remove_completed']=True
+        db.update('downloads',did,{'status':'blocked','status_message':'Completed, Rejected'})
+        t=dict(id='old',state='Completed, Rejected',bytesTransferred=0,username='peer',
+               filename=r'Music\Artist\Album\01 Song.flac',size=7,
+               requestedAt=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        with patch.object(soulseek,'_forget') as forget:
+            soulseek._clear_replaced_rejections([t],{})
+            soulseek.queue_batch([{'track_id':self.t,'token':self.token(username='new'),'replace_id':did}])
+            for changes in [dict(bytesTransferred=1),dict(nextAttemptAt='later'),dict(username='other'),
+                            dict(size=8),dict(state='Completed, Succeeded'),dict(requestedAt='2001-01-01')]:
+                soulseek._clear_replaced_rejections([dict(t,**changes)],{})
+            soulseek._clear_replaced_rejections([t,dict(t,id='other')],{})
+            forget.assert_not_called()
+            soulseek._clear_replaced_rejections([t],{})
+            forget.assert_called_once_with(t)
+
     def test_restart_recovery_requires_unique_identity_and_nearby_restart(self):
         did=self.queue()
         d=db.q1('SELECT * FROM downloads')

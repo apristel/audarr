@@ -114,7 +114,14 @@ function historySearchDetails(d) {
     (attempts.length?'<details><summary class="small">Queries and pages checked</summary><ul>'+attempts.map(a=>'<li class="small">'+esc(a.indexer||'')+' · '+esc(a.type==='music'?'Music search':'Text search')+' · '+esc(a.artist||'')+' / '+esc(a.album||'')+' · offset '+Number(a.offset||0)+(a.error?' · '+esc(a.error):' · '+Number(a.returned||0)+' results')+'</li>').join('')+'</ul></details>':'')+'</details>';
 }
 function historyTable(rows, compact) {
-  return '<div class="tablewrap"><table class="t"><thead><tr><th>Event</th>' + (compact ? '' : '<th>Artist</th><th>Album</th>') + '<th>Source</th><th>Quality</th><th>Date</th></tr></thead><tbody>' +
+  const headers = (compact ? ['Event','Source','Quality','Date'] : ['Event','Artist','Album','Source','Quality','Date']).map(label => {
+    if (compact) return '<th>' + label + '</th>';
+    const key = label.toLowerCase(), active = key === histSort;
+    const direction = active ? (histDir === 'asc' ? 'ascending' : 'descending') : 'none';
+    return '<th aria-sort="' + direction + '"><button type="button" class="history-sort" data-act="h-sort" data-key="' + key + '">' +
+      label + '<span aria-hidden="true">' + (active ? (histDir === 'asc' ? ' ↑' : ' ↓') : ' ↕') + '</span></button></th>';
+  }).join('');
+  return '<div class="tablewrap"><table class="t"><thead><tr>' + headers + '</tr></thead><tbody>' +
     rows.map(r => {
       const d = r.data || {}, ev = r.event==='searchFailed' ? (d.limited||d.errors?.length ? ['warn','Search incomplete'] : d.results>0 ? ['warn','No suitable release'] : EVENTS.searchFailed) : EVENTS[r.event] || ['', r.event];
       const detail = (r.event==='searchFailed' && d.results>0 && !d.rejected_releases ? Number(d.results)+' result'+(d.results===1?'':'s')+' rejected. Reported reason: ' : '') + (d.reason || (r.event === 'imported' ? (d.files + ' files → ' + (d.folder || '')) : r.event === 'grabbed' ? ('from ' + (d.indexer || '?') + ' via ' + (d.client || '?')) : ''));
@@ -122,9 +129,16 @@ function historyTable(rows, compact) {
         '<td style="word-break:break-word"><div class="small">' + esc(r.source_title || '') + '</div>' + (detail ? '<div class="small muted mono" style="overflow-wrap:anywhere">' + esc(detail) + '</div>' : '') + (r.event==='searchFailed'?historySearchDetails(d):'') + '</td><td>' + qpill(r.quality, r.quality_title) + '</td><td class="nowrap small" title="' + new Date(r.date * 1000).toLocaleString() + '">' + ago(r.date) + '</td></tr>';
     }).join('') + '</tbody></table></div>';
 }
-let histPage = 1, histEvent = '';
+let histPage = 1, histEvent = '', histSort = 'date', histDir = 'desc';
+ACT['h-sort'] = button => {
+  const key = button.dataset.key;
+  histDir = key === histSort ? (histDir === 'asc' ? 'desc' : 'asc') : (['date','quality'].includes(key) ? 'desc' : 'asc');
+  histSort = key;
+  histPage = 1;
+  refreshPage();
+};
 page(/^\/activity\/history$/, async (m, el) => {
-  const r = await GET('/history?page=' + histPage + '&pageSize=50' + (histEvent ? '&event=' + histEvent : ''));
+  const r = await GET('/history?page=' + histPage + '&pageSize=50&sort=' + histSort + '&direction=' + histDir + (histEvent ? '&event=' + histEvent : ''));
   if (!acceptPageData(el, r)) return;
   const pages = Math.max(1, Math.ceil(r.total / 50));
   el.innerHTML = '<div class="toolbar">' + tbtn('h-refresh', 'refresh', 'Refresh') + '<span class="grow"></span><select id="hev" style="width:auto"><option value="">All events</option>' +

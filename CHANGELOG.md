@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.39] — 2026-12-20
+
+- Sort Activity history by any column across all pages. Click again to reverse the order.
+- Remove completed now also clears uniquely matched zero-byte Soulseek rejections that lost their batch ID after a replacement was queued. Partial transfers and ambiguous matches stay untouched.
+- Includes the Download flow panel and explicit Soulseek title confirmation fix.
+
 ## [0.9.38] — 2026-12-20
 
 - Download Clients now shows the automatic album search order, selected clients, skipped sources and manual providers, with a shortcut to Search settings.
