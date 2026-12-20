@@ -739,3 +739,31 @@ span.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid 
 
 .mixtape-start{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:24px 0}.mixtape-start h2{margin:0 0 8px}.mixtape-start p{margin:0}.mixtape-suggestions{margin-bottom:24px}.mixtape-suggestions>summary{cursor:pointer;padding:12px 0;color:var(--muted)}.mix-picker-filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;margin-bottom:16px}.mix-picker-filters label{display:flex;flex-direction:column;gap:6px;font-size:12px}.mix-picker-filters input,.mix-picker-filters select{width:100%;min-width:0}.mix-picker-rows{max-height:45vh;overflow:auto;min-height:130px;margin:12px 0}.mix-picker-song{display:flex;align-items:center;gap:12px;padding:12px 8px;border-bottom:1px solid var(--border);cursor:pointer}.mix-picker-song:has(input:checked){background:rgba(62,190,140,.09)}.mix-picker-song:has(input:disabled){opacity:.5}.mix-picker-song>span:first-of-type{flex:1;min-width:0}.mix-picker-song b,.mix-picker-song small{display:block;overflow-wrap:anywhere}.mix-picker-song small{color:var(--muted);margin-top:4px}.mix-picker-song input{flex:none;width:18px;height:18px}@media(max-width:600px){.mix-picker-filters{grid-template-columns:1fr 1fr}.mix-picker-filters label:first-child{grid-column:1/-1}.mixtape-start{align-items:flex-start;flex-direction:column}}
 .help-page{max-width:1100px}.help-page>input{max-width:480px;margin:10px 0 24px}.help-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}.help-card{display:flex;flex-direction:column;gap:18px;text-decoration:none;transition:transform .15s,border-color .15s}.help-card:hover{transform:translateY(-2px);border-color:var(--accent)}.help-card span{color:var(--muted);font-size:13px}.help-article{max-width:920px;margin-top:20px;line-height:1.7}.help-article h2{margin-top:2em}.help-article pre{overflow:auto;white-space:pre-wrap}.help-article p,.help-article li{overflow-wrap:anywhere}
+
+/* The download client picker uses the same button geometry for every provider. */
+.client-picker .client-choices {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:1fr; gap:10px;
+}
+.client-picker .client-choice {
+  display:grid; grid-template-columns:40px minmax(0,1fr) 16px; gap:13px; align-items:center;
+  width:100%; min-width:0; min-height:78px; padding:14px; text-align:left; font:inherit;
+  background:var(--bg2); color:var(--text); border:1px solid var(--line); border-radius:10px;
+}
+.client-picker .client-mark {
+  display:grid; place-items:center; width:40px; height:40px; border-radius:10px;
+  color:var(--accent); background:var(--accent-soft); font-size:15px; font-weight:700;
+}
+.client-picker [data-group="usenet"] .client-mark { color:var(--blue); background:rgba(60,143,220,.14); }
+.client-picker [data-group="peer"] .client-mark { color:var(--purple); background:rgba(154,123,230,.14); }
+.client-picker .client-copy { display:grid; gap:4px; line-height:1.25; overflow-wrap:anywhere; }
+.client-picker .client-copy b { margin:0; font-size:15px; font-weight:600; }
+.client-picker .client-copy span { font-size:12px; color:var(--muted); }
+.client-picker .client-next { display:flex; color:var(--muted); }
+.client-picker .client-choice:hover,.client-picker .client-choice:focus-visible { border-color:var(--accent); background:var(--panel2); }
+.client-picker .client-choice:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.client-picker .client-choice:hover .client-next { color:var(--accent); }
+@media(max-width:620px) {
+  .client-picker .client-choices { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .client-picker .client-choice { min-height:62px; padding:10px 12px; gap:10px; }
+  .client-picker.modal > .body { padding:12px; }
+}

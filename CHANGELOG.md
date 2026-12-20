@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.36] — 2026-12-20
+
+- The Add download client dialog now uses eight aligned buttons with consistent names, type labels and keyboard focus. The layout switches to a single column on phones.
+- Includes YouTube in Find another source when available, slskd restart recovery, and the new torrent clients and slot controls.
+
 ## [0.9.35] — 2026-12-20
 
 - **Activity → Find another source** offers YouTube when the provider is installed and enabled. Search for a recording or paste a video link. Works for one song or multiple rejected Soulseek requests. A request is replaced only when its new download is successfully queued.

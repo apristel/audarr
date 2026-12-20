@@ -242,7 +242,24 @@ ACT['dc-edit'] = b => {
     const d = m.querySelector('[data-del]'); if (d) d.onclick = async () => { await DEL('/downloadclient/' + x.id); closeModal(m); refreshPage(); };
   };
   if (x) return pick(x.kind);
-  const m = modal('Add download client', '<div class="cards"><div class="card" data-k="nzbget"><b>NZBGet</b><span class="small muted">JSON-RPC</span></div><div class="card" data-k="sabnzbd"><b>SABnzbd</b><span class="small muted">API key</span></div><div class="card" data-k="qbittorrent"><b>qBittorrent</b><span class="small muted">Torrent client</span></div>' + Object.entries(rpcClients).map(([key,[label]])=>'<button type="button" class="card" data-k="'+key+'"><b>'+label+'</b><span class="small muted">Torrent client</span></button>').join('')+'<button type="button" class="card" data-k="soulseek"><b>Soulseek (slskd)</b><span class="small muted">Find and download songs from peers</span></button></div>');
+  const options = [
+    ['nzbget','NZ','Usenet','usenet'],
+    ['sabnzbd','SAB','Usenet','usenet'],
+    ['qbittorrent','qB','Torrent','torrent'],
+    ['transmission','Tr','Torrent','torrent'],
+    ['deluge','De','Torrent','torrent'],
+    ['rtorrent','rT','Torrent','torrent'],
+    ['aria2','a2','Torrent','torrent'],
+    ['soulseek','Sl','Peer-to-peer','peer']
+  ];
+  const cards = options.map(([key,mark,description,group]) => {
+    const name = key==='soulseek'?'Soulseek (slskd)':clientName(key);
+    return '<button type="button" class="card client-choice" data-k="'+key+'" data-group="'+group+'">' +
+      '<span class="client-mark" aria-hidden="true">'+mark+'</span>' +
+      '<span class="client-copy"><b>'+name+'</b><span>'+description+'</span></span>' +
+      '<span class="client-next" aria-hidden="true">'+icon('chevron',16)+'</span></button>';
+  });
+  const m = modal('Add download client', '<div class="client-choices">'+cards.join('')+'</div>', {cls:'client-picker'});
   $$('.card', m).forEach(c => c.onclick = () => { closeModal(m); pick(c.dataset.k); });
 };
 ACT['dc-test'] = async b => {
