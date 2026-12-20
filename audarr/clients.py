@@ -112,7 +112,11 @@ class SABnzbd:
         p = dict(params, apikey=self.s.get('api_key', ''), output='json')
         r = http('%s?%s' % (self.base, urllib.parse.urlencode(p)), data=data, headers=headers, timeout=60)
         if isinstance(r, dict) and r.get('status') is False:
-            raise HttpError('SABnzbd: %s' % r.get('error'))
+            # Finished jobs have already left the queue (SABnzbd 5.1).
+            if (params.get('mode') == 'queue' and params.get('name') == 'delete'
+                    and r.get('nzo_ids') == [] and not r.get('error')):
+                return r
+            raise HttpError('SABnzbd: %s' % (r.get('error') or 'request refused'))
         return r
 
     def test(self):

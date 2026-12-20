@@ -69,7 +69,7 @@ function playerLoad(index) {
   const artist=track.artist||album.artist,albumTitle=track.album||album.title,albumId=track.album_id||album.id;
   $('#player-album',root).textContent = artist+' · '+albumTitle;
   $('#player-state',root).textContent = 'Loading…';
-  const cover = $('#player-cover',root); cover.style.visibility = 'visible'; cover.src = B+'/api/v1/mediacover/album/'+albumId;
+  const cover = $('#player-cover',root); cover.style.visibility = 'visible'; cover.src = B+'/api/v1/mediacover/album/'+albumId+'?art=2';
   $('#player-prev',root).disabled = false;
   $('#player-next',root).disabled = index+1 >= PLAYER.tracks.length;
   audio.src = B+'/api/v1/playback/track/'+track.id+'/stream';

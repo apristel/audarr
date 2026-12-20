@@ -960,6 +960,12 @@ def _artist_add_settings(b, default_search=True):
             'none' if picking else b.get('monitor_new', 'all'))
 
 
+@route('POST', '/collection/album')
+def collection_album(h, q, b):
+    from . import library_import
+    return library_import.collection_album(b)
+
+
 @route('POST', '/artist')
 def artist_add(h, q, b):
     need(b, 'mbid', 'root_folder_id', 'quality_profile_id', 'metadata_profile_id')
@@ -2496,6 +2502,8 @@ def cover_album(h, q, b, alid):
     if not al:
         raise ApiError(404, 'album not found')
     from . import artwork
+    if q.get('mbid') and q['mbid'] != al['mbid']:
+        raise ApiError(404, 'album has changed')
     custom = artwork.path(al)
     if os.path.isfile(custom):
         return _img(custom)
@@ -2542,7 +2550,7 @@ def _img(p):
     with open(p, 'rb') as f:
         data = f.read()
         mime = 'image/png' if data.startswith(b'\x89PNG\r\n\x1a\n') else 'image/jpeg'
-        return (data, mime, {'Cache-Control': 'public, max-age=604800'})
+        return (data, mime, {'Cache-Control': 'private, no-cache'})
 
 
 # ================================================================== server

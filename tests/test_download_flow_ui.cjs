@@ -399,3 +399,18 @@ test('closing batch review during lookup cannot add artists',async()=>{
   const m=f.top();f.ctx.closeModal(m);finish([{name:'Example',mbid:'artist'}]);await settle();
   await f.ctx.$('#yt-batch-add',m).onclick();assert.equal(added.length,0);
 });
+
+test('direct Soulseek review finds sources and queues only ready tracks on confirmation',async()=>{
+  const f=fixture(); f.ctx.GET=async()=>({available:true});
+  f.ctx.POST=async(url,body)=>{
+    f.requests.push({url,body});
+    if(url.endsWith('/batch'))return {queued:[{track_id:1}]};
+    return {candidates:body.track_id===1?[{title:'One',token:'one',suggested:true}]:[]};
+  };
+  await f.ctx.soulseekBatch(songs.map(song=>({song})),{autoFind:true});await settle();
+  const m=f.top();assert.ok(f.requests.every(r=>r.url==='/soulseek/search'));
+  assert.equal(f.ctx.$('#batch-download',m).disabled,false);
+  await f.ctx.$('#batch-download',m).onclick();
+  assert.deepEqual(Array.from(f.requests.at(-1).body.items,x=>x.track_id),[1]);
+  assert.equal(f.count(),1);
+});

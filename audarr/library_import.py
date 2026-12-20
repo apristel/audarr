@@ -253,3 +253,56 @@ def _adopt_album(plan):
             if facts(path)['fingerprint'] != plan['fingerprint']: raise ValueError('The folder changed during import; review it again')
         library.link_tracks(alid)
         return {'artist_id': aid, 'album_id': alid, 'files': len(f['files'])}
+
+
+def collection_album(body):
+    """Add one MusicBrainz release to a local, explicitly curated collection."""
+    name = str(body.get('collection') or '').strip()
+    if not name or len(name) > 100 or naming.clean_component(name) != name:
+        raise ValueError('Use a valid folder name of up to 100 characters')
+    kind, ident = _reference(body.get('reference'), body.get('kind', 'release-group'))
+    if kind not in ('release', 'release-group'):
+        raise ValueError('Enter a MusicBrainz release or release-group link or ID')
+    root = library.root_folder(body.get('root_folder_id'))
+    quality = library.quality_profile(body.get('quality_profile_id'))
+    profile = library.metadata_profile(body.get('metadata_profile_id'))
+    if not root or not quality or not profile:
+        raise ValueError('Select a library root and profiles')
+    if kind == 'release-group':
+        edition = metadata.pick_release(metadata.releases(ident))
+        if not edition:
+            raise ValueError('No edition found for this release group')
+        release = _release(edition['mbid'])
+        if release['rg_mbid'] != ident:
+            raise ValueError('Unexpected release group')
+    else:
+        release = _release(ident)
+    tracks = metadata.tracklist(release['release_mbid'])
+    if not tracks:
+        raise ValueError('MusicBrainz has no tracks for this edition')
+    key = 'collection-' + uuid.uuid5(uuid.NAMESPACE_URL, name.casefold()).hex
+    folder = os.path.join(root['path'], name)
+    with db.tx() as c:
+        artist = c.execute('SELECT * FROM artists WHERE mbid=?', (key,)).fetchone()
+        if artist:
+            if artist['root_folder_id'] != root['id']:
+                raise ValueError('Choose the original root for this collection')
+            aid = artist['id']
+        else:
+            if os.path.lexists(folder) or c.execute('SELECT 1 FROM artists WHERE path=? COLLATE NOCASE', (folder,)).fetchone():
+                raise ValueError('A folder or artist already uses that name')
+            aid = c.execute("""INSERT INTO artists(mbid,name,sort_name,artist_type,path,root_folder_id,
+                quality_profile_id,metadata_profile_id,monitored,monitor_new,added,status)
+                VALUES(?,?,?,'Collection',?,?,?,?,0,'none',?,'ok')""",
+                (key, name, name, folder, root['id'], quality['id'], profile['id'], db.now())).lastrowid
+        if c.execute('SELECT 1 FROM albums WHERE artist_id=? AND mbid=?',(aid, release['rg_mbid'])).fetchone():
+            raise ValueError('This album is already in the collection')
+        alid = c.execute("""INSERT INTO albums(artist_id,mbid,title,album_type,secondary_types,release_date,
+            artist_credit,monitored,pinned,added,cover_url,release_mbid,track_count)
+            VALUES(?,?,?,?,?,?,?,0,1,?,?,?,?)""",
+            (aid, release['rg_mbid'], release['title'], release['album_type'], db.json_dumps(release['secondary_types']),
+             release['date'], release['artist_credit'], db.now(), metadata.cover_url(release['rg_mbid']),
+             release['release_mbid'], len(tracks))).lastrowid
+        c.executemany('INSERT INTO tracks(album_id,mbid,medium,number,title,duration) VALUES(?,?,?,?,?,?)',
+                      [(alid, t['mbid'], t['medium'], t['number'], t['title'], t['duration']) for t in tracks])
+    return {'artist_id': aid, 'album_id': alid, 'title': release['title'], 'tracks': len(tracks)}

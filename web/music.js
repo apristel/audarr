@@ -19,7 +19,7 @@ function chooseSongs(songs, title, options) {
       'Select the songs you want, then find available releases. Nothing downloads until you choose a release. This does not turn on monitoring.') + '</p>' +
     '<input type="search" id="songfilter" placeholder="Filter songs or albums" aria-label="Filter songs or albums">' +
     '<div class="row wrap" style="margin:12px 0">' + (options.single ? '' : '<button class="btn sm" id="songs-all">Select visible</button><button class="btn sm" id="songs-missing">Select missing songs</button><button class="btn sm" id="songs-clear">Clear selection</button>') + '<span id="songcount" role="status"></span></div><div id="songrows"></div>',
-    {cls:'xwide', onClose:options.onDone, footer:'<button class="btn" id="songs-back">' + (options.onBack ? esc(options.backLabel || 'Back') : 'Cancel') + '</button><button class="btn" id="songs-plugin" hidden disabled>YouTube fallback…</button><button class="btn" id="songs-soulseek" hidden disabled>Soulseek…</button><button class="btn primary" id="songs-review" disabled>Find releases</button>'});
+    {cls:'xwide', onClose:options.onDone, footer:'<button class="btn" id="songs-back">' + (options.onBack ? esc(options.backLabel || 'Back') : 'Cancel') + '</button><button class="btn" id="songs-plugin" hidden disabled>Find on YouTube</button><button class="btn" id="songs-soulseek" hidden disabled>Find on Soulseek</button><button class="btn primary" id="songs-review" disabled>Find releases</button>'});
   $('#songfilter', m).value = options.filter || '';
   const state = () => ({selectedIds:[...selected],filter:$('#songfilter', m).value,queued});
   const visible = () => {
@@ -70,10 +70,10 @@ function chooseSongs(songs, title, options) {
     $('#songs-plugin',m).hidden = !providers.some(p => p.id === 'youtube' && p.available);
   }).catch(() => {});
   $('#songs-plugin',m).onclick = () => {
-    if(selected.size) youtubePluginBatch(songs.filter(s=>selected.has(s.id)).map(song=>({song,url:song.youtube_url||''})),{onQueued:()=>closeModal(m)});
+    if(selected.size) youtubePluginBatch(songs.filter(s=>selected.has(s.id)).map(song=>({song,url:song.youtube_url||''})),{autoFind:true,onQueued:()=>closeModal(m)});
   };
   if(!libraryOnly())GET('/soulseek').then(state=>{if(m.isConnected)$('#songs-soulseek',m).hidden=!state.available;}).catch(()=>{});
-  $('#songs-soulseek',m).onclick=()=>{if(selected.size)soulseekBatch(songs.filter(s=>selected.has(s.id)).map(song=>({song})),{onQueued:()=>closeModal(m)});};
+  $('#songs-soulseek',m).onclick=()=>{if(selected.size)soulseekBatch(songs.filter(s=>selected.has(s.id)).map(song=>({song})),{autoFind:true,onQueued:()=>closeModal(m)});};
 }
 
 async function reviewSongs(songs, options) {
@@ -356,7 +356,7 @@ function youtubeTracks(el, collection) {
   el.innerHTML = '<div class="row music-heading"><h2>' + esc(collection.title) + '</h2><span class="muted small">Updated ' + esc(new Date(collection.updated * 1000).toLocaleString()) + '</span><button class="btn sm" id="yt-remove">Remove playlist</button></div>' +
     '<div class="row music-tools" aria-label="Browse collection" style="margin-bottom:12px"><button type="button" class="btn primary" data-yt-view="songs" aria-pressed="true">Songs</button><button type="button" class="btn" data-yt-view="artists" aria-pressed="false">Artists</button></div>' +
     '<div id="yt-songs"><p class="muted">' + (libraryOnly() ? 'Browse your songs, match them to your collection, or add artists. Library Only mode keeps downloads off.' : 'Select songs to match or review releases. Use Add artist to save an artist on its own.') + '</p>' +
-    '<div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-filter" placeholder="Filter songs or artists" aria-label="Filter songs or artists"><button class="btn" id="yt-pick">Select visible songs</button><button class="btn" id="yt-clear">Clear</button><button class="btn primary" id="yt-review" disabled>Review selected songs</button><button class="btn" id="yt-plugin" hidden disabled>YouTube fallback…</button><button class="btn" id="yt-soulseek" hidden disabled>Soulseek…</button></div><p id="yt-selected" role="status"></p><div id="yt-tracks"></div></div>' +
+    '<div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-filter" placeholder="Filter songs or artists" aria-label="Filter songs or artists"><button class="btn" id="yt-pick">Select visible songs</button><button class="btn" id="yt-clear">Clear</button><button class="btn primary" id="yt-review" disabled>Review selected songs</button><button class="btn" id="yt-plugin" hidden disabled>Find on YouTube</button><button class="btn" id="yt-soulseek" hidden disabled>Find on Soulseek</button></div><p id="yt-selected" role="status"></p><div id="yt-tracks"></div></div>' +
     '<div id="yt-artists" hidden><p class="muted">Add artists from this collection. Audarr loads their discographies with albums unmonitored.</p><div class="row music-tools" style="margin-bottom:12px"><input type="search" id="yt-artist-filter" placeholder="Filter artists" aria-label="Filter artists"><button class="btn" id="yt-artist-pick">Select visible</button><button class="btn" id="yt-artist-clear">Clear selection</button><button class="btn primary" id="yt-artist-review" disabled>Review selected artists</button></div><p id="yt-artist-count" role="status"></p><div id="yt-artist-list"></div></div>';
   const markArtist = artist => {
     const key = youtubeArtistKey(artist.name);
@@ -477,7 +477,7 @@ function youtubeTracks(el, collection) {
     const pending = [...selected].filter(i => !choices.has(i)).length;
     pluginButton.disabled=!selected.size;
     soulseekButton.disabled=!selected.size;
-    pluginButton.textContent='YouTube fallback…';
+    pluginButton.textContent='Find on YouTube';
     $('#yt-selected', el).textContent = selected.size + ' selected' + (pending ? ' · ' + pending + ' need matching. Continue to match them without leaving this playlist.' : selected.size ? (libraryOnly() ? ' · Matched in your library.' : ' · Ready to choose releases.') : ' · Select songs to get started.');
     $('#yt-review', el).disabled = !selected.size;
     $('#yt-review', el).textContent = pending ? 'Match selected songs' : libraryOnly() ? 'View matches' : 'Review selected songs';

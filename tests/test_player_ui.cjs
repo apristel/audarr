@@ -53,8 +53,8 @@ test('queue selections still work after a song ends while the queue is open',asy
 
 test('mixtapes update artwork and artist labels for each album without starting any download',async()=>{
   const f=fixture(),calls=[];f.ctx.POST=async(url,body)=>{calls.push(url);return {id:null,title:'Road mix',artist:'Mixtape',tracks:[{id:11,title:'First',artist:'Artist A',album:'Album A',album_id:20},{id:12,title:'Second',artist:'Artist B',album:'Album B',album_id:21}]};};
-  await f.ctx.playerStartMix([11,12],'Road mix');assert.equal(f.nodes['#player-album'].textContent,'Artist A · Album A');assert.match(f.nodes['#player-cover'].src,/album\/20$/);
-  f.audio.onended();assert.equal(f.nodes['#player-album'].textContent,'Artist B · Album B');assert.match(f.nodes['#player-cover'].src,/album\/21$/);assert.deepEqual(calls,['/playback/mixtape']);
+  await f.ctx.playerStartMix([11,12],'Road mix');assert.equal(f.nodes['#player-album'].textContent,'Artist A · Album A');assert.match(f.nodes['#player-cover'].src,/album\/20\?art=2$/);
+  f.audio.onended();assert.equal(f.nodes['#player-album'].textContent,'Artist B · Album B');assert.match(f.nodes['#player-cover'].src,/album\/21\?art=2$/);assert.deepEqual(calls,['/playback/mixtape']);
 });
 
 test('Stop invalidates a pending mixtape play request',async()=>{

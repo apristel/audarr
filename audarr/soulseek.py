@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import threading
@@ -85,51 +86,76 @@ def _offer(token,track_id):
     except (ValueError,KeyError,TypeError):raise ValueError('Soulseek source expired or changed; search again') from None
 
 
+def _peer_results(query):
+    sid=str(uuid.uuid4())
+    try:
+        # slskd forwards this to Soulseek.NET in milliseconds, despite older
+        # OpenAPI text describing seconds. Ten milliseconds silently loses peers.
+        _api('/searches',{'id':sid,'searchText':query,'searchTimeout':10000,'fileLimit':1000,'responseLimit':100})
+        for _ in range(11):
+            time.sleep(1)
+            state=_api('/searches/'+sid)
+            if state.get('isComplete') or any(x in str(state.get('state','')).lower() for x in ('completed','cancelled','errored')):break
+        responses=_api('/searches/'+sid+'/responses') or []
+        if isinstance(responses,dict):
+            if 'files' in responses:
+                responses=[responses]
+            else:
+                responses=responses.get('responses',list(responses.values()))
+        return [(sid,r) for r in (responses or [])]
+    finally:
+        try:_api('/searches/'+sid,method='DELETE')
+        except Exception:pass
+
+
+
 def find_sources(track_id):
     _allowed()
     track=db.q1('''SELECT t.*,ar.name artist,al.title album FROM tracks t JOIN albums al ON al.id=t.album_id
                     JOIN artists ar ON ar.id=al.artist_id WHERE t.id=?''',(track_id,))
     if not track:raise ValueError('Song no longer exists')
     if not _search_slots.acquire(blocking=False):raise ValueError('Soulseek searches are busy; try again shortly')
-    sid=str(uuid.uuid4())
     try:
-        # slskd forwards this to Soulseek.NET in milliseconds, despite older
-        # OpenAPI text describing seconds. Ten milliseconds silently loses peers.
-        _api('/searches',{'id':sid,'searchText':track['artist']+' '+track['title'],'searchTimeout':10000,'fileLimit':1000,'responseLimit':100})
-        for _ in range(11):
-            time.sleep(1)
-            state=_api('/searches/'+sid)
-            if state.get('isComplete') or any(x in str(state.get('state','')).lower() for x in ('completed','cancelled','errored')):break
-        responses=_api('/searches/'+sid+'/responses') or []
-        if isinstance(responses,dict):responses=responses.get('responses',[])
         candidates=[];seen=set()
-        for response in responses:
-            username=response.get('username') or ''
-            for file in response.get('files') or []:
-                filename=file.get('filename') or '';extension=os.path.splitext(filename)[1].lower();size=file.get('size') or 0
-                if file.get('isLocked') or extension not in config.get('media')['allowed_extensions'] or not 0<size<=512*1024*1024:continue
-                if not username or (username,filename) in seen:continue
-                seen.add((username,filename));attrs={str(a.get('type')):a.get('value') for a in file.get('attributes') or []}
-                searchable=norm(filename);stem=os.path.splitext(filename.replace('\\','/').rsplit('/',1)[-1])[0]
-                title_ok=norm(track['title']) in norm(stem);artist_ok=all(t in set(tokens(filename)) for t in tokens(track['artist']))
-                duration=attrs.get('Length') or file.get('length')
-                try:duration=float(duration) if duration is not None else None
-                except (ValueError,TypeError):duration=None
-                score=(50 if title_ok else 0)+(30 if artist_ok else 0)+(10 if response.get('hasFreeUploadSlot') else 0)
-                if not title_ok or not artist_ok:continue
-                if track.get('duration') and duration:score+=10 if abs(track['duration']-float(duration))<=8 else -35
-                offer={'track_id':track_id,'username':username,'filename':filename,'size':size,'search_id':sid,'expires':time.time()+3600}
-                def numeric(value):
-                    try:return int(value) if value is not None else None
-                    except (ValueError,TypeError):return None
-                qid=quality.from_file(extension,numeric(attrs.get('BitDepth') or file.get('bitDepth')),numeric(attrs.get('BitRate') or file.get('bitRate')),False,None)
-                candidates.append({'token':_sign(offer),'title':stem,'username':username,'size':size,'quality':quality.title(qid),
-                                   'duration':duration,'score':score,'suggested':score>=95,'quality_id':qid})
+        artist=track['artist']
+        title=track['title']
+        queries=[artist+' '+title]
+        # Simplify punctuation and edition/guest suffixes for peer indexes.
+        short=re.split(r'(?i)\s+(?:feat\.?|ft\.?|featuring)\s+|[([]',title)[0]
+        words=re.findall(r'[^\W_]+',short)
+        if words:
+            queries.append(artist+' '+' '.join(words))
+            queries.append(' '.join(words))
+        for query in dict.fromkeys(queries):
+            if candidates:break
+            for sid,response in _peer_results(query):
+                if not isinstance(response,dict):continue
+                username=response.get('username') or response.get('userName') or ''
+                for file in response.get('files') or []:
+                    filename=file.get('filename') or file.get('fileName') or '';extension=os.path.splitext(filename)[1].lower();size=file.get('size') or 0
+                    if file.get('isLocked') or extension not in config.get('media')['allowed_extensions'] or not 0<size<=512*1024*1024:continue
+                    if not username or (username,filename) in seen:continue
+                    seen.add((username,filename));attrs={str(a.get('type')):a.get('value') for a in file.get('attributes') or []}
+                    stem=os.path.splitext(filename.replace('\\','/').rsplit('/',1)[-1])[0]
+                    title_ok=bool(norm(title)) and norm(title) in norm(stem)
+                    artist_ok=bool(tokens(artist)) and set(tokens(artist)).issubset(tokens(filename))
+                    duration=attrs.get('Length') or attrs.get('1') or file.get('length')
+                    try:duration=float(duration) if duration is not None else None
+                    except (ValueError,TypeError):duration=None
+                    score=(50 if title_ok else 0)+(30 if artist_ok else 0)+(10 if response.get('hasFreeUploadSlot') else 0)
+                    if not artist_ok:continue
+                    if not title_ok and not (len(norm(short)) >= 4 and norm(short) in norm(stem)):continue
+                    if track.get('duration') and duration:score+=10 if abs(track['duration']-float(duration))<=8 else -35
+                    offer={'track_id':track_id,'username':username,'filename':filename,'size':size,'search_id':sid,'expires':time.time()+3600}
+                    def numeric(value):
+                        try:return int(value) if value is not None else None
+                        except (ValueError,TypeError):return None
+                    qid=quality.from_file(extension,numeric(attrs.get('BitDepth') or file.get('bitDepth')),numeric(attrs.get('BitRate') or file.get('bitRate')),False,None)
+                    candidates.append({'token':_sign(offer),'title':stem,'username':username,'size':size,'quality':quality.title(qid),
+                                       'duration':duration,'score':score,'suggested':score>=95,'quality_id':qid})
         candidates.sort(key=lambda x:(-x['score'],-x['size']))
         return {'candidates':candidates[:30]}
     finally:
-        try:_api('/searches/'+sid,method='DELETE')
-        except Exception:pass
         _search_slots.release()
 
 

@@ -107,6 +107,9 @@ def refresh_artist(aid, initial_monitor=None):
     a = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
     if not a:
         return
+    if a.get('artist_type') == 'Collection' and a['mbid'].startswith('collection-'):
+        db.update('artists', aid, {'last_refreshed': db.now(), 'status': 'ok'})
+        return 0
     with _refresh_lock:
         info = metadata.artist(a['mbid'])
         prof = metadata_profile(a['metadata_profile_id']) or metadata_profile(1)

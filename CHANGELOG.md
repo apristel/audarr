@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.26] — 2026-12-20
+
+- **Find missing songs directly from an album.** Choose Soulseek or YouTube under Tracks & files to start looking for missing songs. Review the recordings, stop a long search, or download the ready matches while keeping unresolved songs open. Downloads still require confirmation in this flow.
+- **Soulseek search (#8).** Retry simpler queries when the first search returns no matches. Artist checks still apply. Results without a known length remain manual choices.
+- **Album artwork (#9).** Album images now carry their MusicBrainz identity so a reused library number cannot serve another album’s cached cover.
+- **FLAC + CUE (#10).** Album imports can split one FLAC image using a matching cue sheet. FFmpeg is required. Audarr checks the split lengths before passing the tracks through normal matching.
+- **Named collections (#11).** Under Add New Artist, choose Add album to a collection. Paste a MusicBrainz release or release-group link or ID. Reuse a collection name to add albums individually without monitoring the entire Various Artists catalog.
+- **SABnzbd (#12).** Completed jobs are removed from history even when SABnzbd reports an empty queue deletion. Other client errors still surface.
+
+### Upgrade
+
+Back up your configuration first. Docker users can pull `ghcr.io/apristel/audarr:0.9.26` or `:latest` and recreate the container with the same mounts. Windows users on 0.9.11 or later can use the in-app update. Reopen installed web apps after upgrading to refresh the cover cache.
+
 ## [0.9.25] — 2026-12-15
 
 - **More reliable library scans.** Refreshing an artist while downloads are importing no longer races to register the same file. Repeated scans and overlapping album folders are handled safely, and files belonging to another artist remain untouched.

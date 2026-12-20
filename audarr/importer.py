@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import time
 import zipfile
 
@@ -301,8 +302,6 @@ def _import_album(album_id, source, release_title='', force=False, mode=None, do
     if not al:
         raise ImportBlocked('album no longer in the library')
     ar = db.q1('SELECT * FROM artists WHERE id=?', (al['artist_id'],))
-    media = config.get('media')
-    dl = config.get('download')
     if not source or not os.path.exists(source):
         raise ImportBlocked('download folder not found: %s (check Remote Path Mappings / container mounts)' % source)
     if os.path.isdir(source):
@@ -318,6 +317,28 @@ def _import_album(album_id, source, release_title='', force=False, mode=None, do
             al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
         except Exception:
             pass
+    sheets = []
+    if len(audio) == 1 and audio[0].lower().endswith('.flac') and os.path.isdir(source):
+        sheets = [e.path for e in os.scandir(os.path.dirname(audio[0])) if e.name.lower().endswith('.cue')]
+    if sheets and file_matches is None:
+        from . import cue
+        if len(sheets) != 1 or os.path.dirname(sheets[0]) != os.path.dirname(audio[0]):
+            raise ImportBlocked('Expected one cue sheet next to the FLAC image')
+        with tempfile.TemporaryDirectory(prefix='audarr-cue-') as tmp:
+            try:
+                split = cue.split(sheets[0], audio[0], tmp)
+            except Exception as exc:
+                raise ImportBlocked('Could not split FLAC + CUE: %s' % exc) from exc
+            return _import_tracks(al, ar, split, [e for e in extras if e not in sheets], source,
+                                  release_title, force, mode, download_id, selected_tracks, None)
+    return _import_tracks(al, ar, audio, extras, source, release_title, force, mode,
+                          download_id, selected_tracks, file_matches)
+
+
+def _import_tracks(al, ar, audio, extras, source, release_title, force, mode, download_id,
+                   selected_tracks, file_matches):
+    album_id = al['id']
+    media, dl = config.get('media'), config.get('download')
     matched, tracks = match_files(album_id, audio)
     selected_ids = None
     if file_matches is not None:

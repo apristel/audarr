@@ -98,7 +98,7 @@ function artistImg(a, cls) {
   return '<img class="' + (cls || '') + '" loading="lazy" src="' + B + '/api/v1/mediacover/artist/' + a.id + '?v=' + (window._artistArtworkRevision || 0) + '" alt="" onerror="this.replaceWith(phEl(\'' + initials(a.name).replace(/'/g, '') + '\'))">';
 }
 function albumImg(al, cls) {
-  return '<img class="' + (cls || 'thumb') + '" loading="lazy" src="' + B + '/api/v1/mediacover/album/' + al.id + '?v=' + Math.max(al.artwork_version||0,S.artworkRevision||0) + '" alt="" onerror="this.style.visibility=\'hidden\'">';
+  return '<img class="' + (cls || 'thumb') + '" loading="lazy" src="' + B + '/api/v1/mediacover/album/' + al.id + '?v=' + Math.max(al.artwork_version||0,S.artworkRevision||0)+'&mbid='+encodeURIComponent(al.mbid||'') + '" alt="" onerror="this.style.visibility=\'hidden\'">';
 }
 window.phEl = function (t) { const d = document.createElement('div'); d.className = 'ph'; d.textContent = t; return d; };
 function progress(have, total, st) {

@@ -133,13 +133,35 @@ page(/^\/usenet\?term=(.*)$/, async (m,el,refresh)=>{
 
 page(/^\/add(?:\?(.*))?$/, async (m, el) => {
   const params = new URLSearchParams(m[1]);
-  el.innerHTML = '<div class="page"><h1>Add New Artist</h1><div class="row" style="max-width:760px"><input type="search" id="addq" placeholder="Artist name, or mbid:… (MusicBrainz id)" style="font-size:16px;padding:11px 14px"><button class="btn primary" data-act="add-search">' + icon('search', 16) + ' Search</button></div>' +
+  el.innerHTML = '<div class="page"><h1>Add New Artist</h1><button class="btn" data-act="collection-add" style="margin-bottom:16px">Add album to a collection</button><div class="row" style="max-width:760px"><input type="search" id="addq" placeholder="Artist name, or mbid:… (MusicBrainz id)" style="font-size:16px;padding:11px 14px"><button class="btn primary" data-act="add-search">' + icon('search', 16) + ' Search</button></div>' +
     '<div class="help dim" style="margin-top:6px">Searches MusicBrainz. Tip: albums are filtered by the metadata profile you choose (e.g. studio albums only).</div><div id="addres" style="margin-top:20px"></div></div>';
   const q = $('#addq', el);
   if (params.has('album')) q.dataset.albumChoice = params.get('album');
   q.addEventListener('keydown', e => { if (e.key === 'Enter') ACT['add-search'](); });
   if (params.get('term')) { q.value = params.get('term'); ACT['add-search'](); } else q.focus();
 });
+ACT['collection-add'] = () => {
+  if (!S.roots.length) return toast('Add a root folder first in Settings.', 'warn');
+  const m = modal('Add an album to a collection',
+    '<p>Use the same name to add another album. Only this edition is added. Monitoring and downloads stay off.</p>' +
+    formHtml([
+      {k:'collection',label:'Collection name',ph:'Movie soundtracks'},
+      {k:'reference',label:'MusicBrainz release or release-group link or ID'},
+      {k:'kind',type:'select',label:'For bare IDs',options:[['release-group','Release group'],['release','Release']]},
+      {k:'root_folder_id',type:'select',label:'Library folder',options:S.roots.map(r=>[r.id,r.path])},
+      {k:'quality_profile_id',type:'select',label:'Quality profile',options:S.profiles.map(r=>[r.id,r.name])},
+      {k:'metadata_profile_id',type:'select',label:'Metadata profile',options:S.mprofiles.map(r=>[r.id,r.name])}
+    ]), {footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="collection-save">Add album</button>'});
+  const save=$('#collection-save',m);
+  save.onclick=async()=>{
+    save.disabled=true;
+    try {
+      const result=await POST('/collection/album',readForm(m));
+      S.artists=null;closeModal(m);location.hash='#/artist/'+result.artist_id;
+      toast('Added '+result.title+' · '+result.tracks+' tracks');
+    } catch(e) {toast(e.message,'err');save.disabled=false;}
+  };
+};
 let addSearchRequest = 0;
 ACT['add-search'] = async () => {
   const t = $('#addq').value.trim(); if (!t) return;
@@ -660,7 +682,7 @@ page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
     '<span class="chip">Quality <b>' + esc(a.quality_profile) + '</b></span><span class="chip">Metadata <b>' + esc(a.metadata_profile) + '</b></span>' +
     '<span class="chip">' + (a.monitor_new === 'all' ? 'Monitors new albums' : 'Ignores new albums') + '</span>' +
     (a.artist_type ? '<span class="chip">' + esc(a.artist_type) + (a.country ? ' · ' + esc(a.country) : '') + '</span>' : '') +
-    '<span class="chip"><a href="https://musicbrainz.org/artist/' + a.mbid + '" target="_blank" rel="noopener" style="color:#fff">' + icon('link', 14) + ' MusicBrainz</a></span>' +
+    (a.artist_type==='Collection'?'':'<span class="chip"><a href="https://musicbrainz.org/artist/' + a.mbid + '" target="_blank" rel="noopener" style="color:#fff">' + icon('link', 14) + ' MusicBrainz</a></span>') +
     '</div><div class="row" style="gap:18px;margin-bottom:12px;color:#dfe5ec"><span><b style="font-size:20px">' + st.tracks_have + '</b> / ' + st.tracks + ' tracks</span><span><b style="font-size:20px">' + a.albums.filter(x => x.file_count).length + '</b> / ' + a.albums.length + ' albums</span>' +
     '<div style="flex:1;max-width:300px">' + progress(st.tracks_have, st.tracks) + '</div></div>' +
     (a.overview ? '<div class="ov" id="ov">' + esc(a.overview) + '</div><a href="#" class="small" data-act="ar-ov">more</a>' : '') +
@@ -819,11 +841,24 @@ function albumTracks(m, al) {
   const media=[...new Set(al.tracks.map(track=>track.medium))];
   const revision=Math.max(al.artwork_version||0,S.artworkRevision||0);
   const files=al.tracks.filter(track=>track.track_file_id),runtime=al.tracks.reduce((total,track)=>total+(track.duration||0),0);
-  $('#altab',m).innerHTML='<section class="album-overview"><div class="album-cover-block"><div class="album-cover-frame"><span class="album-cover-placeholder">'+icon('disc',64)+'</span><img data-album-cover src="'+B+'/api/v1/mediacover/album/'+al.id+'?v='+revision+'" alt="Album cover" onerror="this.hidden=true"></div><button class="btn" id="album-artwork">'+icon('edit',15)+' Choose artwork</button></div><div class="album-overview-main"><a class="album-credit" href="#/artist/'+al.artist_id+'" data-close>'+esc(al.artist_credit||al.artist_name)+'</a><p class="muted">'+esc([year(al.release_date),al.album_type,...al.secondary_types].filter(Boolean).join(' · '))+'</p><div class="row album-state">'+spill(al.download_status||al.status)+' '+qpill(al.quality,al.quality_title)+'</div><div class="album-statline"><div><b>'+al.tracks_have+' <span>/ '+al.track_count+'</span></b><small>Songs in your library</small></div><div><b>'+dur(runtime)+'</b><small>Running time</small></div><div><b>'+size(al.size_on_disk)+'</b><small>On disk</small></div></div>'+(files.length?'<button class="btn primary" data-act="play-album" data-id="'+al.id+'">'+icon('play',17)+' Play album</button><p class="muted small">Plays the songs already in your library.</p>':'<p class="muted">No music files in this album yet. Use Manual import to add files you already have.</p>')+'</div></section>'+
+  $('#altab',m).innerHTML='<section class="album-overview"><div class="album-cover-block"><div class="album-cover-frame"><span class="album-cover-placeholder">'+icon('disc',64)+'</span><img data-album-cover src="'+B+'/api/v1/mediacover/album/'+al.id+'?v='+revision+'&mbid='+encodeURIComponent(al.mbid||'')+'" alt="Album cover" onerror="this.hidden=true"></div><button class="btn" id="album-artwork">'+icon('edit',15)+' Choose artwork</button></div><div class="album-overview-main"><a class="album-credit" href="#/artist/'+al.artist_id+'" data-close>'+esc(al.artist_credit||al.artist_name)+'</a><p class="muted">'+esc([year(al.release_date),al.album_type,...al.secondary_types].filter(Boolean).join(' · '))+'</p><div class="row album-state">'+spill(al.download_status||al.status)+' '+qpill(al.quality,al.quality_title)+'</div><div class="album-statline"><div><b>'+al.tracks_have+' <span>/ '+al.track_count+'</span></b><small>Songs in your library</small></div><div><b>'+dur(runtime)+'</b><small>Running time</small></div><div><b>'+size(al.size_on_disk)+'</b><small>On disk</small></div></div>'+(files.length?'<button class="btn primary" data-act="play-album" data-id="'+al.id+'">'+icon('play',17)+' Play album</button><p class="muted small">Plays the songs already in your library.</p>':'<p class="muted">No music files in this album yet. Use Manual import to add files you already have.</p>')+'</div></section>'+
+    '<div class="row music-tools" id="missing-sources" hidden><strong>'+ (al.tracks.length-files.length)+' missing</strong><button class="btn" hidden id="missing-soul">Find on Soulseek</button><button class="btn" hidden id="missing-yt">Find on YouTube</button></div>'+
     '<div class="album-track-heading"><h3>Track list</h3><span class="muted small">'+al.tracks.length+' songs'+(media.length>1?' · '+media.length+' discs':'')+'</span></div><div class="tablewrap"><table class="tracks album-tracklist"><thead><tr><th>#</th><th>Song</th><th>Length</th><th>Quality</th><th>In library</th></tr></thead><tbody>'+al.tracks.map(track=>(media.length>1&&track.number===1?'<tr><td colspan="5" class="album-disc-heading">Disc '+track.medium+'</td></tr>':'')+
     '<tr data-track-id="'+track.id+'" class="'+(track.track_file_id?'':'miss')+'"><td class="n">'+(track.track_file_id?'<button class="iconbtn track-play" title="Play song" aria-label="Play song: '+esc(track.title)+'" data-act="play-track" data-id="'+track.id+'" data-album="'+al.id+'">'+icon('play',14)+'</button>':'')+track.number+'</td><td class="album-song-title"><b>'+esc(track.title)+'</b></td><td class="nowrap small">'+dur(track.duration)+'</td><td>'+qpill(track.file_quality,track.file_quality_title)+'</td><td><span class="pill '+(track.track_file_id&&!track.file_missing?'ok':track.file_missing?'warn':'')+'">'+(track.file_missing?'File missing':track.track_file_id?'Available':'No file')+'</span></td></tr>').join('')+'</tbody></table></div>'+(!al.tracks.length?'<div class="empty small">No tracklist yet. Try Refresh & scan on the artist page.</div>':'')+
     '<details class="album-technical"><summary>Details · folders, files & MusicBrainz</summary><div class="kv small"><div>Released</div><div>'+esc(fdate(al.release_date)||'Unknown')+'</div><div>MusicBrainz</div><div><a href="https://musicbrainz.org/release-group/'+al.mbid+'" target="_blank" rel="noopener">Release group</a>'+(al.release_mbid?' · <a href="https://musicbrainz.org/release/'+al.release_mbid+'" target="_blank" rel="noopener">Tracklist edition</a>':'')+'</div></div><div class="pathbox"><span class="k">Folder on disk</span>'+esc(al.folder||'No files yet')+'</div><div class="pathbox"><span class="k">New imports go to</span>'+esc(al.expected_folder)+'</div>'+(files.length?'<h4>Audio files</h4><div class="tablewrap"><table class="tracks"><tbody>'+files.map(track=>'<tr><td><b>'+esc(track.title)+'</b></td><td class="path">'+esc(track.file_path||'')+'</td><td class="nowrap small">'+size(track.file_size)+' '+(track.bits?track.bits+'-bit':track.bitrate?track.bitrate+' kbps':'')+'</td></tr>').join('')+'</tbody></table></div>':'')+
     (al.extra_files.length?'<h4>Other files</h4><p class="muted small">Files in this folder that are not matched to a track.</p><table class="tracks"><tbody>'+al.extra_files.map(file=>'<tr><td class="path">'+esc(file.path)+'</td><td>'+size(file.size)+'</td><td>'+qpill(file.quality)+'</td><td><button class="iconbtn" title="Delete this file" data-act="tf-del" data-id="'+file.id+'">'+icon('trash',16)+'</button></td></tr>').join('')+'</tbody></table>':'')+'</details>';
+  if(files.length<al.tracks.length && !libraryOnly()){
+    const panel=$('#missing-sources',m);
+    const offer=(provider,button)=>{
+      if(!panel.isConnected)return;
+      panel.hidden=false;button.hidden=false;
+      button.onclick=()=>youtubePluginBatch(al.tracks.filter(t=>!t.track_file_id).map(t=>({
+        song:Object.assign({album:al.title,artist:al.artist_name,album_id:al.id},t)
+      })),{provider,autoFind:true});
+    };
+    GET('/soulseek').then(s=>{if(s.available)offer('soulseek',$('#missing-soul',m));}).catch(()=>{});
+    GET('/downloadplugins').then(ps=>{if(ps.some(p=>p.id==='youtube'&&p.available))offer('youtube',$('#missing-yt',m));}).catch(()=>{});
+  }
   $('#album-artwork',m).onclick=()=>chooseAlbumArtwork(al,changed=>{
     al.artwork_version=changed.artwork_version;S.artworkRevision=Math.max(S.artworkRevision||0,changed.artwork_version);
     if(m.isConnected)albumTracks(m,al);refreshPage();
@@ -938,14 +973,14 @@ async function albumSearch(m, al) {
     $('#release-youtube',m).onclick=()=>{
       const songs=m._trackIds.map(id=>m._youtubeSources.find(s=>s.id===id)||al.tracks.find(s=>s.id===id)).filter(Boolean);
       return youtubePluginBatch(songs.map(song=>({song:Object.assign({album:al.title,artist:al.artist_name},song),url:song.youtube_url||'',indexerMissing:!r.errors.length&&!r.limited})),{
-        onQueued:result=>{if(m._onPluginQueued)m._onPluginQueued(result,m);else{closeModal(m);refreshPage();}}
+        autoFind:true,onQueued:result=>{if(m._onPluginQueued)m._onPluginQueued(result,m);else{closeModal(m);refreshPage();}}
       });
     };
     GET('/soulseek').then(state=>{if(m.isConnected&&state.available){$('#release-fallback',m).hidden=false;$('#release-soulseek',m).hidden=false;}}).catch(()=>{});
     $('#release-soulseek',m).onclick=()=>{
       const songs=m._trackIds.map(id=>m._youtubeSources.find(s=>s.id===id)||al.tracks.find(s=>s.id===id)).filter(Boolean);
       return soulseekBatch(songs.map(song=>({song:Object.assign({album:al.title,artist:al.artist_name},song),indexerMissing:!r.errors.length&&!r.limited})),{
-        onQueued:result=>{if(m._onPluginQueued)m._onPluginQueued(result,m);else{closeModal(m);refreshPage();}}
+        autoFind:true,onQueued:result=>{if(m._onPluginQueued)m._onPluginQueued(result,m);else{closeModal(m);refreshPage();}}
       });
     };
   }

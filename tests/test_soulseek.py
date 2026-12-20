@@ -70,6 +70,18 @@ class Soulseek(unittest.TestCase):
             soulseek.check_downloads();finish.assert_not_called()
         self.assertEqual(db.q1('SELECT status FROM downloads')['status'],'blocked')
 
+    def test_title_only_retry_keeps_artist_check_and_unknown_duration_manual(self):
+        db.update('artists',self.a,{'name':'Blu Cantrell'})
+        db.update('tracks',self.t,{'title':'Apologize'})
+        response={'username':'peer','hasFreeUploadSlot':True,'files':[
+            {'filename':r'Music\Blu Cantrell\0408 - Blu Cantrell - Apologize [FLAC].flac','size':12345,'length':0},
+            {'filename':r'Music\Other\Apologize.flac','size':777}]}
+        with patch.object(soulseek,'_peer_results',side_effect=[[],[('second',response)]]) as search:
+            rows=soulseek.find_sources(self.t)['candidates']
+        self.assertEqual(search.call_args.args,('Apologize',))
+        self.assertEqual(len(rows),1)
+        self.assertFalse(rows[0]['suggested'])
+
     def test_search_excludes_locked_or_wrong_artist_files_and_returns_signed_choices(self):
         def api(path,body=None,method=None):
             if method=='DELETE':return None
