@@ -97,11 +97,20 @@ def _peer_results(query):
         # slskd forwards this to Soulseek.NET in milliseconds, despite older
         # OpenAPI text describing seconds. Ten milliseconds silently loses peers.
         _api('/searches',{'id':sid,'searchText':query,'searchTimeout':10000,'fileLimit':1000,'responseLimit':100})
-        for _ in range(16):
+        # slskd can count live responses before /responses has any rows.
+        # Its persistence step may outlast the requested network timeout.
+        for _ in range(40):
             time.sleep(1)
             state=_api('/searches/'+sid)
             if state.get('isComplete') or any(x in str(state.get('state','')).lower() for x in ('completed','cancelled','errored')):break
+        else:
+            raise ValueError('slskd did not finish the search in time. Try this song again.')
         responses=_api('/searches/'+sid+'/responses') or []
+        if not responses and state.get('responseCount'):
+            for _ in range(3):
+                time.sleep(1)
+                responses=_api('/searches/'+sid+'/responses') or []
+                if responses:break
         if isinstance(responses,dict):
             if 'files' in responses:
                 responses=[responses]

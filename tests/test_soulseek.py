@@ -103,6 +103,25 @@ class Soulseek(unittest.TestCase):
             api.assert_not_called()
 
 
+    def test_wait_for_persisted_responses_before_removing_search(self):
+        db.update('artists',self.a,{'name':'Craig David'})
+        db.update('albums',self.al,{'title':'The Story Goes...'})
+        db.update('tracks',self.t,{'title':'Never Should Have Walked Away'})
+        polls=[]
+        def delayed(path,body=None,method=None):
+            if method=='DELETE':
+                self.assertEqual(len(polls),18)
+                return
+            if body:return {}
+            if path.endswith('/responses'):
+                return [{'username':'peer','files':[{'filename':r'Craig David - The Story Goes... - 13 - Never Should Have Walked Away.flac','length':0,'size':123}]}] if len(polls)>=18 else []
+            polls.append(path)
+            return {'isComplete':len(polls)>=18,'responseCount':36}
+        with patch.object(soulseek,'_api',side_effect=delayed),patch.object(soulseek.time,'sleep'):
+            result=soulseek.find_sources(self.t)
+        self.assertEqual(len(result['candidates']),1)
+        self.assertFalse(result['candidates'][0]['suggested'])
+
     def test_short_search_terms_retried_without_weakening_checks(self):
         db.update('artists',self.a,{'name':'2 Unlimited'})
         db.update('albums',self.al,{'title':'No Limits!'})

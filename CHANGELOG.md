@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.29] — 2026-12-20
+
+- Soulseek search (#8) waits for slskd to finish saving peer responses before reading them. Slow searches now report a timeout instead of silently showing no sources.
+- Includes the slot limit, search retries, recording checks and completed transfer cleanup from 0.9.27 and 0.9.28.
+
 ## [0.9.28] — 2026-12-20
 
 - Soulseek search (#8) retries without short query words when peers miss the full title. Original artist and track checks still apply.
