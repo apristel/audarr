@@ -163,6 +163,7 @@ ACT['soulseek-settings']=async()=>{
     {k:'enabled',label:'Enable Soulseek',type:'checkbox'},
     {k:'url',label:'slskd address',ph:'http://server:5030'},
     {k:'api_key',label:'API key',type:'password',help:state.api_key_set?'Saved. Leave blank to keep the current key.':'Use a read/write slskd API key.'},
+    {k:'slots',label:'Download slots',type:'number',help:'Match or stay below the download slots in slskd. Audarr holds extra songs until space opens.'},
     {k:'download_path',label:'Completed folder in Audarr',help:'The slskd download root as seen by this Audarr server, outside your library roots.'}
   ],state)+'<p id="soulseek-test" role="status"></p>',{cls:'wide',footer:'<button class="btn" data-close>Cancel</button><button class="btn" id="soulseek-check">Test saved connection</button><button class="btn primary" id="soulseek-save">Save</button>'});
   $('#soulseek-save',m).onclick=async()=>{await PUT('/soulseek',readForm(m));closeModal(m);toast('Soulseek settings saved');refreshPage();};

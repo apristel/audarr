@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.28] — 2026-12-20
+
+- Soulseek search (#8) retries without short query words when peers miss the full title. Original artist and track checks still apply.
+- Download slots in Soulseek settings control how many songs are sent to slskd at once (default 4). Extra songs wait in Audarr so they avoid slskd’s local queue timeout. Missing batches are flagged for review.
+
 ## [0.9.27] — 2026-12-20
 
 - Soulseek now checks the song portion of filenames and blocks conflicting recording titles even during manual match review.

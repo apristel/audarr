@@ -103,6 +103,32 @@ class Soulseek(unittest.TestCase):
             api.assert_not_called()
 
 
+    def test_short_search_terms_retried_without_weakening_checks(self):
+        db.update('artists',self.a,{'name':'2 Unlimited'})
+        db.update('albums',self.al,{'title':'No Limits!'})
+        db.update('tracks',self.t,{'title':'Shelter on a Rainy Day'})
+        response={'username':'peer','files':[
+            {'filename':r'library\2 Unlimited\No Limits! (1993)\2 Unlimited - No Limits! - 14 - Shelter on a Rainy Day.flac','size':123,'length':0},
+            {'filename':r'library\Unlimited\14 - Shelter on a Rainy Day.flac','size':123},
+            {'filename':r'library\2 Unlimited\14 - Shelter for a Rainy Day.flac','size':123}]}
+        with patch.object(soulseek,'_peer_results',side_effect=[[],[],[('third',response)]]) as lookup:
+            choices=soulseek.find_sources(self.t)['candidates']
+        self.assertEqual(lookup.call_args.args,('Unlimited Shelter Rainy Day',))
+        self.assertEqual(len(choices),1)
+        self.assertFalse(choices[0]['suggested'])
+
+    def test_slot_limit_holds_extra_songs_until_a_transfer_finishes(self):
+        with self.assertRaises(ValueError):soulseek.configure({'slots':0})
+        self.assertEqual(soulseek.configure({'slots':1})['slots'],1)
+        first=self.queue()
+        jobs._claim('soulseek')
+        db.update('downloads',first,{'status':'downloading'})
+        self.t=db.insert('tracks',{'album_id':self.al,'mbid':'other','number':2,'title':'Next'})
+        second=self.queue()
+        self.assertIsNone(jobs._claim('soulseek'))
+        db.update('downloads',first,{'status':'imported'})
+        self.assertEqual(db.jload(jobs._claim('soulseek')['body'])['download_id'],second)
+
     def test_album_prefix_is_not_the_song(self):
         for title,wrong in [('Fearless (Taylor’s Version)','10 - The Way I Loved You'),('Just to Satisfy You','01x06 - Alone')]:
             db.update('tracks',self.t,{'title':title})

@@ -41,3 +41,10 @@ what to share in slskd. Your Soulseek account remains on that service; Audarr st
 only its service API key privately in `soulseek.json`, never in settings responses.
 Normal Audarr backups do not include that connection credential: save it securely
 and reconnect after a move or restore. Download/share only permitted content.
+
+Set **Download slots** to the number of slskd download slots available to Audarr
+(default 4). Use a lower number if other apps share the client. Additional songs
+wait in Audarr until the next download check sees room. Transfers queued at a
+remote peer still occupy a slot. With **Remove completed** enabled, Audarr clears
+its own imported and cancelled entries on the next check. If a user clears a
+batch in slskd before import, check the completed files before retrying in Activity.

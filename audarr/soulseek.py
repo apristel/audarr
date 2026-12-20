@@ -39,6 +39,10 @@ def configure(body):
         raise ValueError('The Soulseek spool must be outside your library root folders')
     value={'enabled':bool(body.get('enabled',old.get('enabled',False))),'url':url,
            'api_key':body.get('api_key') or old.get('api_key',''),'download_path':path}
+    try:slots=int(body.get('slots',old.get('slots',4)))
+    except (TypeError,ValueError):slots=0
+    if not 1<=slots<=100:raise ValueError('Choose 1 to 100 Soulseek download slots')
+    value['slots']=slots
     if not value['api_key']:raise ValueError('Enter a slskd API key with read/write access')
     target=config.path('soulseek.json');temporary=target+'.tmp'
     with open(temporary,'w') as stream:json.dump(value,stream)
@@ -54,7 +58,7 @@ def _api(path,body=None,method=None):
 
 def status(live=False):
     s=settings();result={k:s.get(k) for k in ('enabled','url','download_path')}
-    result.update(api_key_set=bool(s.get('api_key')),available=bool(s.get('enabled') and not config.library_only()))
+    result.update(slots=s.get('slots',4),api_key_set=bool(s.get('api_key')),available=bool(s.get('enabled') and not config.library_only()))
     if live and s.get('enabled'):
         data=_api('/application')
         result.update(connected=bool(data.get('server',{}).get('isLoggedIn')),username=data.get('user',{}).get('username'))
@@ -93,7 +97,7 @@ def _peer_results(query):
         # slskd forwards this to Soulseek.NET in milliseconds, despite older
         # OpenAPI text describing seconds. Ten milliseconds silently loses peers.
         _api('/searches',{'id':sid,'searchText':query,'searchTimeout':10000,'fileLimit':1000,'responseLimit':100})
-        for _ in range(11):
+        for _ in range(16):
             time.sleep(1)
             state=_api('/searches/'+sid)
             if state.get('isComplete') or any(x in str(state.get('state','')).lower() for x in ('completed','cancelled','errored')):break
@@ -138,6 +142,11 @@ def find_sources(track_id):
         if words:
             queries.append(artist+' '+' '.join(words))
             queries.append(' '.join(words))
+            # Some peers ignore short tokens (e.g. "2 Unlimited" and "on a").
+            # Simplify only the query, never the artist/title validation below.
+            strong=[w for w in artist.split()+words if len(w)>=3]
+            if len(strong)>=2 and any(len(w)>=3 for w in words):
+                queries.append(' '.join(strong))
         for query in dict.fromkeys(queries):
             if candidates:break
             for sid,response in _peer_results(query):
@@ -288,7 +297,14 @@ def check_downloads():
             if d['status']=='importing' and d.get('file_matches'):
                 from . import search
                 search._import(d,d['output_path'],file_matches=db.jload(d['file_matches']));continue
-            if not transfer:continue
+            if not transfer:
+                # A missing batch must not permanently occupy a slot.
+                if db.now()-d['updated']<180:continue
+                try:_api('/transfers/downloads/batches/'+identifier)
+                except HttpError as error:
+                    if error.status==404:
+                        db.x("UPDATE downloads SET status='blocked',status_message='Batch missing in slskd. Check completed files before retrying.',updated=? WHERE id=? AND download_id=? AND status='downloading'",(db.now(),d['id'],d['download_id']))
+                continue
             state=str(transfer.get('state') or '');offer=db.jload(d['guid']);offer['progress']=transfer.get('percentComplete') or 0
             if 'Cancelled' in state:continue
             if transfer.get('username') and (transfer['username'],transfer.get('filename'))!=(offer['username'],offer['filename']):

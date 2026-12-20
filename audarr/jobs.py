@@ -66,6 +66,16 @@ def _claim(buddy=None):
                       "LIMIT 1").fetchone()
         if not r:
             return None
+        if buddy=='soulseek':
+            # Keep work durable in Audarr instead of timing out in slskd's local queue.
+            from . import soulseek
+            try:slots=int(soulseek.settings().get('slots',4))
+            except (OSError,ValueError,TypeError):slots=4
+            busy=c.execute("SELECT count(*) FROM downloads WHERE download_id LIKE 'soulseek:%' AND status='downloading'").fetchone()[0]
+            if busy>=max(1,slots):
+                did=db.jload(r['body'],{}).get('download_id')
+                if c.execute("SELECT id FROM downloads WHERE id=? AND status='queued'",(did,)).fetchone():
+                    return None
         c.execute("UPDATE commands SET status='started', started=? WHERE id=?", (time.time(), r['id']))
         return dict(r)
 
