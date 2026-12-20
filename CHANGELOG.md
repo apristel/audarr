@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.40] — 2026-12-20
+
+- One CUE sheet can now split multiple FLAC files, including a different file for each vinyl side. Keep them together, with consecutive track numbers and a FILE line per side. Times can restart at zero for each file.
+- Automatic downloads use the same split as Manual import → Split and import. Manual preview checks every source before import and preserves the originals.
+- Includes sortable History, the Download flow panel, confirmed Soulseek matches and cleanup of replaced rejections.
+
 ## [0.9.39] — 2026-12-20
 
 - Sort Activity history by any column across all pages. Click again to reverse the order.

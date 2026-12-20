@@ -1070,7 +1070,7 @@ async function trackMatchImport({path, album, downloadId, replace}) {
   if (data.cue && !downloadId) {
     const cue = data.cue;
     const openCue = () => modal('Split album · ' + esc(album.title),
-      cue.error ? '<p class="notice warn">' + esc(cue.error) + '</p><p>Keep the original FLAC and its matching CUE together in one folder, then try again.</p>' :
+      cue.error ? '<p class="notice warn">' + esc(cue.error) + '</p><p>Keep all original FLAC files and the matching CUE together in one folder, then try again.</p>' :
       '<p>Audarr found ' + cue.titles.length + ' tracks in <b>' + esc(cue.image) + '</b> using ' + esc(cue.sheet) + '.</p>' +
       '<p>Check that these songs belong to this album. Audarr keeps the original files and imports separate lossless tracks.</p>' +
       '<ol>' + cue.titles.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>',

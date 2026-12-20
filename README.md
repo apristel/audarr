@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.39-9a7be6?style=flat-square" alt="v0.9.39">
+  <img src="https://img.shields.io/badge/version-0.9.40-9a7be6?style=flat-square" alt="v0.9.40">
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@ Hand-pick songs from your library in **Discover → Mixtape Maker**, browse by g
 
 - **Missing songs** — Open an album and choose **Find on Soulseek** or **Find on YouTube**. Configured providers search automatically. Check the recordings and confirm the ready songs. You can stop after the current lookup and review matches so far.
 - **Collections** — Under **Add New Artist → Add album to a collection**, enter a collection name and a MusicBrainz release or release-group URL. For a bare ID, choose its type. A release selects that edition. A release group uses the default edition. Reuse the same name and library root for more albums. Added albums start unmonitored.
-- **Single-image albums** — Put one FLAC and one matching CUE in a download folder. Use the normal album import. Each audio track needs an increasing INDEX 01 time and the FILE line must name the FLAC beside the sheet. Splitting requires FFmpeg and temporary space. Existing library folders are not rewritten by a scan.
+- **FLAC + CUE albums** — Put one or more FLAC files and one matching CUE in a download folder. Use the normal album import. Each FILE line names a FLAC beside the sheet. Number tracks consecutively across sides. INDEX 01 times increase within each file and can restart at zero on the next side. Splitting requires FFmpeg and temporary space. Existing library folders are not rewritten by a scan.
 
 - Import artist folders, individual albums and multi-disc compilations. Review the exact edition and tracklist, or use **Change match** to search again or paste a MusicBrainz artist, release or release-group link. Search relevance is never presented as match confidence. Album adoption keeps files and per-song artist tags in place, leaves monitoring off and never browses the whole Various Artists catalogue.
 - Open **Plugins** in the sidebar for **Installed** and **Browse plugins**. Manage packages and source connections, install/update or disable providers, uninstall managed packages, and download the official Windows/portable packages and checksums directly. Soulseek is an included connector to a separately running slskd service.

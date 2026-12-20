@@ -232,23 +232,32 @@ def selected_track_ids(tracks, selection):
     return ids
 
 
+def _cue_sheets(audio):
+    if not audio or not all(f.lower().endswith('.flac') for f in audio):
+        return []
+    folders = {os.path.dirname(f) for f in audio}
+    if len(folders) != 1:
+        return []
+    return [e.path for e in os.scandir(folders.pop()) if e.name.lower().endswith('.cue')]
+
+
 def cue_preview(audio, bad):
-    if bad or len(audio)!=1 or not audio[0].lower().endswith('.flac'):return None
+    if bad:return None
     from pathlib import Path
     from . import cue
-    image=Path(audio[0])
-    sheets=[p for p in image.parent.iterdir() if p.suffix.lower()=='.cue']
+    sheets=[Path(p) for p in _cue_sheets(audio)]
     if not sheets:return None
-    if len(sheets)!=1:return {'error':'Choose a folder with one FLAC and its matching CUE file.'}
+    if len(sheets)!=1:return {'error':'Choose a folder with the FLAC files and one matching CUE sheet.'}
     sheet=sheets[0]
     try:
-        album,rows=cue.tracks(sheet,image)
+        images = [Path(p) for p in audio]
+        album,rows=cue.tracks(sheet,images)
     except (OSError,ValueError) as error:
         return {'error':str(error)}
     if not shutil.which('ffmpeg'):return {'error':'Install FFmpeg on the Audarr server to split this album.'}
-    return {'image':image.name,'sheet':sheet.name,'album':album.get('TITLE',''),
+    return {'image':', '.join(dict.fromkeys(r['image'].name for r in rows)),'sheet':sheet.name,'album':album.get('TITLE',''),
             'titles':[r.get('TITLE') or 'Track %d'%(i+1) for i,r in enumerate(rows)],
-            'stamp':[[p.name,p.stat().st_size,str(p.stat().st_mtime_ns)] for p in (image,sheet)]}
+            'stamp':[[p.name,p.stat().st_size,str(p.stat().st_mtime_ns)] for p in images+[sheet]]}
 
 
 def verify_cue(source,stamp):
@@ -343,16 +352,14 @@ def _import_album(album_id, source, release_title='', force=False, mode=None, do
             al = db.q1('SELECT * FROM albums WHERE id=?', (album_id,))
         except Exception:
             pass
-    sheets = []
-    if len(audio) == 1 and audio[0].lower().endswith('.flac') and os.path.isdir(source):
-        sheets = [e.path for e in os.scandir(os.path.dirname(audio[0])) if e.name.lower().endswith('.cue')]
+    sheets = _cue_sheets(audio) if os.path.isdir(source) else []
     if sheets and file_matches is None:
         from . import cue
         if len(sheets) != 1 or os.path.dirname(sheets[0]) != os.path.dirname(audio[0]):
-            raise ImportBlocked('Expected one cue sheet next to the FLAC image')
+            raise ImportBlocked('Expected one cue sheet next to the FLAC files')
         with tempfile.TemporaryDirectory(prefix='audarr-cue-') as tmp:
             try:
-                split = cue.split(sheets[0], audio[0], tmp)
+                split = cue.split(sheets[0], audio, tmp)
             except Exception as exc:
                 raise ImportBlocked('Could not split FLAC + CUE: %s' % exc) from exc
             return _import_tracks(al, ar, split, [e for e in extras if e not in sheets], source,
