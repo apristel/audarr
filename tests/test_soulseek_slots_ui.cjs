@@ -67,3 +67,20 @@ test('Rejected jobs offer replacement while files ready for review offer matchin
   await render(null,el);
   assert.equal(el.innerHTML.match(/Choose tracks/g).length,1);
 });
+
+test('Download flow reflects source priority, skipped indexers and manual providers',()=>{
+  const ctx={ACT:{},window:{},page(){},esc:String};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/settings.js'),'utf8'),ctx);
+  const clients=[{kind:'nzbget',name:'NZBGet',enabled:true,priority:1},{kind:'sabnzbd',name:'Second',enabled:true,priority:2}];
+  const indexers=[{kind:'newznab',name:'NZBgeek',enabled:true,search:true},{kind:'torznab',enabled:true,search:false}];
+  const render=(search,host={})=>ctx.downloadFlow(clients,indexers,{enabled:true,api_key_set:true},
+    [{name:'YouTube',enabled:true,available:true}],{search,host});
+  const html=render({automatic_soulseek:true});
+  assert.match(html,/NZBgeek → NZBGet.*slskd/);
+  assert.doesNotMatch(html,/Second/);
+  assert.match(html,/Torrent skipped/);
+  assert.match(html,/YouTube — manual only/);
+  assert.match(render({}),/Soulseek — manual only/);
+  assert.match(render({automatic_soulseek:true,source_priority:['soulseek','usenet','torrent']}),/slskd.*NZBgeek/);
+  assert.doesNotMatch(render({automatic_soulseek:true},{library_only:true}),/<li>/);
+});

@@ -767,3 +767,12 @@ span.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid 
   .client-picker .client-choice { min-height:62px; padding:10px 12px; gap:10px; }
   .client-picker.modal > .body { padding:12px; }
 }
+
+.dl-flow .dl-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.dl-flow .dl-head h3 { margin:0; }
+.dl-flow a { font-size:13px; color:var(--accent); }
+.dl-flow ol { display:flex; flex-wrap:wrap; list-style:none; padding:0; gap:12px; margin:14px 0; }
+.dl-flow li { flex:1 1 210px; min-width:0; display:flex; gap:12px; align-items:center; padding:14px; background:var(--bg); border:1px solid var(--line); border-radius:12px; overflow-wrap:anywhere; }
+.dl-flow li > span { display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); border-radius:50%; flex:0 0 30px; height:30px; font-weight:700; }
+.dl-flow li b { display:block; margin-bottom:4px; }
+.dl-note { display:inline-block; margin:3px 20px 3px 0; }

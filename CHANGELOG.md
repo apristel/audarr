@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.9.38] — 2026-12-20
+
+- Download Clients now shows the automatic album search order, selected clients, skipped sources and manual providers, with a shortcut to Search settings.
+
 ## [0.9.37] — 2026-12-20
 
 - Choose tracks now honors explicit Soulseek matches when titles differ, including remastered editions. Automatic imports still require matching titles. File and destination checks remain in place.

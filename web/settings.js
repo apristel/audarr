@@ -193,15 +193,50 @@ const rpcClients={
 function clientName(kind) {
   return rpcClients[kind]?.[0]||({nzbget:'NZBGet',sabnzbd:'SABnzbd',qbittorrent:'qBittorrent'})[kind]||kind;
 }
+function downloadFlow(clients, indexers, soul, plugins, cfg) {
+  const search = cfg.search || {};
+  const steps = [], notes = [];
+  const library = cfg.host?.library_only;
+  if (!library) {
+    for (const source of search.source_priority || ['usenet','torrent','soulseek']) {
+      if (source === 'soulseek') {
+        if (!soul.enabled || !soul.api_key_set) notes.push('Soulseek skipped — disabled or not configured');
+        else if (!search.automatic_soulseek) notes.push('Soulseek — manual only');
+        else steps.push(['Soulseek', 'slskd · individual tracks']);
+        continue;
+      }
+      const torrent = source === 'torrent', label = torrent ? 'Torrent' : 'Usenet';
+      const providers = indexers?.filter(x => x.enabled && x.search && (x.kind === 'torznab') === torrent);
+      const client = clients.filter(x => x.enabled && (torrent ? ['qbittorrent', ...Object.keys(rpcClients)] : ['nzbget','sabnzbd']).includes(x.kind))
+        .sort((a,b) => a.priority-b.priority || a.id-b.id)[0];
+      if (!providers) continue;
+      if (!providers.length) notes.push(label + ' skipped — no search indexer');
+      else steps.push([label, providers.map(x => x.name).join(', ') + ' → ' + (client?.name || 'No enabled client')]);
+    }
+    if (!indexers) notes.push('Indexer settings unavailable. Search order may be incomplete.');
+    if (plugins?.some(p => p.name === 'YouTube' && p.available && p.enabled)) notes.push('YouTube — manual only');
+  }
+  const hint = library ? 'Automatic downloads are off in Library Only mode.' :
+    !steps.length ? 'No automatic sources found.' :
+    'Automatic album searches stop at the first successful grab.' +
+    (steps.length > 1 ? ' If nothing is queued, Audarr tries the next source.' : '');
+  return '<section class="section dl-flow"><div class="dl-head"><h3>Download flow</h3><a href="#/settings/search">Search settings ↗</a></div>' +
+    '<p class="small muted">' + hint + '</p>' +
+    (steps.length ? '<ol>' + steps.map(([title, detail], i) => '<li><span>' + (i+1) + '</span><div><b>' +
+      esc(title) + '</b><div class="small muted">' + esc(detail) + '</div></div></li>').join('') + '</ol>' : '') +
+    notes.map(n => '<span class="small muted dl-note">' + esc(n) + '</span>').join('') + '</section>';
+}
 /* ================================================================ download clients */
 page(/^\/settings\/clients$/, async (m, el) => {
-  const [cl, maps, soul] = await Promise.all([GET('/downloadclient'), GET('/remotepathmapping'), GET('/soulseek')]);
+  const [cl, maps, soul, indexers, plugins] = await Promise.all([GET('/downloadclient'), GET('/remotepathmapping'), GET('/soulseek'), GET('/indexer').catch(() => null), GET('/downloadplugins').catch(() => null)]);
   const slots = soul.effective_slots === 2147483647 ? 'Unlimited slots' : soul.effective_slots + ' slots';
   const soulCard = soul.api_key_set ? '<button type="button" class="card" data-act="soulseek-settings"><b>Soulseek (slskd)</b><span class="small muted">' +
     esc(slots) + ' · ' + (soul.slot_mode==='manual'?'Manual':soul.detected_slots?'Automatic':'Fallback') +
     '</span><span class="tags">' + (soul.enabled?'<span class="pill ok">enabled</span>':'<span class="pill err">disabled</span>') + '</span></button>' : '';
   const c = S.config.download;
-  settingsPage(el, 'Download Clients', 'Configure Usenet, torrent and Soulseek clients. Torrent imports copy files into the library. Configure seeding limits in your torrent client. rTorrent and aria2 keep the original data when jobs are removed. Completed jobs are removed after import when Remove completed is enabled.',
+  settingsPage(el, 'Download Clients', '',
+    downloadFlow(cl, indexers, soul, plugins, S.config) +
+    (cl.some(x => x.kind==='qbittorrent' || rpcClients[x.kind]) ? '<p class="muted small">Torrent imports copy files into the library. Set seeding limits in your client. rTorrent and aria2 retain source files after job removal.</p>' : '') +
     '<div class="cards" style="margin-bottom:20px">' + cl.map(x => '<div class="card" data-act="dc-edit" data-id="' + x.id + '"><b>' + esc(x.name) + '</b><div class="small muted">' + esc(clientName(x.kind)) + ' · ' + esc(x.settings.host + ':' + x.settings.port) + (rpcClients[x.kind] ? '' : ' · category ' + esc(x.settings.category || '')) + '</div><div class="tags">' + (x.enabled ? '<span class="pill ok">enabled</span>' : '<span class="pill err">disabled</span>') + '</div></div>').join('') +
     soulCard + '<div class="card add" data-act="dc-edit" data-id="">+</div></div>' +
     '<div class="section"><h3>Additional music sources</h3><p class="muted small">Install and manage optional providers from the Plugins menu. Google sign-in remains read-only.</p><a class="btn" href="#/plugins">Open Plugins manager</a></div>' +
