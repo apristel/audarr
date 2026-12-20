@@ -103,4 +103,55 @@ class Soulseek(unittest.TestCase):
             api.assert_not_called()
 
 
+    def test_album_prefix_is_not_the_song(self):
+        for title,wrong in [('Fearless (Taylor’s Version)','10 - The Way I Loved You'),('Just to Satisfy You','01x06 - Alone')]:
+            db.update('tracks',self.t,{'title':title})
+            db.update('albums',self.al,{'title':title})
+            files=[{'filename':f'Artist - {title} - {x}.flac','size':123} for x in (wrong,'01 - '+title)]
+            with patch.object(soulseek,'_peer_results',return_value=[('id',{'username':'peer','files':files})]):
+                rows=soulseek.find_sources(self.t)['candidates']
+                self.assertEqual([r['title'] for r in rows],['Artist - '+title+' - 01 - '+title])
+
+    def test_cleanup_scoped_to_owned_terminal_records(self):
+        did=self.queue()
+        d=db.q1('SELECT * FROM downloads')
+        key=d['download_id'].split(':')[1]
+        t=dict(db.jload(d['guid']),id='remote',batchId=key,state='Completed, Cancelled')
+        config.get('download')['remove_completed']=True
+        db.update('downloads',did,{'status':'blocked','status_message':t['state']})
+        with patch.object(soulseek,'_api') as api:
+            soulseek._reconcile({'unrelated':t,key:dict(t,username='other')})
+            api.assert_not_called()
+            soulseek._reconcile({key:t})
+            self.assertEqual(db.q1('SELECT status FROM downloads')['status'],'removed')
+            api.assert_called_once_with('/transfers/downloads/peer/remote?remove=true',method='DELETE')
+            db.update('downloads',did,{'status':'imported'})
+            t['state']='Completed, Succeeded'
+            config.get('download')['remove_completed']=False
+            soulseek._reconcile({key:t})
+            self.assertEqual(api.call_count,1)
+            config.get('download')['remove_completed']=True
+            soulseek._reconcile({key:t})
+            self.assertEqual(api.call_count,2)
+
+    def test_transient_retry_once(self):
+        did=self.queue()
+        config.get('download')['redownload_failed']=True
+        db.update('downloads',did,{'status':'downloading'})
+        d=db.q1('SELECT * FROM downloads')
+        self.assertTrue(soulseek._retry_transient(d,db.jload(d['guid'])))
+        again=db.q1('SELECT * FROM downloads')
+        self.assertNotEqual(d['download_id'],again['download_id'])
+        db.update('downloads',did,{'status':'downloading'})
+        self.assertFalse(soulseek._retry_transient(again,db.jload(again['guid'])))
+
+    def test_review_cannot_import_a_different_song(self):
+        target=db.q1('SELECT * FROM tracks')
+        imp=soulseek.importer
+        with patch.object(imp,'match_files',return_value=([],[])),patch.object(imp,'validate_file_matches',
+                return_value=([('wrong.flac',{'title':'Different'},target)],[target])):
+            with self.assertRaisesRegex(imp.ImportBlocked,'recording title'):
+                imp._import_tracks({'id':self.al},{},[],[],self.tmp,'',False,None,'soulseek:1',[],[])
+
+
 if __name__=='__main__':unittest.main()

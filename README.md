@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/windows-installer-3c8fdc?style=flat-square" alt="Windows installer">
   <a href="#home-assistant"><img src="https://img.shields.io/badge/Home%20Assistant-integration-3c8fdc?style=flat-square" alt="Home Assistant integration"></a>
   <img src="https://github.com/apristel/audarr/actions/workflows/release.yml/badge.svg" alt="Build and release checks">
-  <img src="https://img.shields.io/badge/version-0.9.26-9a7be6?style=flat-square" alt="v0.9.26">
+  <img src="https://img.shields.io/badge/version-0.9.27-9a7be6?style=flat-square" alt="v0.9.27">
 </p>
 
 <p align="center">

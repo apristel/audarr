@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.27] — 2026-12-20
+
+- Soulseek now checks the song portion of filenames and blocks conflicting recording titles even during manual match review.
+- Remove completed now clears imported and cancelled Audarr transfers from slskd. Cancelled tracks can be selected again. Other clients’ transfers are left alone.
+- With failed download retries enabled, timed-out or errored transfers get one fresh attempt after slskd finishes its own retries. Cancellations are respected.
+
 ## [0.9.26] — 2026-12-20
 
 - **Find missing songs directly from an album.** Choose Soulseek or YouTube under Tracks & files to start looking for missing songs. Review the recordings, stop a long search, or download the ready matches while keeping unresolved songs open. Downloads still require confirmation in this flow.

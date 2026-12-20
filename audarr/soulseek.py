@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -109,6 +110,17 @@ def _peer_results(query):
 
 
 
+def _recording(stem, artist, album):
+    # Only the recording part counts. A repeated album title is not a song match.
+    parts = re.split(r'\s+[-–—]\s+', stem)
+    while len(parts)>1 and (norm(parts[0]) in (norm(artist),norm(album)) or
+                            re.fullmatch(r'\d{1,4}(?:[x.-]\d+)?', parts[0], re.I)):
+        parts.pop(0)
+    name = ' - '.join(parts)
+    name = re.sub(r'^\d{1,4}(?:[x.-]\d+)?[.)_ -]+\s*', '', name)
+    return re.sub(r'(?i)\s*[\[(](?:flac|mp3|alac|wav|24bit|16bit)\b.*?[\])]\s*$', '', name)
+
+
 def find_sources(track_id):
     _allowed()
     track=db.q1('''SELECT t.*,ar.name artist,al.title album FROM tracks t JOIN albums al ON al.id=t.album_id
@@ -137,14 +149,15 @@ def find_sources(track_id):
                     if not username or (username,filename) in seen:continue
                     seen.add((username,filename));attrs={str(a.get('type')):a.get('value') for a in file.get('attributes') or []}
                     stem=os.path.splitext(filename.replace('\\','/').rsplit('/',1)[-1])[0]
-                    title_ok=bool(norm(title)) and norm(title) in norm(stem)
+                    recording=_recording(stem,artist,track['album'])
+                    title_ok=bool(norm(title)) and norm(title) in (norm(recording),norm(stem))
                     artist_ok=bool(tokens(artist)) and set(tokens(artist)).issubset(tokens(filename))
                     duration=attrs.get('Length') or attrs.get('1') or file.get('length')
                     try:duration=float(duration) if duration is not None else None
                     except (ValueError,TypeError):duration=None
                     score=(50 if title_ok else 0)+(30 if artist_ok else 0)+(10 if response.get('hasFreeUploadSlot') else 0)
                     if not artist_ok:continue
-                    if not title_ok and not (len(norm(short)) >= 4 and norm(short) in norm(stem)):continue
+                    if not title_ok and not (len(norm(short)) >= 4 and norm(short)==norm(re.split(r'[([]',recording)[0])):continue
                     if track.get('duration') and duration:score+=10 if abs(track['duration']-float(duration))<=8 else -35
                     offer={'track_id':track_id,'username':username,'filename':filename,'size':size,'search_id':sid,'expires':time.time()+3600}
                     def numeric(value):
@@ -218,12 +231,58 @@ def _flatten(value):
             if isinstance(v,(dict,list)):yield from _flatten(v)
 
 
+def _forget(transfer):
+    """Remove only a terminal entry belonging to the matched Audarr batch."""
+    try:
+        _api('/transfers/downloads/'+quote(transfer['username'],safe='')+'/'+
+             quote(transfer['id'],safe='')+'?remove=true',method='DELETE')
+    except HttpError as error:
+        if error.status!=404:raise
+
+
+def _reconcile(transfers):
+    # Include previous versions' terminal records and retry cleanup after outages.
+    for identifier,t in transfers.items():
+        state=t.get('state','')
+        if 'Completed' not in state or t.get('nextAttemptAt'):continue
+        d=db.q1("SELECT * FROM downloads WHERE download_id=?",('soulseek:'+identifier,))
+        if not d:continue
+        offer=db.jload(d['guid'],{})
+        if (t.get('username'),t.get('filename'))!=(offer.get('username'),offer.get('filename')):continue
+        if 'Cancelled' in state and not d.get('output_path'):
+            with db.tx() as c:
+                c.execute("""UPDATE downloads SET status='removed',status_message=?,updated=?
+                    WHERE id=? AND download_id=? AND (status='downloading' OR
+                    (status='blocked' AND status_message LIKE '%Cancelled%'))""",
+                    (state,db.now(),d['id'],d['download_id']))
+            d=db.q1('SELECT status FROM downloads WHERE id=?',(d['id'],))
+        if config.get('download')['remove_completed'] and (
+                (d['status']=='imported' and 'Succeeded' in state) or
+                (d['status']=='removed' and 'Cancelled' in state)):
+            try:_forget(t)
+            except Exception as error:logging.warning('Soulseek cleanup deferred for %s: %s',identifier,error)
+
+
+def _retry_transient(d,offer):
+    if not config.get('download').get('redownload_failed') or offer.get('retried'):return False
+    offer.update(retried=True,progress=0)
+    with db.tx() as c:
+        if not c.execute("""UPDATE downloads SET status='queued',download_id=?,guid=?,updated=?,
+            status_message='Retrying interrupted Soulseek transfer' WHERE id=? AND download_id=? AND status='downloading'""",
+            ('soulseek:'+str(uuid.uuid4()),db.json_dumps(offer),db.now(),d['id'],d['download_id'])).rowcount:return False
+        c.execute("INSERT INTO commands(name,body,status,queued,trigger) VALUES(?,?,'queued',?,'redownload')",
+                  ('SoulseekDownload',db.json_dumps({'download_id':d['id']}),db.now()))
+    jobs._wake.set()
+    return True
+
+
 def check_downloads():
     if not settings().get('enabled') or config.library_only() or not _check_lock.acquire(blocking=False):return
     try:
         rows=[d for d in db.q("SELECT * FROM downloads WHERE status IN ('downloading','completed','importing')") if owns(d)]
-        if not rows:return
+        if not rows and not db.q1("SELECT id FROM downloads WHERE download_id LIKE 'soulseek:%' AND status IN ('blocked','removed','imported') LIMIT 1"):return
         transfers={str(t['batchId']):t for t in _flatten(_api('/transfers/downloads'))}
+        _reconcile(transfers)
         for d in rows:
             identifier=d['download_id'].split(':',1)[1];transfer=transfers.get(identifier)
             if d['status']=='importing' and d.get('file_matches'):
@@ -231,6 +290,10 @@ def check_downloads():
                 search._import(d,d['output_path'],file_matches=db.jload(d['file_matches']));continue
             if not transfer:continue
             state=str(transfer.get('state') or '');offer=db.jload(d['guid']);offer['progress']=transfer.get('percentComplete') or 0
+            if 'Cancelled' in state:continue
+            if transfer.get('username') and (transfer['username'],transfer.get('filename'))!=(offer['username'],offer['filename']):
+                db.update('downloads',d['id'],{'status':'blocked','status_message':'Soulseek batch does not match the selected source'})
+                continue
             if 'Succeeded' in state:
                 root=Path(settings()['download_path']).resolve();folder=root/'audarr'/identifier
                 if not folder.is_dir():folder=root/identifier
@@ -240,6 +303,11 @@ def check_downloads():
                     db.update('downloads',d['id'],{'status':'blocked','status_message':'Soulseek completed, but the expected audio file is missing or changed. Check the download path mapping.','output_path':str(folder)});continue
                 song_import.finish(d,str(folder),audio[0]);continue
             failed=any(x in state for x in ('Errored','Cancelled','Rejected','Aborted','TimedOut')) and not transfer.get('nextAttemptAt')
+            if failed and ('TimedOut' in state or 'Errored' in state) and _retry_transient(d,offer):
+                if config.get('download')['remove_completed']:
+                    try:_forget(transfer)
+                    except Exception as error:logging.warning('Soulseek retry cleanup: %s',error)
+                continue
             db.update('downloads',d['id'],{'status':'blocked' if failed else 'downloading','status_message':state[:300],
                                          'guid':db.json_dumps(offer),'updated':db.now()})
     finally:_check_lock.release()
