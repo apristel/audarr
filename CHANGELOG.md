@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.32] — 2026-12-20
+
+- **Settings → Download Clients → + → Soulseek (slskd)** adds or edits the same connection shown in Plugins. The client card shows its slot count and mode. First-time setup also supports testing slskd.
+- Activity explains when a sharing peer rejects a request or no longer shares the file. Choose another source for those tracks.
+- Includes automatic slot detection, manual override and the four-slot fallback from 0.9.31.
+
 ## [0.9.31] — 2026-12-20
 
 - Soulseek download slots now default to Automatic. Audarr reads the running slskd limit when permitted and falls back to four slots otherwise. Existing saved limits remain manual.

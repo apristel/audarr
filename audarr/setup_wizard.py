@@ -26,6 +26,16 @@ def fingerprint(row):
     # Keep tests valid across unrelated preferences, invalidate edited connection settings.
     return hashlib.sha256(json.dumps({'kind':row.get('kind'),'settings':db.jload(row['settings'],{})},sort_keys=True).encode()).hexdigest()
 
+def _soulseek_client():
+    # A virtual setup row shares the plugin configuration. It never enters
+    # the Usenet/torrent dispatch table or exposes the key in setup responses.
+    from . import soulseek
+    s=soulseek.settings()
+    if not s.get('api_key'):return None
+    return {'id':-1,'kind':'soulseek','name':'Soulseek (slskd)',
+            'enabled':bool(s.get('enabled')),'settings':json.dumps(s)}
+
+
 def status():
     with _lock:
         value=_read()
@@ -35,9 +45,14 @@ def status():
             _write(value)
         tested=value.get('tested',{})
         rows=lambda table,kind:[{'id':r['id'],'name':r['name'],'enabled':bool(r['enabled']),'tested':tested.get(kind+':'+str(r['id']))==fingerprint(r)} for r in db.q('SELECT * FROM '+table+' ORDER BY id')]
+        connections=rows('download_clients','client')
+        soul=_soulseek_client()
+        if soul:
+            connections.append(dict(id=-1,name=soul['name'],enabled=soul['enabled'],
+                                    tested=tested.get('client:-1')==fingerprint(soul)))
         return {**value,'library_only':config.library_only(),'security_set':bool(config.get('host').get('password_hash') and config.get('host').get('username') and config.get('host').get('auth_method')!='none'),
                 'roots':[{'id':r['id'],'path':r['path'],'accessible':os.path.isdir(r['path']),'writable':os.access(r['path'],os.W_OK)} for r in db.q('SELECT id,path FROM root_folders')],
-                'indexers':rows('indexers','indexer'),'clients':rows('download_clients','client'),
+                'indexers':rows('indexers','indexer'),'clients':connections,
                 'artists':db.q1('SELECT COUNT(*) n FROM artists')['n'],
                 'imports_running':db.q1("SELECT COUNT(*) n FROM commands WHERE name IN ('ImportLidarr','ImportLibrary','RescanLibrary') AND status IN ('queued','started')")['n']}
 
@@ -62,14 +77,21 @@ def save(body):
 def test_connection(kind,identity):
     if kind not in ('indexer','client'):raise ValueError('Unknown connection type')
     table='indexers' if kind=='indexer' else 'download_clients'
-    row=db.q1('SELECT * FROM '+table+' WHERE id=?',(int(identity),))
+    is_soul=kind=='client' and int(identity)==-1
+    def lookup():
+        return _soulseek_client() if is_soul else db.q1('SELECT * FROM '+table+' WHERE id=?',(int(identity),))
+    row=lookup()
     if not row:raise ValueError('Connection not found')
     with _lock:
         status();value=_read();value.setdefault('tested',{}).pop(kind+':'+str(identity),None);_write(value)
-    result=indexers.test({**row,'settings':db.jload(row['settings'],{})}) if kind=='indexer' else clients.make(row).test()
+    if is_soul:
+        from . import soulseek
+        result=soulseek.status(live=True)
+        if not result.get('connected'):raise ValueError('Check that slskd is enabled and signed in to Soulseek.')
+    else:result=indexers.test({**row,'settings':db.jload(row['settings'],{})}) if kind=='indexer' else clients.make(row).test()
     # A change during the network request must not mark the new settings as tested.
     with _lock:
-        status();value=_read();current=db.q1('SELECT * FROM '+table+' WHERE id=?',(int(identity),))
+        status();value=_read();current=lookup()
         if not current or fingerprint(current)!=fingerprint(row):raise ValueError('Connection settings changed. Test again.')
         value.setdefault('tested',{})[kind+':'+str(identity)]=fingerprint(row);_write(value)
     return {'ok':True,'warning':result.get('warning') if isinstance(result,dict) else None}

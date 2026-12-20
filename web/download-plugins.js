@@ -159,6 +159,7 @@ function soulseekBatch(items,options={}) {return youtubePluginBatch(items,Object
 
 ACT['soulseek-settings']=async()=>{
   const state=await GET('/soulseek');
+  if (!state.api_key_set) state.enabled=true;
   const m=modal('Soulseek · slskd', '<p class="muted">Search peers, download selected songs and import confident matches automatically. slskd runs separately; its completed folder must be accessible to Audarr.</p>'+formHtml([
     {k:'enabled',label:'Enable Soulseek',type:'checkbox'},
     {k:'url',label:'slskd address',ph:'http://server:5030'},

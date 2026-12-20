@@ -8,6 +8,15 @@ class SetupAndSearch(unittest.TestCase):
   self.temp=tempfile.TemporaryDirectory(prefix='audarr-onboarding-test-');config.CONFIG_DIR=self.temp.name;config.load();db.init(config.path('audarr.db'));seed()
  def tearDown(self):
   db.conn().close();db._local.c=None;self.temp.cleanup()
+ def test_shared_soulseek_client(self):
+  from audarr import soulseek
+  with mock.patch.object(soulseek,'settings',return_value={'api_key':'private-test','enabled':True}),mock.patch.object(soulseek,'status',return_value={'connected':True}):
+   self.assertFalse(wizard.status()['clients'][0]['tested'])
+   wizard.test_connection('client',-1)
+   state=wizard.status()
+   self.assertTrue(state['clients'][0]['tested'])
+   self.assertNotIn('private-test',json.dumps(state))
+   self.assertFalse(db.q('SELECT * FROM download_clients'))
  def test_fresh_offer_dismissal_and_manual_restart_preserve_progress(self):
   self.assertEqual(wizard.status()['state'],'offer')
   wizard.save({'state':'dismissed'});self.assertEqual(wizard.status()['state'],'dismissed')

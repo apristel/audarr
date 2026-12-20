@@ -138,6 +138,12 @@ class Soulseek(unittest.TestCase):
         self.assertEqual(len(choices),1)
         self.assertFalse(choices[0]['suggested'])
 
+    def test_peer_rejection_reason(self):
+        t={'state':'Completed, Rejected','exception':'Transfer rejected: Banned'}
+        self.assertIn('banned',soulseek._transfer_message(t))
+        t['exception']='Transfer rejected: File not shared.'
+        self.assertIn('no longer shares',soulseek._transfer_message(t))
+
     def test_slots_auto_cache_override_and_fallback(self):
         self.assertEqual(soulseek.status()['slot_mode'],'auto')
         self.assertEqual(soulseek.slot_limit(),4)

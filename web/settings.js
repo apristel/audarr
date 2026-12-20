@@ -186,11 +186,15 @@ ACT['ix-prowlarr'] = async b => {
 
 /* ================================================================ download clients */
 page(/^\/settings\/clients$/, async (m, el) => {
-  const [cl, maps] = await Promise.all([GET('/downloadclient'), GET('/remotepathmapping')]);
+  const [cl, maps, soul] = await Promise.all([GET('/downloadclient'), GET('/remotepathmapping'), GET('/soulseek')]);
+  const slots = soul.effective_slots === 2147483647 ? 'Unlimited slots' : soul.effective_slots + ' slots';
+  const soulCard = soul.api_key_set ? '<button type="button" class="card" data-act="soulseek-settings"><b>Soulseek (slskd)</b><span class="small muted">' +
+    esc(slots) + ' · ' + (soul.slot_mode==='manual'?'Manual':soul.detected_slots?'Automatic':'Fallback') +
+    '</span><span class="tags">' + (soul.enabled?'<span class="pill ok">enabled</span>':'<span class="pill err">disabled</span>') + '</span></button>' : '';
   const c = S.config.download;
-  settingsPage(el, 'Download Clients', 'Configure Usenet and torrent clients. Torrents are set to stop when complete and are copied into the library. Completed jobs are removed after import when Remove completed is enabled.',
+  settingsPage(el, 'Download Clients', 'Configure Usenet, torrent and Soulseek clients. Torrents are set to stop when complete and are copied into the library. Completed jobs are removed after import when Remove completed is enabled.',
     '<div class="cards" style="margin-bottom:20px">' + cl.map(x => '<div class="card" data-act="dc-edit" data-id="' + x.id + '"><b>' + esc(x.name) + '</b><div class="small muted">' + esc(x.kind === 'nzbget' ? 'NZBGet' : x.kind === 'qbittorrent' ? 'qBittorrent' : 'SABnzbd') + ' · ' + esc(x.settings.host + ':' + x.settings.port) + ' · category ' + esc(x.settings.category || '') + '</div><div class="tags">' + (x.enabled ? '<span class="pill ok">enabled</span>' : '<span class="pill err">disabled</span>') + '</div></div>').join('') +
-    '<div class="card add" data-act="dc-edit" data-id="">+</div></div>' +
+    soulCard + '<div class="card add" data-act="dc-edit" data-id="">+</div></div>' +
     '<div class="section"><h3>Additional music sources</h3><p class="muted small">Install and manage optional providers from the Plugins menu. Google sign-in remains read-only.</p><a class="btn" href="#/plugins">Open Plugins manager</a></div>' +
     '<div class="section"><h3>Completed download handling</h3>' + formHtml(pref('download', [
       { k: 'enable_completed_handling', label: 'Enable', type: 'checkbox', help: 'Import finished downloads automatically.' },
@@ -211,7 +215,9 @@ page(/^\/settings\/clients$/, async (m, el) => {
 });
 ACT['dc-edit'] = b => {
   const x = (window._cl || []).find(c => c.id === +b.dataset.id);
+  if (b.dataset.id==='-1') return ACT['soulseek-settings']();
   const pick = kind => {
+    if (kind==='soulseek') return ACT['soulseek-settings']();
     const i = x || { name: kind === 'nzbget' ? 'NZBGet' : kind === 'qbittorrent' ? 'qBittorrent' : 'SABnzbd', kind: kind, enabled: 1, priority: 1, settings: { host: 'localhost', port: kind === 'nzbget' ? 6789 : 8080, category: kind === 'nzbget' ? 'Music' : 'music' } };
     const v = Object.assign({}, i, flat({ settings: i.settings }));
     const fields = [{ k: 'name', label: 'Name' }, { k: 'enabled', label: 'Enabled', type: 'checkbox' }, { k: 'settings.host', label: 'Host' }, { k: 'settings.port', label: 'Port', type: 'number' },
@@ -226,7 +232,7 @@ ACT['dc-edit'] = b => {
     const d = m.querySelector('[data-del]'); if (d) d.onclick = async () => { await DEL('/downloadclient/' + x.id); closeModal(m); refreshPage(); };
   };
   if (x) return pick(x.kind);
-  const m = modal('Add download client', '<div class="cards"><div class="card" data-k="nzbget"><b>NZBGet</b><span class="small muted">JSON-RPC</span></div><div class="card" data-k="sabnzbd"><b>SABnzbd</b><span class="small muted">API key</span></div><div class="card" data-k="qbittorrent"><b>qBittorrent</b><span class="small muted">Torrent client</span></div></div>');
+  const m = modal('Add download client', '<div class="cards"><div class="card" data-k="nzbget"><b>NZBGet</b><span class="small muted">JSON-RPC</span></div><div class="card" data-k="sabnzbd"><b>SABnzbd</b><span class="small muted">API key</span></div><div class="card" data-k="qbittorrent"><b>qBittorrent</b><span class="small muted">Torrent client</span></div><button type="button" class="card" data-k="soulseek"><b>Soulseek (slskd)</b><span class="small muted">Find and download songs from peers</span></button></div>');
   $$('.card', m).forEach(c => c.onclick = () => { closeModal(m); pick(c.dataset.k); });
 };
 ACT['dc-test'] = async b => {

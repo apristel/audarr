@@ -297,6 +297,15 @@ def _forget(transfer):
         if error.status!=404:raise
 
 
+def _transfer_message(t):
+    state=str(t.get('state') or '')
+    if 'Rejected' not in state:return state[:300]
+    reason=str(t.get('exception') or '').lower()
+    if 'banned' in reason:return 'This peer banned the request. Choose another source.'
+    if 'file not shared' in reason:return 'This peer no longer shares the file. Choose another source.'
+    return 'The peer rejected this transfer. Choose another source.'
+
+
 def _reconcile(transfers):
     # Include previous versions' terminal records and retry cleanup after outages.
     for identifier,t in transfers.items():
@@ -306,6 +315,9 @@ def _reconcile(transfers):
         if not d:continue
         offer=db.jload(d['guid'],{})
         if (t.get('username'),t.get('filename'))!=(offer.get('username'),offer.get('filename')):continue
+        if 'Rejected' in state and d['status']=='blocked' and d['status_message']==state:
+            db.x("UPDATE downloads SET status_message=? WHERE id=? AND status='blocked' AND download_id=?",
+                 (_transfer_message(t),d['id'],d['download_id']))
         if 'Cancelled' in state and not d.get('output_path'):
             with db.tx() as c:
                 c.execute("""UPDATE downloads SET status='removed',status_message=?,updated=?
@@ -372,7 +384,7 @@ def check_downloads():
                     try:_forget(transfer)
                     except Exception as error:logging.warning('Soulseek retry cleanup: %s',error)
                 continue
-            db.update('downloads',d['id'],{'status':'blocked' if failed else 'downloading','status_message':state[:300],
+            db.update('downloads',d['id'],{'status':'blocked' if failed else 'downloading','status_message':_transfer_message(transfer) if failed else state[:300],
                                          'guid':db.json_dumps(offer),'updated':db.now()})
     finally:_check_lock.release()
 

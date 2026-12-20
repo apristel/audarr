@@ -8,7 +8,7 @@ slskd for ordinary searches and downloads.
    credentials. Configure a dedicated completed-download directory.
 2. Create a slskd API key with `readwrite` access. Restrict service/network access
    to your trusted network; do not expose an unauthenticated slskd instance.
-3. In Audarr, open **Plugins → Soulseek → Configure service**. Enter the
+3. In Audarr, open **Settings → Download Clients → + → Soulseek (slskd)**. The Plugins page opens the same connection. Enter the
    service address, API key and completed-download root as Audarr sees it.
 4. Test the saved connection. The result shows whether Soulseek is logged in.
 
@@ -42,7 +42,7 @@ only its service API key privately in `soulseek.json`, never in settings respons
 Normal Audarr backups do not include that connection credential: save it securely
 and reconnect after a move or restore. Download/share only permitted content.
 
-Under **Plugins → Soulseek → Configure service**, **Download slots** defaults to
+Under **Settings → Download Clients → Soulseek (slskd)**, **Download slots** defaults to
 **Automatic**. Audarr checks the running slskd download limit every five minutes
 while needed. **Test saved connection** refreshes it immediately. When the key
 cannot read startup options, Automatic uses four slots. Keep your normal read/write
