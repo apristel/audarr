@@ -40,3 +40,21 @@ test('Download Clients lists the saved service and Add opens its shared editor',
   ctx.ACT['dc-edit']({dataset:{id:'-1'}});
   assert.equal(editor,2);
 });
+
+test('Rejected jobs offer replacement while files ready for review offer matching',async()=>{
+  const pages=[], rows=[{id:5,status:'blocked',replace_track_id:9,title:'Song'},{id:6,status:'blocked',replace_track_id:10,title:'Other'}];
+  let picks;
+  const ctx={ACT:{},page:(re,fn)=>pages.push([re,fn]),esc:String,tbtn:()=>'',icon:()=>'',size:String,
+    GET:async()=>rows,acceptPageData:()=>true,spill:String,qpill:String,soulseekBatch:items=>picks=items};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/activity.js'),'utf8'),ctx);
+  const el={},render=pages.find(([re])=>re.test('/activity/queue'))[1];
+  await render(null,el);
+  assert.doesNotMatch(el.innerHTML,/Choose tracks/);
+  assert.match(el.innerHTML,/Find other sources/);
+  ctx.ACT['q-replace']({dataset:{id:'5'}});
+  assert.equal(picks.length,1);
+  assert.equal(picks[0].song.replace_id,5);
+  rows.push({id:7,status:'blocked',can_match:true,output_path:'/music'});
+  await render(null,el);
+  assert.equal(el.innerHTML.match(/Choose tracks/g).length,1);
+});

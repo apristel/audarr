@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.33] — 2026-12-20
+
+- Add Transmission, Deluge Web, rTorrent (HTTP XML-RPC) and aria2 under Settings → Download Clients. Torrent imports copy files. Removing jobs in rTorrent and aria2 leaves the source files on disk.
+- In Activity, choose Find another source or search for all rejected Soulseek songs together. Audarr skips the previous peer and keeps the original request until a replacement is queued. Choose tracks appears only when there is audio to review.
+- Includes Soulseek setup under Download Clients and automatic or manual slot limits.
+
 ## [0.9.32] — 2026-12-20
 
 - **Settings → Download Clients → + → Soulseek (slskd)** adds or edits the same connection shown in Plugins. The client card shows its slot count and mode. First-time setup also supports testing slskd.

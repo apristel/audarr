@@ -173,6 +173,11 @@ def _recording(stem, artist, album):
     return re.sub(r'(?i)\s*[\[(](?:flac|mp3|alac|wav|24bit|16bit)\b.*?[\])]\s*$', '', name)
 
 
+def _replaceable(track_id):
+    return [d for d in db.q("SELECT id,guid,selected_tracks FROM downloads WHERE download_id LIKE 'soulseek:%' AND status='blocked' AND COALESCE(output_path,'')=''")
+            if db.jload(d['guid'],{}).get('track_id')==track_id]
+
+
 def find_sources(track_id):
     _allowed()
     track=db.q1('''SELECT t.*,ar.name artist,al.title album FROM tracks t JOIN albums al ON al.id=t.album_id
@@ -181,6 +186,7 @@ def find_sources(track_id):
     if not _search_slots.acquire(blocking=False):raise ValueError('Soulseek searches are busy; try again shortly')
     try:
         candidates=[];seen=set()
+        blocked={str(db.jload(d['guid'],{}).get('username','')).casefold() for d in _replaceable(track_id)}
         artist=track['artist']
         title=track['title']
         queries=[artist+' '+title]
@@ -200,6 +206,7 @@ def find_sources(track_id):
             for sid,response in _peer_results(query):
                 if not isinstance(response,dict):continue
                 username=response.get('username') or response.get('userName') or ''
+                if username.casefold() in blocked:continue
                 for file in response.get('files') or []:
                     filename=file.get('filename') or file.get('fileName') or '';extension=os.path.splitext(filename)[1].lower();size=file.get('size') or 0
                     if file.get('isLocked') or extension not in config.get('media')['allowed_extensions'] or not 0<size<=512*1024*1024:continue
@@ -239,15 +246,29 @@ def queue_batch(items, allow_upgrade=False, automatic_batch=None):
         track=db.q1('''SELECT t.*,a.artist_id,f.path file_path FROM tracks t JOIN albums a ON a.id=t.album_id
                        LEFT JOIN track_files f ON f.id=t.track_file_id WHERE t.id=?''',(item['track_id'],))
         if not track:raise ValueError('A selected song no longer exists')
-        prepared.append((track,offer))
+        replace=item.get('replace_id')
+        if replace is not None:
+            old=next((d for d in _replaceable(track['id']) if d['id']==replace),None)
+            if not old:raise ValueError('Transfer changed. Refresh Activity before replacing it.')
+            if db.jload(old['guid'])['username'].casefold()==offer['username'].casefold():
+                raise ValueError('Choose a different peer')
+            if importer.selected_track_ids([track],db.jload(old['selected_tracks']))!={track['id']}:
+                raise ValueError('The selected song changed')
+        prepared.append((track,offer,replace))
     queued=[];skipped=[]
     with db.tx() as c:
-        active=list(c.execute("SELECT selected_tracks FROM downloads WHERE download_id LIKE 'soulseek:%' AND status IN ('queued','downloading','completed','importing','blocked')"))
-        targets={t.get('id') for r in active for t in db.jload(r['selected_tracks'],[]) if isinstance(t,dict)}
+        active=list(c.execute("SELECT id,selected_tracks FROM downloads WHERE download_id LIKE 'soulseek:%' AND status IN ('queued','downloading','completed','importing','blocked')"))
+        targets={}
+        for r in active:
+            for t in db.jload(r['selected_tracks'],[]):
+                if isinstance(t,dict):targets.setdefault(t.get('id'),set()).add(r['id'])
         if len(active)+len(prepared)>5000:raise ValueError('Soulseek queue is full; wait for existing transfers')
-        for track,offer in prepared:
-            if track['id'] in targets or (not allow_upgrade and track.get('file_path') and os.path.isfile(track['file_path'])):
+        for track,offer,replace in prepared:
+            if targets.get(track['id'],set())-{replace} or (not allow_upgrade and track.get('file_path') and os.path.isfile(track['file_path'])):
                 skipped.append({'track_id':track['id'],'reason':'Already in library or Activity'});continue
+            if replace is not None:
+                changed=c.execute("UPDATE downloads SET status='removed',status_message='Replaced with a different peer',updated=? WHERE id=? AND status='blocked' AND download_id LIKE 'soulseek:%' AND COALESCE(output_path,'')=''",(db.now(),replace)).rowcount
+                if not changed:raise ValueError('Transfer changed. Refresh Activity.')
             if allow_upgrade:offer['automatic_upgrade']=True
             if automatic_batch:offer['automatic_batch']=automatic_batch
             track.pop('file_path',None);identifier=str(uuid.uuid4())
@@ -255,7 +276,7 @@ def queue_batch(items, allow_upgrade=False, automatic_batch=None):
                              VALUES(?,?,?,?,?,'queued',?,?,?,?,?)''',(track['album_id'],track['artist_id'],'soulseek:'+identifier,
                              track['title'],'Soulseek',db.now(),db.now(),db.json_dumps(offer),db.json_dumps([track]),offer['size'])).lastrowid
             c.execute("INSERT INTO commands(name,body,status,queued,trigger) VALUES(?,?,'queued',?,'manual')",('SoulseekDownload',db.json_dumps({'download_id':did}),db.now()))
-            queued.append({'id':did,'track_id':track['id']});targets.add(track['id'])
+            queued.append({'id':did,'track_id':track['id']});targets[track['id']]={did}
     jobs._wake.set();return {'queued':queued,'skipped':skipped}
 
 
@@ -327,7 +348,7 @@ def _reconcile(transfers):
             d=db.q1('SELECT status FROM downloads WHERE id=?',(d['id'],))
         if config.get('download')['remove_completed'] and (
                 (d['status']=='imported' and 'Succeeded' in state) or
-                (d['status']=='removed' and 'Cancelled' in state)):
+                (d['status']=='removed' and ('Cancelled' in state or ('Rejected' in state and t.get('bytesTransferred')==0)))):
             try:_forget(t)
             except Exception as error:logging.warning('Soulseek cleanup deferred for %s: %s',identifier,error)
 

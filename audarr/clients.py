@@ -254,7 +254,11 @@ class QBittorrent:
         self._request('/torrents/delete',{'hashes':str(did),'deleteFiles':'true' if delete_files else 'false'})
 
 
-KINDS = {'nzbget': NZBGet, 'sabnzbd': SABnzbd, 'qbittorrent': QBittorrent}
+from .torrent_clients import Aria2, Deluge, RTorrent, Transmission
+
+TORRENT_CLIENTS = {'qbittorrent': QBittorrent, 'transmission': Transmission, 'deluge': Deluge,
+                   'rtorrent': RTorrent, 'aria2': Aria2}
+KINDS = {'nzbget': NZBGet, 'sabnzbd': SABnzbd, **TORRENT_CLIENTS}
 
 
 def make(row):
@@ -271,7 +275,7 @@ def get(cid):
 
 
 def first_enabled(protocol='usenet'):
-    kinds=('qbittorrent',) if protocol=='torrent' else ('nzbget','sabnzbd')
+    kinds=tuple(TORRENT_CLIENTS) if protocol=='torrent' else ('nzbget','sabnzbd')
     r = db.q1('SELECT * FROM download_clients WHERE enabled=1 AND kind IN (%s) ORDER BY priority, id LIMIT 1' % ','.join('?' for _ in kinds),kinds)
     return (r, make(r)) if r else (None, None)
 

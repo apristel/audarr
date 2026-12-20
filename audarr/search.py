@@ -231,7 +231,7 @@ def grab(album_id, release, qid=None, client_id=None, track_ids=None):
         row, cli = clients.get(client_id) if client_id else clients.first_enabled(protocol)
         if not cli:
             raise ValueError('no %s download client configured (Settings > Download Clients)' % protocol)
-        if (row['kind']=='qbittorrent') != (protocol=='torrent'):
+        if (row['kind'] in clients.TORRENT_CLIENTS) != (protocol=='torrent'):
             raise ValueError('The selected download client does not support this release')
         if protocol=='torrent':
             url=release.get('download_url') or ''
@@ -388,7 +388,7 @@ def _import(d, path, cli=None, force=False, file_matches=None):
         file_matches = db.jload(d.get('file_matches'))
     db.update('downloads', d['id'], {'status': 'importing', 'output_path': path, 'updated': db.now()})
     row=db.q1('SELECT kind FROM download_clients WHERE id=?',(d.get('client_id'),)) if d.get('client_id') else None
-    torrent=bool(row and row['kind']=='qbittorrent')
+    torrent=bool(row and row['kind'] in clients.TORRENT_CLIENTS)
     try:
         if torrent and path and any(inside(path,r['path']) or inside(r['path'],path) for r in db.q('SELECT path FROM root_folders')):
             raise importer.ImportBlocked('Torrent download path overlaps a library root. Use a separate download folder and check remote path mappings.')
@@ -473,6 +473,13 @@ def queue():
         r['download_plugin'] = str(r.get('download_id') or '').startswith(('plugin:','soulseek:'))
         if str(r.get('download_id') or '').startswith('soulseek:'):
             r['progress']=(db.jload(r.get('guid'),{}) or {}).get('progress')
+            if r['status']=='blocked' and not r.get('output_path'):
+                r['replace_track_id']=db.jload(r.get('guid'),{}).get('track_id')
+        if r['status']=='blocked':
+            r['can_match']=False
+            if r.get('output_path'):
+                audio,_,bad=importer.scan_download(r['output_path'])
+                r['can_match']=bool(audio and not bad)
         if not config.library_only() and r['status'] in ('queued', 'downloading') and not r['download_plugin']:
             by_client.setdefault(r['client_id'], []).append(r)
     for cid, rs in by_client.items():

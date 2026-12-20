@@ -184,6 +184,15 @@ ACT['ix-prowlarr'] = async b => {
   toast(r.added.length ? 'Added: ' + r.added.join(', ') : 'Nothing new to add', r.added.length ? '' : 'info'); refreshPage();
 };
 
+const rpcClients={
+  transmission:['Transmission',9091,'/transmission/rpc'],
+  deluge:['Deluge',8112,'/json'],
+  rtorrent:['rTorrent',80,'/RPC2'],
+  aria2:['aria2',6800,'/jsonrpc']
+};
+function clientName(kind) {
+  return rpcClients[kind]?.[0]||({nzbget:'NZBGet',sabnzbd:'SABnzbd',qbittorrent:'qBittorrent'})[kind]||kind;
+}
 /* ================================================================ download clients */
 page(/^\/settings\/clients$/, async (m, el) => {
   const [cl, maps, soul] = await Promise.all([GET('/downloadclient'), GET('/remotepathmapping'), GET('/soulseek')]);
@@ -192,8 +201,8 @@ page(/^\/settings\/clients$/, async (m, el) => {
     esc(slots) + ' · ' + (soul.slot_mode==='manual'?'Manual':soul.detected_slots?'Automatic':'Fallback') +
     '</span><span class="tags">' + (soul.enabled?'<span class="pill ok">enabled</span>':'<span class="pill err">disabled</span>') + '</span></button>' : '';
   const c = S.config.download;
-  settingsPage(el, 'Download Clients', 'Configure Usenet, torrent and Soulseek clients. Torrents are set to stop when complete and are copied into the library. Completed jobs are removed after import when Remove completed is enabled.',
-    '<div class="cards" style="margin-bottom:20px">' + cl.map(x => '<div class="card" data-act="dc-edit" data-id="' + x.id + '"><b>' + esc(x.name) + '</b><div class="small muted">' + esc(x.kind === 'nzbget' ? 'NZBGet' : x.kind === 'qbittorrent' ? 'qBittorrent' : 'SABnzbd') + ' · ' + esc(x.settings.host + ':' + x.settings.port) + ' · category ' + esc(x.settings.category || '') + '</div><div class="tags">' + (x.enabled ? '<span class="pill ok">enabled</span>' : '<span class="pill err">disabled</span>') + '</div></div>').join('') +
+  settingsPage(el, 'Download Clients', 'Configure Usenet, torrent and Soulseek clients. Torrent imports copy files into the library. Configure seeding limits in your torrent client. rTorrent and aria2 keep the original data when jobs are removed. Completed jobs are removed after import when Remove completed is enabled.',
+    '<div class="cards" style="margin-bottom:20px">' + cl.map(x => '<div class="card" data-act="dc-edit" data-id="' + x.id + '"><b>' + esc(x.name) + '</b><div class="small muted">' + esc(clientName(x.kind)) + ' · ' + esc(x.settings.host + ':' + x.settings.port) + (rpcClients[x.kind] ? '' : ' · category ' + esc(x.settings.category || '')) + '</div><div class="tags">' + (x.enabled ? '<span class="pill ok">enabled</span>' : '<span class="pill err">disabled</span>') + '</div></div>').join('') +
     soulCard + '<div class="card add" data-act="dc-edit" data-id="">+</div></div>' +
     '<div class="section"><h3>Additional music sources</h3><p class="muted small">Install and manage optional providers from the Plugins menu. Google sign-in remains read-only.</p><a class="btn" href="#/plugins">Open Plugins manager</a></div>' +
     '<div class="section"><h3>Completed download handling</h3>' + formHtml(pref('download', [
@@ -218,21 +227,22 @@ ACT['dc-edit'] = b => {
   if (b.dataset.id==='-1') return ACT['soulseek-settings']();
   const pick = kind => {
     if (kind==='soulseek') return ACT['soulseek-settings']();
-    const i = x || { name: kind === 'nzbget' ? 'NZBGet' : kind === 'qbittorrent' ? 'qBittorrent' : 'SABnzbd', kind: kind, enabled: 1, priority: 1, settings: { host: 'localhost', port: kind === 'nzbget' ? 6789 : 8080, category: kind === 'nzbget' ? 'Music' : 'music' } };
+    const i = x || { name: clientName(kind), kind: kind, enabled: 1, priority: 1, settings: { host: 'localhost', port: rpcClients[kind]?.[1] || (kind === 'nzbget' ? 6789 : 8080), category: kind === 'nzbget' ? 'Music' : 'music' } };
+    const rpc=rpcClients[i.kind];
     const v = Object.assign({}, i, flat({ settings: i.settings }));
     const fields = [{ k: 'name', label: 'Name' }, { k: 'enabled', label: 'Enabled', type: 'checkbox' }, { k: 'settings.host', label: 'Host' }, { k: 'settings.port', label: 'Port', type: 'number' },
-      { k: 'settings.ssl', label: 'Use SSL', type: 'checkbox' }, { k: 'settings.url_base', label: 'URL base', ph: 'usually empty' }]
-      .concat(i.kind !== 'sabnzbd' ? [{ k: 'settings.username', label: 'Username' }, { k: 'settings.password', label: 'Password', type: 'password' }] : [{ k: 'settings.api_key', label: 'API key', type: 'password' }])
-      .concat([{ k: 'settings.category', label: 'Category', help: 'Keeps music separate from other downloads.' }])
-      .concat(i.kind === 'qbittorrent' ? [] : [{ k: 'settings.priority', label: 'Client priority', type: 'number', help: 'Job priority inside the client (NZBGet: -100…900, SAB: -100 default).' }, { k: 'settings.add_paused', label: 'Add paused', type: 'checkbox' }])
+      { k: 'settings.ssl', label: 'Use SSL', type: 'checkbox' }, { k: 'settings.url_base', label: rpc?'RPC path':'URL base', ph: rpc?rpc[2]:'usually empty',help:rpc?(i.kind==='rtorrent'?'Use an HTTP XML-RPC endpoint, not the raw SCGI port.':i.kind==='deluge'?'Connect Deluge Web to its daemon first.':'Leave blank for the default endpoint.') : '' }]
+      .concat(['aria2','deluge'].includes(i.kind)?[{k:'settings.password',type:'password',label:i.kind==='aria2'?'RPC secret':'Deluge Web password'}]:i.kind !== 'sabnzbd' ? [{ k: 'settings.username', label: 'Username' }, { k: 'settings.password', label: 'Password', type: 'password' }] : [{ k: 'settings.api_key', label: 'API key', type: 'password' }])
+      .concat(rpc?[]:[{ k: 'settings.category', label: 'Category', help: 'Keeps music separate from other downloads.' }])
+      .concat(rpc || i.kind === 'qbittorrent' ? [] : [{ k: 'settings.priority', label: 'Client priority', type: 'number', help: 'Job priority inside the client (NZBGet: -100…900, SAB: -100 default).' }, { k: 'settings.add_paused', label: 'Add paused', type: 'checkbox' }])
       .concat([{ k: 'priority', label: 'Order', type: 'number', help: 'The lowest-numbered compatible enabled client is used.' }]);
-    const m = modal((x ? 'Edit ' : 'Add ') + (i.kind === 'nzbget' ? 'NZBGet' : i.kind === 'qbittorrent' ? 'qBittorrent' : 'SABnzbd'), formHtml(fields, v), { footer: (x ? '<button class="btn danger" data-del>Delete</button>' : '') + testBtn('dc-test') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
+    const m = modal((x ? 'Edit ' : 'Add ') + (clientName(i.kind)), formHtml(fields, v), { footer: (x ? '<button class="btn danger" data-del>Delete</button>' : '') + testBtn('dc-test') + '<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>' });
     m._body = () => Object.assign(readForm(m), { kind: i.kind });
     m.querySelector('[data-ok]').onclick = async () => { const f = m._body(); if (x) await PUT('/downloadclient/' + x.id, f); else await POST('/downloadclient', f); closeModal(m); toast('Saved'); refreshPage(); };
     const d = m.querySelector('[data-del]'); if (d) d.onclick = async () => { await DEL('/downloadclient/' + x.id); closeModal(m); refreshPage(); };
   };
   if (x) return pick(x.kind);
-  const m = modal('Add download client', '<div class="cards"><div class="card" data-k="nzbget"><b>NZBGet</b><span class="small muted">JSON-RPC</span></div><div class="card" data-k="sabnzbd"><b>SABnzbd</b><span class="small muted">API key</span></div><div class="card" data-k="qbittorrent"><b>qBittorrent</b><span class="small muted">Torrent client</span></div><button type="button" class="card" data-k="soulseek"><b>Soulseek (slskd)</b><span class="small muted">Find and download songs from peers</span></button></div>');
+  const m = modal('Add download client', '<div class="cards"><div class="card" data-k="nzbget"><b>NZBGet</b><span class="small muted">JSON-RPC</span></div><div class="card" data-k="sabnzbd"><b>SABnzbd</b><span class="small muted">API key</span></div><div class="card" data-k="qbittorrent"><b>qBittorrent</b><span class="small muted">Torrent client</span></div>' + Object.entries(rpcClients).map(([key,[label]])=>'<button type="button" class="card" data-k="'+key+'"><b>'+label+'</b><span class="small muted">Torrent client</span></button>').join('')+'<button type="button" class="card" data-k="soulseek"><b>Soulseek (slskd)</b><span class="small muted">Find and download songs from peers</span></button></div>');
   $$('.card', m).forEach(c => c.onclick = () => { closeModal(m); pick(c.dataset.k); });
 };
 ACT['dc-test'] = async b => {

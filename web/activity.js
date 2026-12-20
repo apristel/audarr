@@ -48,17 +48,25 @@ ACT['cal-today'] = () => { calMonth = null; route(); };
 page(/^\/activity\/queue$/, async (m, el) => {
   const rows = await GET('/queue');
   if (!acceptPageData(el, rows)) return;
-  el.innerHTML = '<div class="toolbar">' + tbtn('q-refresh', 'refresh', 'Refresh') + tbtn('q-check', 'download', 'Check downloads') + '</div><div class="page"><h1>Queue</h1>' +
+  const rejected=rows.filter(r=>r.replace_track_id);
+  ACT['q-replace']=b=>{
+    const selected=rejected.filter(r=>!b.dataset.id||String(r.id)===b.dataset.id);
+    if(!selected.length)return refreshPage();
+    return soulseekBatch(selected.map(r=>({song:{id:r.replace_track_id,title:r.title,album:r.album_title,artist:r.artist_name,album_id:r.album_id,replace_id:r.id}})),{autoFind:true});
+  };
+  el.innerHTML = '<div class="toolbar">' + tbtn('q-refresh', 'refresh', 'Refresh') + tbtn('q-check', 'download', 'Check downloads') +
+    (rejected.length>1?'<button class="btn primary" data-act="q-replace">Find other sources ('+rejected.length+')</button>':'') + '</div><div class="page"><h1>Queue</h1>' +
     (!rows.length ? '<div class="empty">' + icon('download') + '<h2>Queue is empty</h2><p>Grabbed albums show up here while they download and import.</p></div>' :
       '<div class="tablewrap"><table class="t"><thead><tr><th>Status</th><th>Artist</th><th>Album</th><th>Release</th><th>Quality</th><th>Progress</th><th class="hide-sm">Size</th><th></th></tr></thead><tbody>' +
       rows.map(r => {
-        const pct = r.progress != null ? r.progress : (r.status === 'blocked' || r.status === 'importing' ? 100 : 0);
+        const pct = r.progress != null ? r.progress : (r.output_path || r.status === 'importing' ? 100 : 0);
         return '<tr><td>' + spill(r.status) + '</td><td><a href="#/artist/' + r.artist_id + '">' + esc(r.artist_name || '') + '</a></td><td><a href="#" data-act="al-open" data-id="' + r.album_id + '">' + esc(r.album_title || '') + '</a></td>' +
           '<td style="word-break:break-word;max-width:420px"><div class="small">' + esc(r.title) + '</div>' + (r.status_message ? '<div class="small ' + (r.status === 'blocked' ? 'rej' : 'muted') + '">' + esc(r.status_message) + '</div>' : '') +
           (r.output_path && r.status === 'blocked' ? '<div class="mono small dim">' + esc(r.output_path) + '</div>' : '') + '</td>' +
           '<td>' + qpill(r.quality, r.quality_title) + '</td><td style="width:140px"><div class="bar ' + (r.status === 'blocked' ? 'warn' : 'blue') + '"><i style="width:' + pct + '%"></i></div><div class="small muted">' + Math.round(pct) + '%' + (r.eta ? ' · ' + esc(r.eta) : '') + '</div></td>' +
           '<td class="nowrap hide-sm">' + size(r.size) + '</td><td class="act">' +
-          (r.status === 'blocked' ? '<button class="btn sm" data-act="q-import" data-id="' + r.id + '" title="' + (r.buddy_transfer ? 'Resume buddy transfer' : 'Retry the import checks') + '">' + (r.buddy_transfer ? 'Resume' : 'Retry') + '</button> ' + (r.buddy_transfer ? '' : '<button class="btn sm primary" data-act="q-match" data-id="' + r.id + '">Choose tracks</button> <button class="btn sm" data-act="q-force" data-id="' + r.id + '" ' + (r.download_plugin ? 'hidden' : '') + ' title="Import every file regardless of the checks">Import anyway</button> ') : '') +
+          (r.replace_track_id ? '<button class="btn sm primary" data-act="q-replace" data-id="'+r.id+'">Find another source</button> ' :
+          r.status === 'blocked' ? '<button class="btn sm" data-act="q-import" data-id="' + r.id + '" title="' + (r.buddy_transfer ? 'Resume buddy transfer' : 'Retry the import checks') + '">' + (r.buddy_transfer ? 'Resume' : 'Retry') + '</button> ' + (r.buddy_transfer || !r.can_match ? '' : '<button class="btn sm primary" data-act="q-match" data-id="' + r.id + '">Choose tracks</button> <button class="btn sm" data-act="q-force" data-id="' + r.id + '" ' + (r.download_plugin ? 'hidden' : '') + ' title="Import every file regardless of the checks">Import anyway</button> ') : '') +
           '<button class="iconbtn" title="Remove" data-act="q-remove" data-id="' + r.id + '">' + icon('x') + '</button></td></tr>';
       }).join('') + '</tbody></table></div>') + '</div>';
 });

@@ -138,7 +138,7 @@ async function youtubePluginBatch(items, options = {}) {
     const picked=rows.filter(r=>r.picked&&r.url.trim());if(!picked.length)return;
     busy=true;render();$('#batch-message',m).textContent='Queuing selected songs…';
     try {
-      const result=await POST(apiRoot+'/batch',{items:picked.map(r=>Object.assign({track_id:r.song.id},soul?{token:r.url}:{url:r.url.trim()}))});
+      const result=await POST(apiRoot+'/batch',{items:picked.map(r=>Object.assign({track_id:r.song.id},soul?{token:r.url,replace_id:r.song.replace_id}:{url:r.url.trim()}))});
       if(!m.isConnected)return;
       const queued=result.queued||[],skipped=result.skipped||[];
       if(queued.length||skipped.length){

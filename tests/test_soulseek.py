@@ -138,6 +138,20 @@ class Soulseek(unittest.TestCase):
         self.assertEqual(len(choices),1)
         self.assertFalse(choices[0]['suggested'])
 
+    def test_replace_rejected_only_after_new_peer_confirmed(self):
+        did=self.queue()
+        db.update('downloads',did,{'status':'blocked','status_message':'Completed, Rejected'})
+        self.assertEqual(search.queue()[0]['replace_track_id'],self.t)
+        self.assertFalse(search.queue()[0]['can_match'])
+        item={'track_id':self.t,'token':self.token(),'replace_id':did}
+        with self.assertRaises(ValueError):soulseek.queue_batch([item])
+        self.assertEqual(db.q1('SELECT status FROM downloads')['status'],'blocked')
+        item['token']=self.token(username='another')
+        self.assertEqual(len(soulseek.queue_batch([item])['queued']),1)
+        self.assertEqual(db.q1('SELECT status FROM downloads WHERE id=?',(did,))['status'],'removed')
+        with self.assertRaises(ValueError):soulseek.queue_batch([item])
+        self.assertEqual(len(search.queue()),1)
+
     def test_peer_rejection_reason(self):
         t={'state':'Completed, Rejected','exception':'Transfer rejected: Banned'}
         self.assertIn('banned',soulseek._transfer_message(t))
