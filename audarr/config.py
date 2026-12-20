@@ -7,7 +7,7 @@ import os
 import secrets
 import threading
 
-VERSION = '0.9.33'
+VERSION = '0.9.34'
 WINDOWS = os.name == 'nt'
 WINDOWS_SERVICE = WINDOWS and os.environ.get('AUDARR_SERVICE') == '1'    # set by AudarrService.xml
 CONFIG_DIR = os.environ.get('AUDARR_CONFIG') or (

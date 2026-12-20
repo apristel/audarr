@@ -152,6 +152,29 @@ class Soulseek(unittest.TestCase):
         with self.assertRaises(ValueError):soulseek.queue_batch([item])
         self.assertEqual(len(search.queue()),1)
 
+    def test_restart_recovery_requires_unique_identity_and_nearby_restart(self):
+        did=self.queue()
+        d=db.q1('SELECT * FROM downloads')
+        key=d['download_id'][9:]
+        offer=db.jload(d['guid'])
+        old=dict(offer,batchId=key,exception='Application shut down',endedAt='2026-12-20T22:36:22Z')
+        batch={'options':{'destination':'audarr/'+key},'transfers':[old]}
+        loose=dict(offer,id='restart',state='Completed, Succeeded',requestedAt='2026-12-20T22:36:24')
+        self.assertIsNone(soulseek._resumed(batch,offer,[loose,loose],key))
+        self.assertIsNone(soulseek._resumed(batch,offer,[dict(loose,username='other')],key))
+        self.assertIsNone(soulseek._resumed(batch,offer,[dict(loose,requestedAt='2026-12-20T22:55:00')],key))
+        db.update('downloads',did,{'status':'downloading'})
+        shared=self.spool/'unknown_batch_id'
+        shared.mkdir()
+        (shared/'01 Song.flac').write_bytes(b'fixture')
+        (shared/'unrelated.flac').write_bytes(b'ignored')
+        with patch.object(soulseek,'_api',side_effect=[[loose],batch]),patch.object(soulseek.song_import,'finish') as finish:
+            soulseek.check_downloads()
+            finish.assert_called_once()
+        self.assertTrue((self.spool/'audarr'/key/'01 Song.flac').is_file())
+        self.assertTrue((shared/'unrelated.flac').is_file())
+        self.assertEqual(db.jload(db.q1('select guid from downloads')['guid'])['resumed_id'],'restart')
+
     def test_peer_rejection_reason(self):
         t={'state':'Completed, Rejected','exception':'Transfer rejected: Banned'}
         self.assertIn('banned',soulseek._transfer_message(t))

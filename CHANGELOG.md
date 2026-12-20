@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.34] — 2026-12-20
+
+- Reconnect interrupted Soulseek transfers after slskd restarts without a batch ID. Recovery checks the original batch, peer, filename, size and restart time. Only the matching completed file is moved into its own import folder.
+- Preserve peer rejection details after a retry in slskd.
+- Includes Transmission, Deluge, rTorrent, aria2 and Find another source in Activity from 0.9.33.
+
 ## [0.9.33] — 2026-12-20
 
 - Add Transmission, Deluge Web, rTorrent (HTTP XML-RPC) and aria2 under Settings → Download Clients. Torrent imports copy files. Removing jobs in rTorrent and aria2 leaves the source files on disk.

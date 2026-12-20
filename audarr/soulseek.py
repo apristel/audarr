@@ -1,5 +1,6 @@
 """slskd search/download integration; completed files stay in a dedicated shared spool."""
 import base64
+import datetime
 import hashlib
 import hmac
 import json
@@ -304,9 +305,66 @@ def _flatten(value):
     if isinstance(value,list):
         for v in value:yield from _flatten(v)
     elif isinstance(value,dict):
-        if value.get('batchId') and 'filename' in value and 'state' in value:yield value
+        if (value.get('batchId') or value.get('id')) and 'filename' in value and 'state' in value:yield value
         for v in value.values():
             if isinstance(v,(dict,list)):yield from _flatten(v)
+
+
+def _identity(t):
+    return t.get('username'),t.get('filename'),t.get('size')
+
+
+def _resumed(batch, offer, loose, identifier):
+    """slskd may restart interrupted downloads as new unbatched transfers."""
+    if (batch.get('options') or {}).get('destination')!='audarr/'+identifier:return None
+    old=batch.get('transfers') or []
+    if len(old)!=1 or old[0].get('exception')!='Application shut down':return None
+    if _identity(old[0])!=_identity(offer):return None
+    matches=[t for t in loose if t.get('id') and not t.get('batchId') and _identity(t)==_identity(offer)]
+    if len(matches)!=1:return None
+    def timestamp(value):
+        dt=datetime.datetime.fromisoformat(value)
+        return dt if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)
+    try:delay=(timestamp(matches[0]['requestedAt'])-timestamp(old[0]['endedAt'])).total_seconds()
+    except (KeyError,TypeError,ValueError):return None
+    return matches[0] if 0<=delay<=60 else None
+
+
+def _restore_file(root,identifier,offer,loose):
+    # Never scan, import or clean the shared fallback directory as a batch.
+    uuid.UUID(identifier)
+    name=offer['filename'].replace('\\','/').split('/')[-1]
+    if not name or name in ('.','..') or Path(name).name!=name:return
+    if sum(t['filename'].replace('\\','/').split('/')[-1]==name for t in loose)!=1:return
+    source=root/'unknown_batch_id'/name
+    folder=root/'audarr'/identifier
+    if source.parent.is_symlink() or source.is_symlink() or not source.is_file():return
+    if source.stat().st_size!=offer['size'] or folder.parent.is_symlink() or folder.is_symlink():return
+    folder.mkdir(parents=True,exist_ok=True)
+    if any(folder.iterdir()):return
+    source.rename(folder/name)
+
+
+def _transfer_map(rows,all_transfers):
+    transfers={str(t['batchId']):t for t in all_transfers if t.get('batchId')}
+    loose=[t for t in all_transfers if not t.get('batchId')]
+    if not loose:return transfers,loose
+    previous=db.q("SELECT * FROM downloads WHERE download_id LIKE 'soulseek:%' AND status IN ('imported','removed','blocked') AND guid LIKE '%resumed_id%'")
+    for d in rows+previous:
+        key=d['download_id'].split(':',1)[1]
+        if key in transfers:continue
+        offer=db.jload(d['guid'],{})
+        match=next((t for t in loose if t.get('id')==offer.get('resumed_id') and _identity(t)==_identity(offer)),None)
+        if not match and d['status']=='downloading' and any(_identity(t)==_identity(offer) for t in loose):
+            try:batch=_api('/transfers/downloads/batches/'+key)
+            except HttpError:continue
+            match=_resumed(batch,offer,loose,key)
+            if match:
+                offer['resumed_id']=match['id']
+                d['guid']=db.json_dumps(offer)
+                db.x("UPDATE downloads SET guid=? WHERE id=? AND download_id=? AND status='downloading'",(d['guid'],d['id'],d['download_id']))
+        if match:transfers[key]=match
+    return transfers,loose
 
 
 def _forget(transfer):
@@ -355,6 +413,7 @@ def _reconcile(transfers):
 
 def _retry_transient(d,offer):
     if not config.get('download').get('redownload_failed') or offer.get('retried'):return False
+    offer.pop('resumed_id',None)
     offer.update(retried=True,progress=0)
     with db.tx() as c:
         if not c.execute("""UPDATE downloads SET status='queued',download_id=?,guid=?,updated=?,
@@ -371,7 +430,16 @@ def check_downloads():
     try:
         rows=[d for d in db.q("SELECT * FROM downloads WHERE status IN ('downloading','completed','importing')") if owns(d)]
         if not rows and not db.q1("SELECT id FROM downloads WHERE download_id LIKE 'soulseek:%' AND status IN ('blocked','removed','imported') LIMIT 1"):return
-        transfers={str(t['batchId']):t for t in _flatten(_api('/transfers/downloads'))}
+        transfers,loose=_transfer_map(rows,list(_flatten(_api('/transfers/downloads'))))
+        # Preserve the rejection reason even if a later manual retry in slskd
+        # replaced the original batch entry in the global transfer list.
+        for old in db.q("SELECT download_id FROM downloads WHERE download_id LIKE 'soulseek:%' AND status='blocked' AND status_message='Completed, Rejected'"):
+            key=old['download_id'].split(':',1)[1]
+            if key not in transfers:
+                try:batch=_api('/transfers/downloads/batches/'+key)
+                except HttpError:continue
+                for t in batch.get('transfers',[]):
+                    if t.get('batchId')==key:transfers[key]=t
         _reconcile(transfers)
         for d in rows:
             identifier=d['download_id'].split(':',1)[1];transfer=transfers.get(identifier)
@@ -393,6 +461,9 @@ def check_downloads():
                 continue
             if 'Succeeded' in state:
                 root=Path(settings()['download_path']).resolve();folder=root/'audarr'/identifier
+                if offer.get('resumed_id')==transfer.get('id') and not transfer.get('batchId'):
+                    try:_restore_file(root,identifier,offer,loose)
+                    except OSError as error:logging.warning('Cannot recover resumed transfer: %s',error)
                 if not folder.is_dir():folder=root/identifier
                 if not inside(str(folder.resolve()),str(root)):raise ValueError('Soulseek destination escaped the configured spool')
                 audio,_,bad=importer.scan_download(str(folder))
@@ -424,6 +495,7 @@ def cancel(did):
     if d['status']=='importing':raise ValueError('Import is in progress; wait for it to finish')
     identifier=d['download_id'].split(':',1)[1];offer=db.jload(d['guid'])
     try:
+        if offer.get('resumed_id'):_forget({'id':offer['resumed_id'],'username':offer['username']})
         batch=_api('/transfers/downloads/batches/'+identifier)
         for transfer in batch.get('transfers') or []:
             _api('/transfers/downloads/'+quote(offer['username'],safe='')+'/'+quote(transfer['id'],safe='')+'?remove=true',method='DELETE')
