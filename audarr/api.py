@@ -1675,6 +1675,9 @@ def queue_track_import(h, q, b, did):
     d = _review_download(did)
     mappings = b.get('file_matches')
     importer.validate_file_matches(d['album_id'], d['output_path'], mappings, db.jload(d.get('selected_tracks')))
+    if str(d.get('download_id')).startswith('soulseek:'):
+        # Automatic matches use the same structure. Stamp only a validated user submission.
+        mappings = [dict(row, confirmed_for=d['download_id']) for row in mappings]
     with db.tx() as c:
         updated = c.execute("UPDATE downloads SET status='importing',status_message='Selected tracks queued for import',file_matches=?,updated=? WHERE id=? AND status='blocked'",
                             (db.json_dumps(mappings),db.now(), d['id'])).rowcount

@@ -377,11 +377,12 @@ def _import_tracks(al, ar, audio, extras, source, release_title, force, mode, do
                    and info.get('title') and title_match(info['title'], t['title']) >= 0.85]
         if {t['id'] for _, _, t in matched} != selected_ids:
             raise ImportBlocked('not all selected songs could be confidently matched; no songs were imported')
-    if str(download_id).startswith('soulseek:'):
+    confirmed = file_matches and all(row.get('confirmed_for') == download_id for row in file_matches)
+    if str(download_id).startswith('soulseek:') and not confirmed:
         from .util import norm
         for _, info, target in matched:
             if not target or not norm(info.get('title') or '') or norm(info['title'])!=norm(target['title']):
-                raise ImportBlocked('Soulseek recording title differs from the selected song. Choose a different source.')
+                raise ImportBlocked('Soulseek title differs. Use Choose tracks to confirm the recording or find another source.')
     hits = [m for m in matched if m[2]]
     expected = len(tracks)
     if not force and selected_ids is None:

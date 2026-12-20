@@ -445,7 +445,10 @@ def check_downloads():
             identifier=d['download_id'].split(':',1)[1];transfer=transfers.get(identifier)
             if d['status']=='importing' and d.get('file_matches'):
                 from . import search
-                search._import(d,d['output_path'],file_matches=db.jload(d['file_matches']));continue
+                mappings = db.jload(d['file_matches'])
+                if mappings and all(row.get('confirmed_for') == d['download_id'] for row in mappings):
+                    continue  # The durable MatchedImport command owns confirmed imports.
+                search._import(d,d['output_path'],file_matches=mappings);continue
             if not transfer:
                 # A missing batch must not permanently occupy a slot.
                 if db.now()-d['updated']<180:continue

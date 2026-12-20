@@ -268,7 +268,7 @@ class Soulseek(unittest.TestCase):
         imp=soulseek.importer
         with patch.object(imp,'match_files',return_value=([],[])),patch.object(imp,'validate_file_matches',
                 return_value=([('wrong.flac',{'title':'Different'},target)],[target])):
-            with self.assertRaisesRegex(imp.ImportBlocked,'recording title'):
+            with self.assertRaisesRegex(imp.ImportBlocked,'Choose tracks'):
                 imp._import_tracks({'id':self.al},{},[],[],self.tmp,'',False,None,'soulseek:1',[],[])
 
 

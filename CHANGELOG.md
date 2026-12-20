@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.9.37] — 2026-12-20
+
+- Choose tracks now honors explicit Soulseek matches when titles differ, including remastered editions. Automatic imports still require matching titles. File and destination checks remain in place.
+
 ## [0.9.36] — 2026-12-20
 
 - The Add download client dialog now uses eight aligned buttons with consistent names, type labels and keyboard focus. The layout switches to a single column on phones.

@@ -117,6 +117,25 @@ class TrackMatchImport(unittest.TestCase):
         self.assertEqual(db.q1('SELECT status FROM downloads WHERE id=?',(did,))['status'],'imported')
         self.assertEqual(db.q1('SELECT COUNT(*) n FROM track_files')['n'],1)
 
+    def test_soulseek_title_override_requires_confirmation_for_this_batch(self):
+        tid = self.tracks[1]
+        selection = [db.q1('SELECT * FROM tracks WHERE id=?',(tid,))]
+        did = db.insert('downloads',dict(album_id=self.album,artist_id=self.artist,status='blocked',
+                        output_path=str(self.source),title='Noon',download_id='soulseek:one',
+                        selected_tracks=json.dumps(selection)))
+        mapping = self.mapping()
+        with patch('audarr.importer.tags.read',return_value={'title':'Noon (Remastered 2020)'}), \
+             patch('audarr.search.notify.send'), patch('audarr.soulseek.cleanup'), \
+             patch('audarr.soulseek.continue_automatic_batch'):
+            for row in (mapping, dict(mapping, confirmed_for='soulseek:other')):
+                with self.assertRaisesRegex(importer.ImportBlocked,'Choose tracks'):
+                    importer.import_album(self.album,str(self.source),download_id='soulseek:one',
+                                          selected_tracks=selection,file_matches=[row])
+            api.queue_track_import(None,{},dict(file_matches=[mapping]),str(did))
+            jobs.run_queued()
+        self.assertEqual(db.q1('SELECT status FROM downloads WHERE id=?',(did,))['status'],'imported')
+        self.assertIsNotNone(db.q1('SELECT track_file_id FROM tracks WHERE id=?',(tid,))['track_file_id'])
+
     def test_changed_file_after_queue_returns_download_to_blocked(self):
         did=db.insert('downloads',dict(album_id=self.album,artist_id=self.artist,status='blocked',
                       output_path=str(self.source),title='Pack',download_id='123'))
