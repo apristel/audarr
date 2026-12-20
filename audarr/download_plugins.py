@@ -131,20 +131,29 @@ def queue_batch(items):
         t=db.q1('''SELECT t.*,a.artist_id,f.path file_path FROM tracks t JOIN albums a ON a.id=t.album_id
                     LEFT JOIN track_files f ON f.id=t.track_file_id WHERE t.id=?''',(item['track_id'],))
         if not t:raise ValueError('A destination song no longer exists; refresh the selection')
-        prepared.append((t,url))
+        prepared.append((t,url,item.get('replace_id')))
     queued=[];skipped=[]
     with db.tx() as c:
         existing=[dict(r) for r in c.execute("SELECT album_id,guid,selected_tracks,status FROM downloads WHERE download_id LIKE 'plugin:%' AND status IN ('queued','downloading','blocked','importing')")]
         used={(r['album_id'],r['guid']) for r in existing}
         targets={t.get('id') for r in existing for t in db.jload(r['selected_tracks'],[]) if isinstance(t,dict)}
         pending=sum(r['status']!='blocked' for r in existing)
-        for t,url in prepared:
+        for t,url,replace in prepared:
             reason=('Already in library' if t.get('file_path') and os.path.isfile(t['file_path']) else
                     'Already queued or waiting in Activity' if t['id'] in targets or (t['album_id'],url) in used else None)
             if reason:
                 skipped.append({'track_id':t['id'],'reason':reason});continue
             if pending>=MAX_PENDING:
                 raise ValueError('The plugin queue is full (5,000 active songs); nothing from this batch was queued')
+            if replace is not None:
+                if type(replace) is not int:raise ValueError('Invalid replacement request')
+                previous=c.execute('''SELECT selected_tracks FROM downloads WHERE id=? AND status='blocked'
+                    AND album_id=? AND download_id LIKE 'soulseek:%' AND COALESCE(output_path,'')='' ''',(replace,t['album_id'])).fetchone()
+                if not previous:raise ValueError('The request changed. Refresh Activity.')
+                selection=db.jload(previous['selected_tracks'],[])
+                if len(selection)!=1 or selection[0].get('id')!=t['id'] or importer.selected_track_ids([t],selection)!={t['id']}:
+                    raise ValueError('The requested song changed. Refresh Activity.')
+                c.execute("UPDATE downloads SET status='removed',status_message='Replaced via YouTube',updated=? WHERE id=?",(db.now(),replace))
             token=uuid.uuid4().hex;t.pop('file_path',None)
             did=c.execute('''INSERT INTO downloads(album_id,artist_id,download_id,title,indexer,status,added,updated,guid,selected_tracks)
                              VALUES(?,?,?,?,?,'queued',?,?,?,?)''',

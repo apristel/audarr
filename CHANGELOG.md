@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.35] — 2026-12-20
+
+- **Activity → Find another source** offers YouTube when the provider is installed and enabled. Search for a recording or paste a video link. Works for one song or multiple rejected Soulseek requests. A request is replaced only when its new download is successfully queued.
+- Includes verified restart recovery for slskd, automatic and manual slot controls, Soulseek under Download Clients, and Transmission, Deluge, rTorrent and aria2 support.
+
 ## [0.9.34] — 2026-12-20
 
 - Reconnect interrupted Soulseek transfers after slskd restarts without a batch ID. Recovery checks the original batch, peer, filename, size and restart time. Only the matching completed file is moved into its own import folder.

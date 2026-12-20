@@ -175,6 +175,18 @@ class Soulseek(unittest.TestCase):
         self.assertTrue((shared/'unrelated.flac').is_file())
         self.assertEqual(db.jload(db.q1('select guid from downloads')['guid'])['resumed_id'],'restart')
 
+    def test_youtube_replacement_commits_only_when_queued(self):
+        from audarr import download_plugins
+        did=self.queue()
+        db.update('downloads',did,{'status':'blocked','status_message':'Completed, Rejected'})
+        item={'track_id':self.t,'url':'https://youtu.be/abcdefghijk','replace_id':did}
+        with patch.object(download_plugins,'_command'):
+            with self.assertRaises(ValueError):download_plugins.queue_batch([dict(item,url='invalid')])
+            self.assertEqual(db.q1('SELECT status FROM downloads')['status'],'blocked')
+            self.assertEqual(len(download_plugins.queue_batch([item])['queued']),1)
+            self.assertEqual(db.q1('SELECT status FROM downloads WHERE id=?',(did,))['status'],'removed')
+            self.assertEqual(len(download_plugins.queue_batch([item])['queued']),0)
+
     def test_peer_rejection_reason(self):
         t={'state':'Completed, Rejected','exception':'Transfer rejected: Banned'}
         self.assertIn('banned',soulseek._transfer_message(t))

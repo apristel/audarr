@@ -49,10 +49,20 @@ page(/^\/activity\/queue$/, async (m, el) => {
   const rows = await GET('/queue');
   if (!acceptPageData(el, rows)) return;
   const rejected=rows.filter(r=>r.replace_track_id);
-  ACT['q-replace']=b=>{
+  ACT['q-replace']=async b=>{
     const selected=rejected.filter(r=>!b.dataset.id||String(r.id)===b.dataset.id);
     if(!selected.length)return refreshPage();
-    return soulseekBatch(selected.map(r=>({song:{id:r.replace_track_id,title:r.title,album:r.album_title,artist:r.artist_name,album_id:r.album_id,replace_id:r.id}})),{autoFind:true});
+    const items=selected.map(r=>({song:{id:r.replace_track_id,title:r.title,album:r.album_title,artist:r.artist_name,album_id:r.album_id,replace_id:r.id}}));
+    const providers=await GET('/downloadplugins').catch(()=>[]);
+    if(!providers.some(p=>p.id==='youtube'&&p.enabled&&p.available))return soulseekBatch(items,{autoFind:true});
+    const title=items.length===1?items[0].song.title:items.length+' songs';
+    const chooser=modal('Find another source',
+      '<p><b>'+esc(title)+'</b></p><p class="muted">Choose where to search. Your current requests stay in Activity until you confirm a replacement.</p>'+
+      '<div class="cards"><button class="card" id="replace-peer"><b>Soulseek</b><span class="small muted">Try different peers</span></button>'+
+      '<button class="card" id="replace-video"><b>YouTube</b><span class="small muted">Search videos or paste a link</span></button></div>',
+      {footer:'<button class="btn" data-close>Cancel</button>'});
+    $('#replace-peer',chooser).onclick=()=>{closeModal(chooser);return soulseekBatch(items,{autoFind:true});};
+    $('#replace-video',chooser).onclick=()=>{closeModal(chooser);return youtubePluginBatch(items,{autoFind:true});};
   };
   el.innerHTML = '<div class="toolbar">' + tbtn('q-refresh', 'refresh', 'Refresh') + tbtn('q-check', 'download', 'Check downloads') +
     (rejected.length>1?'<button class="btn primary" data-act="q-replace">Find other sources ('+rejected.length+')</button>':'') + '</div><div class="page"><h1>Queue</h1>' +

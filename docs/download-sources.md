@@ -21,4 +21,4 @@ Choose **Settings → Download Clients → +**, select the client and test the c
 
 Transmission, Deluge and rTorrent are stopped when Audarr checks completed jobs. Set seeding limits in the client as well. aria2 receives a zero seed time. Imports copy the content. Remove completed clears jobs after successful import. Transmission and Deluge also delete the downloaded source data. rTorrent and aria2 leave it on disk.
 
-For rejected Soulseek songs, open **Activity → Queue → Find another source**, or choose **Find other sources** to search for multiple songs together. Confirm the replacements to retire the rejected attempts. Closing the picker leaves the queue unchanged.
+For rejected Soulseek songs, open **Activity → Queue → Find another source**, or choose **Find other sources** to search for multiple songs together. When YouTube is installed and enabled, choose Soulseek or YouTube. You can search YouTube or paste a video link. Confirm the replacements to retire the rejected attempts. Closing the picker leaves the queue unchanged.
