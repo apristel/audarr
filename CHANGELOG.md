@@ -6,6 +6,7 @@
 - **Soulseek search (#8).** Retry simpler queries when the first search returns no matches. Artist checks still apply. Results without a known length remain manual choices.
 - **Album artwork (#9).** Album images now carry their MusicBrainz identity so a reused library number cannot serve another album’s cached cover.
 - **FLAC + CUE (#10).** Album imports can split one FLAC image using a matching cue sheet. FFmpeg is required. Audarr checks the split lengths before passing the tracks through normal matching.
+- **Individual albums.** On an artist page, use **Add an album** to keep one release outside your metadata profile.
 - **Named collections (#11).** Under Add New Artist, choose Add album to a collection. Paste a MusicBrainz release or release-group link or ID. Reuse a collection name to add albums individually without monitoring the entire Various Artists catalog.
 - **SABnzbd (#12).** Completed jobs are removed from history even when SABnzbd reports an empty queue deletion. Other client errors still surface.
 

@@ -140,7 +140,8 @@ page(/^\/add(?:\?(.*))?$/, async (m, el) => {
   q.addEventListener('keydown', e => { if (e.key === 'Enter') ACT['add-search'](); });
   if (params.get('term')) { q.value = params.get('term'); ACT['add-search'](); } else q.focus();
 });
-ACT['collection-add'] = () => {
+ACT['collection-add'] = () => addCollectionAlbum();
+function addCollectionAlbum(existing) {
   if (!S.roots.length) return toast('Add a root folder first in Settings.', 'warn');
   const m = modal('Add an album to a collection',
     '<p>Use the same name to add another album. Only this edition is added. Monitoring and downloads stay off.</p>' +
@@ -151,13 +152,17 @@ ACT['collection-add'] = () => {
       {k:'root_folder_id',type:'select',label:'Library folder',options:S.roots.map(r=>[r.id,r.path])},
       {k:'quality_profile_id',type:'select',label:'Quality profile',options:S.profiles.map(r=>[r.id,r.name])},
       {k:'metadata_profile_id',type:'select',label:'Metadata profile',options:S.mprofiles.map(r=>[r.id,r.name])}
-    ]), {footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="collection-save">Add album</button>'});
+    ],existing?{collection:existing.name,root_folder_id:existing.root_folder_id,
+      quality_profile_id:existing.quality_profile_id,metadata_profile_id:existing.metadata_profile_id}:{}),
+    {footer:'<button class="btn" data-close>Cancel</button><button class="btn primary" id="collection-save">Add album</button>'});
   const save=$('#collection-save',m);
   save.onclick=async()=>{
     save.disabled=true;
     try {
       const result=await POST('/collection/album',readForm(m));
-      S.artists=null;closeModal(m);location.hash='#/artist/'+result.artist_id;
+      S.artists=null;closeModal(m);
+      if(location.hash==='#/artist/'+result.artist_id)refreshPage();
+      else location.hash='#/artist/'+result.artist_id;
       toast('Added '+result.title+' · '+result.tracks+' tracks');
     } catch(e) {toast(e.message,'err');save.disabled=false;}
   };
@@ -723,6 +728,7 @@ ACT['ar-mon'] = async () => { const a = window._artist; await PUT('/artist/' + a
 ACT['ar-refresh'] = b => { b.classList.add('spin'); return command('RefreshArtist', { artist_id: window._artist.id }, 'Refresh ' + window._artist.name); };
 ACT['ar-add-album'] = async () => {
   const artist = window._artist;
+  if(artist.artist_type==='Collection')return addCollectionAlbum(artist);
   const m = modal('Add an album', '<p>Find an album, live recording, soundtrack or other release by '+esc(artist.name)+'. Your metadata profile stays the same. Adding an album does not start a download.</p><label for="extra-album-filter">Search this artist’s releases</label><input id="extra-album-filter" type="search" placeholder="Album title" style="width:100%;margin:8px 0 14px"><div id="extra-album-results" aria-live="polite">Loading releases from MusicBrainz…</div>');
   const results = $('#extra-album-results', m), filter = $('#extra-album-filter', m);
   try {
