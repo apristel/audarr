@@ -402,6 +402,39 @@ ALL_TYPES = {'primary_types': ['Album', 'EP', 'Single', 'Broadcast', 'Other'],
              'any_status': True}
 
 
+def available_artist_albums(aid):
+    artist = db.q1('SELECT * FROM artists WHERE id=?', (aid,))
+    if not artist:
+        raise ValueError('Artist not found')
+    existing = {r['mbid']: r['id'] for r in db.q('SELECT id,mbid FROM albums WHERE artist_id=?', (aid,))}
+    return [{**album, 'library_id': existing.get(album['mbid'])}
+            for album in metadata.discography(artist['mbid'], ALL_TYPES)]
+
+
+def add_artist_album(aid, mbid):
+    """Keep one artist release group regardless of the metadata profile."""
+    with _refresh_lock:
+        options = available_artist_albums(aid)
+        album = next((item for item in options if item['mbid'] == mbid), None)
+        if not album:
+            raise ValueError('Album was not found in this artist’s discography')
+        existing = db.q1('SELECT * FROM albums WHERE artist_id=? AND mbid=?', (aid, mbid))
+        if existing:
+            db.update('albums', existing['id'], {'pinned': 1})
+            return existing['id']
+        row = {'artist_id': aid, 'mbid': mbid, 'title': album['title'],
+               'disambiguation': album.get('disambiguation') or '', 'album_type': album['album_type'],
+               'secondary_types': db.json_dumps(album['secondary_types']), 'release_date': album['release_date'],
+               'artist_credit': album.get('artist_credit') or '', 'monitored': 0, 'pinned': 1,
+               'added': db.now(), 'cover_url': metadata.cover_url(mbid)}
+        album_id = db.insert('albums', row)
+        try:
+            load_tracks(db.q1('SELECT * FROM albums WHERE id=?', (album_id,)))
+        except Exception as exc:
+            L.warning('Tracklist for selected album %s could not be loaded: %s', album['title'], exc)
+        return album_id
+
+
 def _folder_options(name, cands, artist_name, limit=6):
     """Every release group the folder name fits (best first) — several when titles repeat (single vs compilation)."""
     out, pool = [], list(cands)

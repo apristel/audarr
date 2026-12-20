@@ -948,6 +948,23 @@ def artist_get(h, q, b, aid):
     return a
 
 
+@route('GET', '/artist/{aid}/available-albums')
+def artist_available_albums(h, q, b, aid):
+    try:
+        return library.available_artist_albums(_int(aid))
+    except ValueError as e:
+        raise ApiError(404, str(e))
+
+
+@route('POST', '/artist/{aid}/available-albums')
+def artist_add_available_album(h, q, b, aid):
+    need(b, 'mbid')
+    try:
+        return {'id': library.add_artist_album(_int(aid), b['mbid'])}
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
 def _artist_add_settings(b, default_search=True):
     if config.library_only():
         return ('none', False, 'none')
