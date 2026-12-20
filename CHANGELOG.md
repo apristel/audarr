@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.30] — 2026-12-20
+
+- **Manual import for FLAC + CUE (#10).** Open the destination album, choose Manual import and select the folder. Review the track list and choose Split and import. The original pair stays in place. New whole-album downloads split automatically.
+- **Soulseek (#8).** Includes the recording checks, cleanup, download slot limit, simpler search retries and delayed search response fixes from the preceding updates. Set Download slots to the capacity available in slskd (4 by default).
+
 ## [0.9.29] — 2026-12-20
 
 - Soulseek search (#8) waits for slskd to finish saving peer responses before reading them. Slow searches now report a timeout instead of silently showing no sources.

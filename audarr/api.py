@@ -2379,7 +2379,10 @@ def manual_import(h, q, b):
     if not os.path.exists(b['path']):
         raise ApiError(400, 'path does not exist: %s' % b['path'])
     body = {'album_id': _int(b['album_id']), 'path': b['path'], 'force': bool(b.get('force', True))}
-    if 'file_matches' in b:
+    if 'cue_stamp' in b:
+        importer.verify_cue(b['path'],b['cue_stamp'])
+        body.update(cue_stamp=b['cue_stamp'],force=False)
+    elif 'file_matches' in b:
         importer.validate_file_matches(body['album_id'], b['path'], b['file_matches'])
         body.update(file_matches=b['file_matches'], force=False)
     cid = jobs.enqueue('ManualImport', body)

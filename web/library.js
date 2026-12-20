@@ -1067,6 +1067,27 @@ async function trackMatchImport({path, album, downloadId, replace}) {
   const data = await GET(downloadId ? '/queue/' + downloadId + '/tracks' :
     '/manualimport?path=' + encodeURIComponent(path) + '&albumId=' + album.id);
   album = data.album || album; path = data.path || path;
+  if (data.cue && !downloadId) {
+    const cue = data.cue;
+    const openCue = () => modal('Split album · ' + esc(album.title),
+      cue.error ? '<p class="notice warn">' + esc(cue.error) + '</p><p>Keep the original FLAC and its matching CUE together in one folder, then try again.</p>' :
+      '<p>Audarr found ' + cue.titles.length + ' tracks in <b>' + esc(cue.image) + '</b> using ' + esc(cue.sheet) + '.</p>' +
+      '<p>Check that these songs belong to this album. Audarr keeps the original files and imports separate lossless tracks.</p>' +
+      '<ol>' + cue.titles.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>',
+      {footer:'<button class="btn" data-close>Cancel</button>' + (cue.error ? '' : '<button class="btn primary" id="cue-import">Split and import ' + cue.titles.length + ' tracks</button>')});
+    const panel = replace ? advanceModal(replace, openCue) : openCue();
+    if (!cue.error) {
+      const submit = $('#cue-import',panel);
+      submit.onclick = async () => {
+        submit.disabled = true;
+        try {
+          await POST('/manualimport',{album_id:album.id,path,cue_stamp:cue.stamp,force:false});
+          closeModal(panel); toast('Album queued for splitting and import'); refreshPage();
+        } catch (e) { toast(e.message,'err'); submit.disabled = false; }
+      };
+    }
+    return panel;
+  }
   const choices = data.files.map(f => f.track_id || null);
   const identifications = new Map();
   const open = () => modal('Match tracks · ' + esc(album.title),

@@ -232,6 +232,32 @@ def selected_track_ids(tracks, selection):
     return ids
 
 
+def cue_preview(audio, bad):
+    if bad or len(audio)!=1 or not audio[0].lower().endswith('.flac'):return None
+    from pathlib import Path
+    from . import cue
+    image=Path(audio[0])
+    sheets=[p for p in image.parent.iterdir() if p.suffix.lower()=='.cue']
+    if not sheets:return None
+    if len(sheets)!=1:return {'error':'Choose a folder with one FLAC and its matching CUE file.'}
+    sheet=sheets[0]
+    try:
+        album,rows=cue.tracks(sheet,image)
+    except (OSError,ValueError) as error:
+        return {'error':str(error)}
+    if not shutil.which('ffmpeg'):return {'error':'Install FFmpeg on the Audarr server to split this album.'}
+    return {'image':image.name,'sheet':sheet.name,'album':album.get('TITLE',''),
+            'titles':[r.get('TITLE') or 'Track %d'%(i+1) for i,r in enumerate(rows)],
+            'stamp':[[p.name,p.stat().st_size,str(p.stat().st_mtime_ns)] for p in (image,sheet)]}
+
+
+def verify_cue(source,stamp):
+    audio,_,bad=scan_download(source)
+    preview=cue_preview(audio,bad)
+    if not stamp or not preview or preview.get('stamp')!=stamp:
+        raise ImportBlocked('The album files changed. Open Manual import again to review them.')
+
+
 def track_review(album_id, source, selection=None):
     """Read-only file/track preview. Only strong suggestions are preselected."""
     if not db.q1('SELECT id FROM albums WHERE id=?', (album_id,)):
@@ -251,7 +277,7 @@ def track_review(album_id, source, selection=None):
                      'title': info.get('title') or '', 'artist': info.get('artist') or '',
                      'album': info.get('album') or '', 'duration': info.get('duration'),
                      'track_id': t['id'] if strong and t['id'] in allowed else None})
-    return {'files': rows, 'tracks': [t for t in tracks if t['id'] in allowed],
+    return {'cue':cue_preview(audio,bad) if os.path.isdir(source) and selection is None else None, 'files': rows, 'tracks': [t for t in tracks if t['id'] in allowed],
             'executables': bad, 'limited_selection': selection is not None}
 
 

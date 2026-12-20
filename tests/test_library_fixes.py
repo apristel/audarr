@@ -80,7 +80,17 @@ class LibraryFixes(unittest.TestCase):
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=440:duration=3',str(image)],check=True)
         (self.src/'album.cue').write_text('FILE "album.flac" WAVE\n'+''.join(
             ' TRACK %02d AUDIO\n TITLE "Song %d"\n INDEX 01 00:%02d:00\n'%(i,i,i-1) for i in range(1,4)))
-        result=importer.import_album(r['album_id'],str(self.src))
+        from audarr import jobs
+        preview=importer.track_review(r['album_id'],str(self.src))['cue']
+        self.assertEqual(preview['titles'],['Song 1','Song 2','Song 3'])
+        with self.assertRaises(importer.ImportBlocked):
+            jobs._manual_import(r['album_id'],str(self.src),cue_stamp=[['stale']])
+        body={'album_id':r['album_id'],'path':str(self.src),'cue_stamp':preview['stamp']}
+        cmd=api.manual_import(None,{},body)
+        job=db.jload(db.q1('SELECT body FROM commands WHERE id=?',(cmd['id'],))['body'])
+        self.assertFalse(job['force'])
+        result=jobs._manual_import(**job)
+        result['files']=db.q('SELECT path FROM track_files WHERE album_id=?',(r['album_id'],))
         self.assertEqual(result['imported'],3)
         self.assertTrue(image.exists())
         for row in result['files']:

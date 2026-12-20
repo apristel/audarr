@@ -35,9 +35,9 @@ def tracks(sheet, image):
                 raise ValueError('Invalid INDEX 01')
             rows[-1]['start'] = (int(match[1])*60 + int(match[2]))*75 + int(match[3])
     if len(files) != 1 or files[0].casefold() != image.name.casefold():
-        raise ValueError('The cue sheet must reference the single FLAC in this folder')
+        raise ValueError('The CUE names a different file. Use the matching CUE and FLAC from the same album download.')
     if len(rows) < 2 or any('start' not in r for r in rows):
-        raise ValueError('Each track needs an INDEX 01 start')
+        raise ValueError('This CUE is missing track start times. Use a complete CUE with at least two tracks.')
     if any(a['start'] >= b['start'] for a, b in zip(rows, rows[1:])):
         raise ValueError('Cue times must increase')
     return album, rows

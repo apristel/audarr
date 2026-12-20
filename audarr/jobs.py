@@ -346,10 +346,16 @@ def _organize_all():
 
 
 @handler('ManualImport')
-def _manual_import(album_id, path, force=True, file_matches=None):
+def _manual_import(album_id, path, force=True, file_matches=None, cue_stamp=None):
     from . import importer
     from .util import last_part
-    r = importer.import_album(album_id, path, last_part(path), force=force, file_matches=file_matches)
+    if cue_stamp is not None:
+        from . import library
+        with library._scan_lock:
+            importer.verify_cue(path,cue_stamp)
+            r=importer._import_album(album_id,path,last_part(path),force=False,mode='copy')
+    else:
+        r = importer.import_album(album_id, path, last_part(path), force=force, file_matches=file_matches)
     return {'imported': r['imported'], 'folder': r['folder']}
 
 
