@@ -57,6 +57,12 @@ def enqueue(name, body=None, trigger='manual'):
 
 
 def _claim(buddy=None):
+    if buddy=='soulseek':
+        if not db.q1("SELECT id FROM commands WHERE name='SoulseekDownload' AND status='queued' LIMIT 1"):return None
+        # Keep network calls outside the database write lock.
+        from . import soulseek
+        try:slots=soulseek.slot_limit()
+        except (OSError,ValueError,TypeError,KeyError):slots=4
     with db.tx() as c:
         lane = ('' if buddy is None else " AND name='PluginDownload'" if buddy == 'plugin' else
                 " AND name='SoulseekDownload'" if buddy == 'soulseek' else
@@ -68,9 +74,6 @@ def _claim(buddy=None):
             return None
         if buddy=='soulseek':
             # Keep work durable in Audarr instead of timing out in slskd's local queue.
-            from . import soulseek
-            try:slots=int(soulseek.settings().get('slots',4))
-            except (OSError,ValueError,TypeError):slots=4
             busy=c.execute("SELECT count(*) FROM downloads WHERE download_id LIKE 'soulseek:%' AND status='downloading'").fetchone()[0]
             if busy>=max(1,slots):
                 did=db.jload(r['body'],{}).get('download_id')

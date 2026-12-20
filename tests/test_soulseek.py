@@ -12,6 +12,8 @@ class Soulseek(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         config.CONFIG_DIR=self.tmp.name;config.load();db.init(config.path('audarr.db'));self.addCleanup(self.close);seed()
+        self.enterContext(patch.object(soulseek,'_slot_cache',None))
+        self.http=self.enterContext(patch.object(soulseek,'http',side_effect=soulseek.HttpError('denied',403)))
         self.spool=Path(config.path('soulseek-downloads'));self.spool.mkdir()
         soulseek.configure({'enabled':True,'url':'http://slskd.test:5030','api_key':'private-key','download_path':str(self.spool)})
         self.a=db.insert('artists',{'mbid':'artist','name':'Artist','path':config.path('library','Artist')})
@@ -135,6 +137,22 @@ class Soulseek(unittest.TestCase):
         self.assertEqual(lookup.call_args.args,('Unlimited Shelter Rainy Day',))
         self.assertEqual(len(choices),1)
         self.assertFalse(choices[0]['suggested'])
+
+    def test_slots_auto_cache_override_and_fallback(self):
+        self.assertEqual(soulseek.status()['slot_mode'],'auto')
+        self.assertEqual(soulseek.slot_limit(),4)
+        self.assertEqual(self.http.call_count,1)
+        with patch.object(soulseek,'_api',return_value={'transfers':{'download':{'slots':12}}}) as api:
+            self.assertEqual(soulseek.status(live=True)['effective_slots'],12)
+            self.assertEqual(soulseek.slot_limit(),12)
+            self.assertEqual(api.call_count,2)
+            self.assertEqual(soulseek.configure({'slot_mode':'manual','slots':17})['detected_slots'],12)
+            self.assertEqual(soulseek.slot_limit(),17)
+            self.assertEqual(soulseek.configure({'slot_mode':'auto'})['effective_slots'],12)
+            api.return_value={'transfers':{'download':{'slots':True}}}
+            self.assertEqual(soulseek.status(live=True)['effective_slots'],4)
+        with self.assertRaises(ValueError):soulseek.configure({'slots':2.5})
+        self.assertEqual(soulseek._mode({'slots':10}),'manual')
 
     def test_slot_limit_holds_extra_songs_until_a_transfer_finishes(self):
         with self.assertRaises(ValueError):soulseek.configure({'slots':0})

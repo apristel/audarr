@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.31] — 2026-12-20
+
+- Soulseek download slots now default to Automatic. Audarr reads the running slskd limit when permitted and falls back to four slots otherwise. Existing saved limits remain manual.
+- Choose Plugins → Soulseek → Configure service to override the limit. Audarr warns if it exceeds a detected server limit. No extra permissions are required for manual mode.
+
 ## [0.9.30] — 2026-12-20
 
 - **Manual import for FLAC + CUE (#10).** Open the destination album, choose Manual import and select the folder. Review the track list and choose Split and import. The original pair stays in place. New whole-album downloads split automatically.

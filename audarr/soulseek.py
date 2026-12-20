@@ -39,7 +39,10 @@ def configure(body):
         raise ValueError('The Soulseek spool must be outside your library root folders')
     value={'enabled':bool(body.get('enabled',old.get('enabled',False))),'url':url,
            'api_key':body.get('api_key') or old.get('api_key',''),'download_path':path}
-    try:slots=int(body.get('slots',old.get('slots',4)))
+    mode=body.get('slot_mode','manual' if 'slots' in body else _mode(old))
+    if mode not in ('auto','manual'):raise ValueError('Choose automatic or manual download slots')
+    value['slot_mode']=mode
+    try:slots=int(str(body.get('slots',old.get('slots',4)) if mode=='manual' else old.get('slots',4)))
     except (TypeError,ValueError):slots=0
     if not 1<=slots<=100:raise ValueError('Choose 1 to 100 Soulseek download slots')
     value['slots']=slots
@@ -53,11 +56,47 @@ def configure(body):
 def _api(path,body=None,method=None):
     s=settings()
     if not s.get('enabled'):raise ValueError('Enable Soulseek in Settings > Download Clients first')
-    return http(s['url']+'/api/v0'+path,data=body,method=method,headers={'X-API-Key':s['api_key']},timeout=25)
+    return http(s['url']+'/api/v0'+path,data=body,method=method,headers={'X-API-Key':s['api_key']},timeout=4 if path=='/options/startup' else 25)
+
+
+_slot_cache=None
+_slot_lock=threading.Lock()
+
+
+def _mode(s):
+    # Pre-existing explicit limits must survive upgrades.
+    return s.get('slot_mode','manual' if 'slots' in s else 'auto')
+
+
+def _detected(s, refresh=False):
+    global _slot_cache
+    if not s.get('enabled') or config.library_only():return None
+    key=(s.get('url'),hashlib.sha256(s.get('api_key','').encode()).digest())
+    with _slot_lock:
+        if not refresh and _slot_cache and _slot_cache[0]==key and time.monotonic()<_slot_cache[1]:
+            return _slot_cache[2]
+        try:
+            # Use startup values since slskd applies slot changes only on restart.
+            value=_api('/options/startup')['transfers']['download']['slots']
+            if type(value) is not int or not 1<=value<=2147483647:value=None
+        except (HttpError,OSError,ValueError,TypeError,KeyError):
+            value=None
+        _slot_cache=(key,time.monotonic()+300,value)
+        return value
+
+
+def slot_limit():
+    s=settings()
+    if _mode(s)=='manual':return int(s['slots'])
+    return _detected(s) or 4
 
 
 def status(live=False):
     s=settings();result={k:s.get(k) for k in ('enabled','url','download_path')}
+    detected=_detected(s,live)
+    mode=_mode(s)
+    result.update(slot_mode=mode,detected_slots=detected,
+                  effective_slots=s['slots'] if mode=='manual' else detected or 4)
     result.update(slots=s.get('slots',4),api_key_set=bool(s.get('api_key')),available=bool(s.get('enabled') and not config.library_only()))
     if live and s.get('enabled'):
         data=_api('/application')

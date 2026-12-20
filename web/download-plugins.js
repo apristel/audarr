@@ -163,9 +163,27 @@ ACT['soulseek-settings']=async()=>{
     {k:'enabled',label:'Enable Soulseek',type:'checkbox'},
     {k:'url',label:'slskd address',ph:'http://server:5030'},
     {k:'api_key',label:'API key',type:'password',help:state.api_key_set?'Saved. Leave blank to keep the current key.':'Use a read/write slskd API key.'},
-    {k:'slots',label:'Download slots',type:'number',help:'Match or stay below the download slots in slskd. Audarr holds extra songs until space opens.'},
+    {k:'slot_mode',label:'Download slots',type:'select',options:[['auto','Automatic · follow slskd'],['manual','Manual override']]},
+    {k:'slots',label:'Manual limit',type:'number',help:'Enter 1–100. This controls Audarr only. Extra songs wait in Audarr.'},
     {k:'download_path',label:'Completed folder in Audarr',help:'The slskd download root as seen by this Audarr server, outside your library roots.'}
-  ],state)+'<p id="soulseek-test" role="status"></p>',{cls:'wide',footer:'<button class="btn" data-close>Cancel</button><button class="btn" id="soulseek-check">Test saved connection</button><button class="btn primary" id="soulseek-save">Save</button>'});
+  ],state)+'<p id="slot-status" role="status"></p><p id="soulseek-test" role="status"></p>',{cls:'wide',footer:'<button class="btn" data-close>Cancel</button><button class="btn" id="soulseek-check">Test saved connection</button><button class="btn primary" id="soulseek-save">Save</button>'});
+  const mode=$('#f_slot_mode',m), limit=$('#f_slots',m), info=$('#slot-status',m);
+  let detected=state.detected_slots;
+  limit.min=1;limit.max=100;limit.step=1;
+  const updateSlots=()=>{
+    const auto=mode.value==='auto', n=Number(limit.value);
+    limit.disabled=auto;
+    const invalid=!auto&&(!Number.isInteger(n)||n<1||n>100);
+    const over=!auto&&detected&&n>detected;
+    $('#soulseek-save',m).disabled=invalid;
+    info.className=invalid||over?'notice warn':'muted';
+    const server=detected===2147483647?'unlimited':detected;
+    info.textContent=invalid?'Enter a whole number from 1 to 100.':
+      over?'Audarr exceeds the '+detected+' slots available in slskd. Extra transfers may time out.':
+      auto?(detected?'Following slskd · '+server+' slots':'Server limit unavailable. Audarr will use 4 slots.'):
+      'Audarr · '+n+' slots. '+(detected?'slskd · '+server+' slots.':'Server limit unavailable. Check your slskd settings.');
+  };
+  mode.onchange=limit.oninput=updateSlots;updateSlots();
   $('#soulseek-save',m).onclick=async()=>{await PUT('/soulseek',readForm(m));closeModal(m);toast('Soulseek settings saved');refreshPage();};
-  $('#soulseek-check',m).onclick=async()=>{try{const result=await GET('/soulseek?test=true');$('#soulseek-test',m).textContent=result.connected?'Connected as '+result.username:'Service reached; Soulseek is not logged in.';}catch(e){$('#soulseek-test',m).textContent=e.message;}};
+  $('#soulseek-check',m).onclick=async()=>{try{const result=await GET('/soulseek?test=true');detected=result.detected_slots;updateSlots();$('#soulseek-test',m).textContent=result.connected?'Connected as '+result.username:'Service reached; Soulseek is not logged in.';}catch(e){$('#soulseek-test',m).textContent=e.message;}};
 };

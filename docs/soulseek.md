@@ -42,9 +42,15 @@ only its service API key privately in `soulseek.json`, never in settings respons
 Normal Audarr backups do not include that connection credential: save it securely
 and reconnect after a move or restore. Download/share only permitted content.
 
-Set **Download slots** to the number of slskd download slots available to Audarr
-(default 4). Use a lower number if other apps share the client. Additional songs
-wait in Audarr until the next download check sees room. Transfers queued at a
+Under **Plugins → Soulseek → Configure service**, **Download slots** defaults to
+**Automatic**. Audarr checks the running slskd download limit every five minutes
+while needed. **Test saved connection** refreshes it immediately. When the key
+cannot read startup options, Automatic uses four slots. Keep your normal read/write
+key and choose **Manual override** (1–100) to match your server or reserve capacity
+for other apps. Previously saved numbers stay manual. This setting only affects
+Audarr. It does not reconfigure slskd or interrupt transfers in progress.
+
+Additional songs wait in Audarr until the next download check sees room. Transfers queued at a
 remote peer still occupy a slot. With **Remove completed** enabled, Audarr clears
 its own imported and cancelled entries on the next check. If a user clears a
 batch in slskd before import, check the completed files before retrying in Activity.
