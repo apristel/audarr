@@ -362,6 +362,8 @@ def match_album_folder(folder_name, albums, artist_name):
         n = n.split(' - ', 1)[1]
     n = re.sub(r'^\d{4}\s*-\s*', '', n)                      # "1995 - Album"
     mk = re.search(r'(?i)\b(ep|single|cds|maxi[- ]single)\b\s*[\])]?\s*$', n)
+    # A type suffix may be part of the actual release title (Infinite vs Infinite EP).
+    literal = norm(n) if mk else None
     marker = ('EP' if mk.group(1).lower() == 'ep' else 'Single') if mk else None
     n = re.sub(r'(?i)\s*[\[(-]?\s*\b(ep|single|cds|maxi[- ]single)\b\s*[\])]?\s*$', '', n).strip() or n   # "Honey EP"
     y = re.search(r'\((\d{4})\)', folder_name)
@@ -372,7 +374,9 @@ def match_album_folder(folder_name, albums, artist_name):
         alt = None
     best, bs = None, 0.0
     for al in albums:
-        if norm(al['title']) == norm(n):
+        if literal and norm(al['title']) == literal:
+            sc = 1.15
+        elif norm(al['title']) == norm(n):
             sc = 1.0
         else:
             sc = similarity(al['title'], n)
@@ -530,6 +534,7 @@ def _scan_artist(aid, adopt=True):
     if not os.path.isdir(a['path']) and not explicit:
         db.x('DELETE FROM track_files WHERE artist_id=? AND path LIKE ?', (aid, (a or {}).get('path', '') + '%'))
         return {'files': 0}
+    by_id = {al['id']: al for al in albums}
     known = {f['path']: f for f in db.q('SELECT * FROM track_files WHERE artist_id=?', (aid,))}
     seen = set()
     unmatched_dirs = set()
@@ -549,14 +554,20 @@ def _scan_artist(aid, adopt=True):
             info = tags.read(files[0])
             if info.get('album'):
                 al = match_album_folder(info['album'], albums, a['name'])
-        if not al:
+        inferred = al
+        if not inferred and not any(known.get(p, {}).get('album_id') in by_id for p in files):
             unmatched_dirs.add(full)
             continue
         for p in files:
             if p in seen:
                 continue  # overlapping adopted folders can enumerate the same path twice
-            seen.add(p)
             k = known.get(p)
+            # Explicit folder assignments win. Otherwise keep an existing import
+            # for this exact path, even when a folder or tag match is ambiguous.
+            al = chosen or (by_id.get(k['album_id']) if k else None) or inferred
+            if not al:
+                continue
+            seen.add(p)
             try:
                 size = os.path.getsize(p)
             except OSError:

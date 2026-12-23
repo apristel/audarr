@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.41] — 2026-12-23
+
+- Artists loads faster on large libraries. Audarr adds an index for album counts and disk usage automatically at startup (#13).
+- Artist scans keep existing file assignments when folder names or tags are ambiguous. An exact title such as Infinite EP now takes priority over a similar album named Infinite (#14).
+- If a previous refresh already assigned files to the wrong album, use Manual Import to select the intended album. Existing files do not need to be downloaded again.
+
 ## [0.9.40] — 2026-12-20
 
 - One CUE sheet can now split multiple FLAC files, including a different file for each vinyl side. Keep them together, with consecutive track numbers and a FILE line per side. Times can restart at zero for each file.

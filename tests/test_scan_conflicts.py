@@ -70,4 +70,38 @@ class ScanConflicts(unittest.TestCase):
    one=threading.Thread(target=run);two=threading.Thread(target=run);one.start();self.assertTrue(entered.wait(5));two.start();release.set();one.join(10);two.join(10)
   self.assertFalse(one.is_alive() or two.is_alive());self.assertEqual(errors,[]);self.assertEqual(len(db.q('SELECT * FROM track_files')),1)
 
+ def test_refresh_preserves_imported_ep_with_similarly_named_album(self):
+  ep=db.insert('albums',dict(artist_id=self.artist,mbid='ep',title='Infinite EP',album_type='EP',release_date='2026',track_count=6,release_mbid='release'))
+  other=db.insert('albums',dict(artist_id=self.artist,mbid='lp',title='Infinite',album_type='Album',release_date='1996'))
+  folder=self.artist_dir/'Infinite EP (2026)'
+  folder.mkdir()
+  expected=[]
+  for i in range(1,7):
+   title='Song %d'%i
+   path=folder/('%02d %s.flac'%(i,title))
+   path.write_bytes(b'audio')
+   path.with_suffix('.lrc').write_text('lyrics')
+   fid=db.insert('track_files',dict(artist_id=self.artist,album_id=ep,path=str(path),size=5,tag_track=i,tag_title=title))
+   db.insert('tracks',dict(album_id=ep,number=i,title=title,track_file_id=fid))
+   expected.append(fid)
+  albums=db.q('SELECT * FROM albums WHERE artist_id=?',(self.artist,))
+  self.assertEqual(library.match_album_folder(folder.name,albums,'Artist')['id'],ep)
+  for name in ('Infinite EP (2026)','Custom edition'):
+   if folder.name!=name:
+    new=folder.with_name(name)
+    folder.rename(new)
+    for p in new.glob('*.flac'):
+     db.x('UPDATE track_files SET path=? WHERE path=?',(str(p),str(folder/p.name)))
+    folder=new
+   library.scan_artist(self.artist,adopt=False)
+   self.assertEqual([r['track_file_id'] for r in db.q('SELECT track_file_id FROM tracks WHERE album_id=? ORDER BY number',(ep,))],expected)
+   self.assertFalse(db.q('SELECT id FROM track_files WHERE album_id=?',(other,)))
+  next(folder.glob('*.flac')).unlink()
+  library.scan_artist(self.artist,adopt=False)
+  self.assertEqual(len(db.q('SELECT id FROM track_files WHERE album_id=?',(ep,))),5)
+
+ def test_artist_file_covering_index(self):
+  cols=db.q('PRAGMA index_info(ix_files_artist)')
+  self.assertEqual([r['name'] for r in cols],['artist_id','album_id','size'])
+
 if __name__=='__main__':unittest.main()

@@ -10,7 +10,7 @@ _local = threading.local()
 _path = None
 _write_lock = threading.RLock()          # SQLite allows one writer; serialise writes to avoid "database is locked"
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 SCHEMA = [
     # ---- v1
@@ -206,6 +206,10 @@ SCHEMA = [
     # ---- v22: adopt flat album/compilation folders without moving their files
     """
     ALTER TABLE albums ADD COLUMN source_path TEXT;
+    """,
+    # ---- v23: cover artist file counts, distinct albums and disk usage
+    """
+    CREATE INDEX IF NOT EXISTS ix_files_artist ON track_files(artist_id, album_id, size);
     """,
 ]
 
