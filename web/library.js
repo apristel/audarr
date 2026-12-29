@@ -28,6 +28,7 @@ function libRender(el, arts) {
     (LIB.select ?      // mass editor: its buttons come first so they're on screen on a phone
       tbtn('lib-select', 'check', 'Done', 'class="tbtn on"') +
       tbtn('lib-pickall', 'select', libSelected.size && libSelected.size === list.length ? 'Select none' : 'Select all (' + list.length + ')') +
+      (libraryOnly() ? '' : tbtn('upgrade-artists','search','Check for upgrades',libSelected.size?'':'disabled')) +
       tbtn('lib-edit', 'edit', 'Edit ' + libSelected.size, libSelected.size ? '' : 'disabled') + tbtn('lib-del', 'trash', 'Delete', libSelected.size ? '' : 'disabled') + '<span class="sep"></span>' :
       tbtn('lib-refresh', 'refresh', 'Update all') + tbtn('lib-rss', 'activity', 'RSS sync') + tbtn('lib-search', 'search', 'Search all missing') + tbtn('lib-organize', 'folder', 'Organize library') +
       '<span class="sep"></span>' + tbtn('lib-select', 'select', 'Mass editor')) +
@@ -672,7 +673,7 @@ page(/^\/artist\/(\d+)$/, async (m, el, refresh) => {
   const groups = {};
   a.albums.forEach(al => { const g = al.album_type + (al.secondary_types.length ? ' · ' + al.secondary_types.join(', ') : ''); (groups[g] = groups[g] || []).push(al); });
   const order = Object.keys(groups).sort((x, y) => (x === 'Album' ? -1 : y === 'Album' ? 1 : x.localeCompare(y)));
-  el.innerHTML = '<div class="toolbar">' + tbtn('ar-add-album', 'disc', 'Add an album') + tbtn('ar-songs', 'disc', 'Choose songs') + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + tbtn('ar-rename', 'folder', 'Organize') +
+  el.innerHTML = '<div class="toolbar">' + tbtn('ar-add-album', 'disc', 'Add an album') + tbtn('ar-songs', 'disc', 'Choose songs') + tbtn('ar-refresh', 'refresh', 'Refresh & scan') + tbtn('ar-search', 'search', 'Search monitored') + (libraryOnly() ? '' : tbtn('upgrade-artist','search','Check for upgrades')) + tbtn('ar-rename', 'folder', 'Organize') +
     '<span class="sep"></span>' + tbtn('ar-monevery', artistAlbumsMonitored(a) ? 'bookmarkf' : 'bookmark', artistAlbumsMonitored(a) ? 'Unmonitor all albums' : 'Monitor all albums', 'aria-pressed="'+artistAlbumsMonitored(a)+'" '+(!a.albums.length?'disabled':'')+' title="Change monitoring for every album; existing files and active transfers are kept"') + tbtn('ar-artwork', 'edit', 'Change image') + tbtn('ar-edit', 'edit', 'Edit') + tbtn('ar-delete', 'trash', 'Delete') + '<span class="grow"></span>' +
     tbtn('ar-expand', 'chevd', 'Expand all') + tbtn('ar-collapse', 'chevron', 'Collapse all') + '</div>' +
     '<div class="hero"><div class="bg" style="background-image:url(' + B + '/api/v1/mediacover/artist/' + a.id + '?v=' + (window._artistArtworkRevision || 0) + ')"></div><div class="in">' +
@@ -712,7 +713,8 @@ function albumRow(al) {
   const dl = al.download_status;
   const st = dl || al.status;
   return '<tr data-al="' + al.id + '"><td>' + monBtn(al.monitored, 'al-mon', 'data-id="' + al.id + '"') + '</td><td>' + albumImg(al) + '</td>' +
-    '<td><a href="#" data-act="al-open" data-id="' + al.id + '"><b>' + esc(al.title) + '</b></a>' + (al.disambiguation ? ' <span class="dim small">(' + esc(al.disambiguation) + ')</span>' : '') + '</td>' +
+    '<td>' + (!libraryOnly() && al.file_count ? '<input type="checkbox" data-up-album="'+al.id+'" aria-label="Include '+esc(al.title)+' in upgrade check" title="Check selected albums for upgrades" style="margin-right:8px">' : '') +
+    '<a href="#" data-act="al-open" data-id="' + al.id + '"><b>' + esc(al.title) + '</b></a>' + (al.disambiguation ? ' <span class="dim small">(' + esc(al.disambiguation) + ')</span>' : '') + '</td>' +
     '<td class="nowrap">' + fdate(al.release_date) + '</td><td style="width:110px">' + progress(al.tracks_have, al.track_count) + '</td>' +
     '<td class="hide-sm">' + qpill(al.quality, al.quality_title) + (al.quality && !al.cutoff_met ? ' <span class="pill warn" title="Below the profile cutoff — Audarr will look for an upgrade">↑</span>' : '') + '</td>' +
     '<td class="nowrap hide-sm">' + (al.size_on_disk ? size(al.size_on_disk) : '') + '</td><td>' + spill(st) + '</td>' +
@@ -843,6 +845,7 @@ async function albumModal(id, tab, trackIds, options) {
     footerLeft: trackIds ? '' : '<div class="album-actions"><div class="album-action-row" role="group" aria-label="Download music">' +
       '<button class="btn primary" data-act="al-songs">' + icon('download', 16) + ' Choose songs to download</button>' +
       '<button class="btn" data-act="al-search" data-id="' + al.id + '" title="Automatically choose a suitable release for the whole album">' + icon('search', 16) + ' Automatic search · whole album</button>' +
+      (libraryOnly() ? '' : '<button class="btn" data-act="upgrade-album" data-id="' + al.id + '">Check for upgrades</button>') +
       '<button class="btn" id="album-interactive" title="Choose a whole-album release yourself; nothing downloads until you choose">' + icon('user', 16) + ' Interactive search · whole album</button></div>' +
       '<div class="album-action-row" role="group" aria-label="Manage local files"><button class="btn" data-act="mi-open" data-id="' + al.id + '">' + icon('import', 16) + ' Manual import</button>' + (al.extra_files.length + al.tracks.filter(t => t.track_file_id).length ? '<button class="btn" data-act="al-delfiles" data-id="' + al.id + '">' + icon('trash', 16) + ' Delete files</button>' : '') + '</div></div>' });
   const m = options.replace ? advanceModal(options.replace, open) : open();
@@ -1150,4 +1153,81 @@ async function trackMatchImport({path, album, downloadId, replace}) {
   };
   render();
   return m;
+}
+
+// The review is scoped to this dialog. Closing it stops dispatching further searches.
+ACT['upgrade-artist'] = () => {
+  const ids=Array.from(document.querySelectorAll('[data-up-album]:checked'),el=>+el.dataset.upAlbum);
+  return ids.length ? checkUpgrades('album',ids) : checkUpgrades('artist',[window._artist.id]);
+};
+ACT['upgrade-artists'] = () => checkUpgrades('artist',[...libSelected]);
+ACT['upgrade-album'] = b => checkUpgrades('album',[+b.dataset.id]);
+
+async function checkUpgrades(kind, ids) {
+  let stop = false, checking = true, count = 0, errors = 0;
+  const dialog = modal('Check for upgrades',
+    '<p class="muted">Only existing tracks below your quality cutoff are checked. Review each match before queuing. Indexers may fetch a full release, but only selected tracks are eligible for import.</p>'+
+    '<p id="up-progress" role="status">Checking your quality profiles…</p><p class="muted" id="up-wait"></p>'+
+    '<div id="up-results"></div>', {cls:'wide',footer:'<button class="btn" id="up-stop">Stop search</button><button class="btn" data-close>Close</button>',onClose:()=>{stop=true;}});
+  const progress=$('#up-progress',dialog), wait=$('#up-wait',dialog), results=$('#up-results',dialog), cancel=$('#up-stop',dialog);
+  cancel.onclick=()=>{stop=true;cancel.disabled=true;progress.textContent='Stopping after the current search…';};
+  const timer=setInterval(async()=>{
+    if(!dialog.isConnected||!checking)return;
+    try {const r=await GET('/soulseek/pacing');if(checking)wait.textContent=r.message;} catch {}
+  },3000);
+  function showOffer(album, offer) {
+    count++;
+    const box=document.createElement('section');
+    box.style.cssText='padding:14px 0;border-top:1px solid var(--line,#80808040);overflow-wrap:anywhere';
+    box.innerHTML='<b>'+esc(album.artist)+' · '+esc(album.title)+'</b><p>'+esc(offer.title)+' · '+esc(offer.provider||offer.source)+' ('+esc(offer.source)+')</p>'+
+      offer.tracks.map(t=>'<label style="display:block;padding:5px"><input type="checkbox" value="'+t.id+'"> '+esc(t.title)+' · '+esc(t.quality)+' → '+esc(offer.quality)+'</label>').join('')+
+      '<button class="btn primary sm" disabled>Queue selected upgrades</button> <span role="status"></span>';
+    const button=$('button',box), message=$('span',box);
+    const selected=()=>Array.from(box.querySelectorAll('input:checked'),el=>+el.value);
+    box.onchange=()=>{button.disabled=!selected().length;};
+    button.onclick=async()=>{
+      button.disabled=true;box.onchange=null;
+      const tracks=selected();
+      box.querySelectorAll('input').forEach(el=>el.disabled=true);
+      try {
+        const r=await POST('/upgrade/approve',{key:offer.key,tracks});
+        message.textContent='Queued '+r.queued+' · See Activity';
+      } catch(e) {message.textContent=e.message+' Check again to retry.';}
+    };
+    results.append(box);
+  }
+  try {
+    const plan=await POST('/upgrade/plan',{kind,ids});
+    if(!plan.albums.length){progress.textContent='No upgrades needed. No existing tracks qualify under the current profiles.';return;}
+    if(!plan.sources.length){progress.textContent='No search sources enabled. Check Settings.';return;}
+    for(const [i,album] of plan.albums.entries()){
+      if(stop||!dialog.isConnected)break;
+      let remaining=album.tracks.map(t=>t.id);
+      for(const source of plan.sources){
+        if(!remaining.length||stop||!dialog.isConnected)break;
+        const before=remaining.length;
+        const groups=source==='soulseek'?remaining.map(id=>[id]):[remaining];
+        for(const [j,tracks] of groups.entries()){
+          if(stop||!dialog.isConnected)break;
+          progress.textContent='Album '+(i+1)+' of '+plan.albums.length+' · '+album.title+' · '+source+' '+(j+1)+'/'+groups.length+' · '+count+' matches';
+          try {
+            const offer=await POST('/upgrade/find',{album_id:album.id,source,tracks});
+            if(!dialog.isConnected)return;
+            if(offer.key){
+              showOffer(album,offer);
+              remaining=remaining.filter(id=>!offer.tracks.some(t=>t.id===id));
+              if(source!=='soulseek')break;
+            }
+          } catch(e){
+            if(errors++<5){const p=document.createElement('p');p.textContent=album.title+' · '+source+' · '+e.message;results.append(p);}
+            break;
+          }
+        }
+        if(source!=='soulseek'&&remaining.length<before)break;
+      }
+    }
+    progress.textContent=(stop?'Stopped. ':'')+(count?count+(count===1?' match for review.':' matches for review.'):errors?'No confirmed matches.':'No upgrade found.')+
+      (errors?' '+errors+' incomplete searches.':'');
+  } catch(e) {progress.textContent=e.message;}
+  finally {checking=false;clearInterval(timer);wait.textContent='';cancel.hidden=true;}
 }

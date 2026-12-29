@@ -117,6 +117,10 @@ async function youtubePluginBatch(items, options = {}) {
   find.onclick=async()=>{
     if(searching){stop=true;update();return;}
     if(busy)return;
+    const pacing=soul&&typeof setInterval==='function'?setInterval(async()=>{
+      if(!m.isConnected)return;
+      try{const s=await GET('/soulseek/pacing');if(s.message&&searching)$('#batch-message',m).textContent=s.message;}catch{}
+    },3000):null;
     stop=false;searching=true;busy=true;render();const needed=rows.filter(r=>r.picked&&!r.url.trim());
     try {
       for(let i=0;i<needed.length;i++) {
@@ -131,7 +135,7 @@ async function youtubePluginBatch(items, options = {}) {
         } catch(e) { row.source=e.message; }
         render();
       }
-    } finally {searching=false;busy=false;if(m.isConnected)render();}
+    } finally {if(pacing)clearInterval(pacing);searching=false;busy=false;if(m.isConnected)render();}
   };
   go.onclick=async()=>{
     if(busy)return;
@@ -164,10 +168,12 @@ ACT['soulseek-settings']=async()=>{
     {k:'enabled',label:'Enable Soulseek',type:'checkbox'},
     {k:'url',label:'slskd address',ph:'http://server:5030'},
     {k:'api_key',label:'API key',type:'password',help:state.api_key_set?'Saved. Leave blank to keep the current key.':'Use a read/write slskd API key.'},
+    {k:'search_per_minute',label:'Searches per minute',type:'number',help:'1–60. Default 8, evenly spaced across all searches and retries. Download slots are separate.'},
     {k:'slot_mode',label:'Download slots',type:'select',options:[['auto','Automatic · follow slskd'],['manual','Manual override']]},
     {k:'slots',label:'Manual limit',type:'number',help:'Enter 1–100. This controls Audarr only. Extra songs wait in Audarr.'},
     {k:'download_path',label:'Completed folder in Audarr',help:'The slskd download root as seen by this Audarr server, outside your library roots.'}
   ],state)+'<p id="slot-status" role="status"></p><p id="soulseek-test" role="status"></p>',{cls:'wide',footer:'<button class="btn" data-close>Cancel</button><button class="btn" id="soulseek-check">Test saved connection</button><button class="btn primary" id="soulseek-save">Save</button>'});
+  if(state.search_status)$('#soulseek-test',m).textContent=state.search_status;
   const mode=$('#f_slot_mode',m), limit=$('#f_slots',m), info=$('#slot-status',m);
   let detected=state.detected_slots;
   limit.min=1;limit.max=100;limit.step=1;

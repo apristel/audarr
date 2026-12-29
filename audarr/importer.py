@@ -430,6 +430,11 @@ def _import_tracks(al, ar, audio, extras, source, release_title, force, mode, do
         if t and t.get('track_file_id'):
             old = db.q1('SELECT * FROM track_files WHERE id=?', (t['track_file_id'],))
             if old:
+                if selected_tracks and any(x.get('upgrade_only') for x in selected_tracks):
+                    profile = library.quality_profile(ar['quality_profile_id'])
+                    if not quality.is_upgrade(profile, old['quality'], q):
+                        results.append({'file': f, 'result': 'skipped', 'reason': 'not an allowed quality upgrade'})
+                        continue
                 if not force and quality.rank(old['quality']) >= quality.rank(q) and os.path.exists(old['path']):
                     results.append({'file': f, 'result': 'skipped', 'reason': 'existing file is as good or better'})
                     continue

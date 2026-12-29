@@ -2610,3 +2610,27 @@ def music_assistant_revoke(h,q,b):
     from . import music_assistant
     music_assistant.revoke_key()
     return {'ok':True}
+
+
+@route('GET', '/soulseek/pacing')
+def pacing_status(h,q,b):
+    from . import soulseek
+    return {'message':soulseek._pacer.message()}
+
+
+@route('POST', '/upgrade/plan')
+def upgrade_plan(h,q,b):
+    from . import upgrades
+    return upgrades.plan(b)
+
+
+@route('POST', '/upgrade/find')
+def upgrade_find(h,q,b):
+    from . import upgrades
+    return upgrades.find(b)
+
+
+@route('POST', '/upgrade/approve')
+def upgrade_approve(h,q,b):
+    from . import upgrades
+    return upgrades.approve(b)

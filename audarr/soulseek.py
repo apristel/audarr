@@ -18,6 +18,9 @@ from urllib.parse import quote, urlsplit
 from . import config, db, importer, jobs, quality, song_import
 from .util import HttpError, http, inside, norm, tokens
 
+from .search_pacing import SearchPacer, disconnected
+
+_pacer = SearchPacer()
 _search_slots=threading.BoundedSemaphore(2)
 _check_lock=threading.Lock()
 _state_cache=(0,[])
@@ -47,6 +50,13 @@ def configure(body):
     except (TypeError,ValueError):slots=0
     if not 1<=slots<=100:raise ValueError('Choose 1 to 100 Soulseek download slots')
     value['slots']=slots
+    try:
+        rate = int(str(body.get('search_per_minute', old.get('search_per_minute', 8))))
+    except (ValueError, TypeError):
+        rate = 0
+    if not 1 <= rate <= 60:
+        raise ValueError('Choose 1 to 60 Soulseek searches per minute')
+    value['search_per_minute'] = rate
     if not value['api_key']:raise ValueError('Enter a slskd API key with read/write access')
     target=config.path('soulseek.json');temporary=target+'.tmp'
     with open(temporary,'w') as stream:json.dump(value,stream)
@@ -94,6 +104,7 @@ def slot_limit():
 
 def status(live=False):
     s=settings();result={k:s.get(k) for k in ('enabled','url','download_path')}
+    result.update(search_per_minute=s.get('search_per_minute',8),search_status=_pacer.message())
     detected=_detected(s,live)
     mode=_mode(s)
     result.update(slot_mode=mode,detected_slots=detected,
@@ -131,12 +142,32 @@ def _offer(token,track_id):
     except (ValueError,KeyError,TypeError):raise ValueError('Soulseek source expired or changed; search again') from None
 
 
+def _rate():
+    _allowed()
+    return settings().get('search_per_minute', 8)
+
+
+def _connected():
+    return bool(_api('/application').get('server', {}).get('isLoggedIn'))
+
+
 def _peer_results(query):
+    while True:
+        try:
+            return _one_search(query)
+        except HttpError as error:
+            if not disconnected(error):
+                raise
+            _pacer.pause()
+
+
+def _one_search(query):
     sid=str(uuid.uuid4())
     try:
         # slskd forwards this to Soulseek.NET in milliseconds, despite older
         # OpenAPI text describing seconds. Ten milliseconds silently loses peers.
-        _api('/searches',{'id':sid,'searchText':query,'searchTimeout':10000,'fileLimit':1000,'responseLimit':100})
+        request = {'id':sid,'searchText':query,'searchTimeout':10000,'fileLimit':1000,'responseLimit':100}
+        _pacer.submit(lambda: _api('/searches', request), _connected, _rate)
         # slskd can count live responses before /responses has any rows.
         # Its persistence step may outlast the requested network timeout.
         for _ in range(40):
@@ -184,7 +215,7 @@ def find_sources(track_id):
     track=db.q1('''SELECT t.*,ar.name artist,al.title album FROM tracks t JOIN albums al ON al.id=t.album_id
                     JOIN artists ar ON ar.id=al.artist_id WHERE t.id=?''',(track_id,))
     if not track:raise ValueError('Song no longer exists')
-    if not _search_slots.acquire(blocking=False):raise ValueError('Soulseek searches are busy; try again shortly')
+    _search_slots.acquire()
     try:
         candidates=[];seen=set()
         blocked={str(db.jload(d['guid'],{}).get('username','')).casefold() for d in _replaceable(track_id)}

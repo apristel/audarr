@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.42] — 2026-12-29
+
+- Soulseek searches now share a pacing queue, including simplified retries. Settings → Download Clients → Soulseek defaults to 8 evenly spaced searches per minute. Transfer slots are independent. Audarr waits on HTTP 429 and pauses searches while slskd reports a disconnect (#15).
+- Choose Check for upgrades on an artist or album. Select multiple artists in Mass editor or check albums on an artist page. Checks run in source order and skip missing tracks and files already at cutoff. Keep the review open while searching. Nothing is queued until you select tracks and confirm (#16).
+- Selected indexer upgrades may fetch a whole release. Import checks the actual file quality before replacing an existing track. Soulseek matches still require recording and quality checks.
+
 ## [0.9.41] — 2026-12-23
 
 - Artists loads faster on large libraries. Audarr adds an index for album counts and disk usage automatically at startup (#13).

@@ -34,11 +34,11 @@ def _context(album_id):
     return al, ar, prof, others, (have or {}).get('quality') if complete else None
 
 
-def evaluate_releases(album_id, releases):
+def evaluate_releases(album_id, releases, review=False):
     al, ar, prof, others, have_q = _context(album_id)
     bl = _blocklist_for(album_id)
     s = config.get('search')
-    out = [decision.evaluate(r, ar, al, prof, others, have_q, bl, s, al.get('track_count') or 0) for r in releases]
+    out = [decision.evaluate(r, ar, al, prof, others, None if review else have_q, bl, s, al.get('track_count') or 0) for r in releases]
     return decision.rank(out)
 
 
@@ -74,7 +74,7 @@ def failed_search_details(ranked, errors, attempts):
                                   for d in ranked[:10]]}
 
 
-def search_album(album_id, interactive=False, _source=None):
+def search_album(album_id, interactive=False, _source=None, _review=False):
     if config.library_only():
         raise ValueError('Release searches and downloads are off in Library Only mode. Change the mode in Settings > General to enable them.')
     if not interactive and _source is None:
@@ -112,7 +112,7 @@ def search_album(album_id, interactive=False, _source=None):
             try:
                 attempt_start = len(attempts)
                 acceptable = lambda rows: any(d.approved and d.release.get('edition', {}).get('matches', True)
-                                               for d in evaluate_releases(album_id, rows))
+                                               for d in (evaluate_releases(album_id, rows, True) if _review else evaluate_releases(album_id, rows)))
                 for r in indexers.search(ix, name, al['title'], accept=acceptable, diagnostics=attempts, deadline=deadline):
                     key = (ix['id'], r.get('guid') or r.get('download_url') or (r.get('title'), r.get('size')))
                     if key not in seen:
@@ -122,7 +122,7 @@ def search_album(album_id, interactive=False, _source=None):
                 if e.status == 429: limited_indexers.add(ix['id'])
                 errors.append('%s: %s' % (ix['name'], e))
                 L.warning('search on %s failed: %s', ix['name'], e)
-        ranked = evaluate_releases(album_id, results)
+        ranked = evaluate_releases(album_id, results, True) if _review else evaluate_releases(album_id, results)
         if any(d.approved for d in ranked) or time.monotonic() >= deadline:
             break
     for attempt in attempts:
@@ -136,7 +136,7 @@ def search_album(album_id, interactive=False, _source=None):
          ('search_explanation_' + str(album_id), db.json_dumps(explanation)))
     # A request limit or outage is not a completed search. Otherwise the
     # scheduled search would skip this unsearched album for another 12 hours.
-    if any(d.approved for d in ranked) or not incomplete:
+    if not _review and (any(d.approved for d in ranked) or not incomplete):
         db.x('UPDATE albums SET last_search=? WHERE id=?', (db.now(), album_id))
     if interactive:
         return {'releases': [d.to_dict() for d in ranked], 'errors': errors, 'attempts': attempts,
@@ -207,7 +207,7 @@ def active_download(album_id):
                  (album_id,))
 
 
-def grab(album_id, release, qid=None, client_id=None, track_ids=None):
+def grab(album_id, release, qid=None, client_id=None, track_ids=None, upgrade_only=False):
     if config.library_only():
         raise ValueError('Release searches and downloads are off in Library Only mode. Change the mode in Settings > General to enable them.')
     with _grab_lock:
@@ -219,6 +219,9 @@ def grab(album_id, release, qid=None, client_id=None, track_ids=None):
                 raise ValueError('song IDs must be integers')
             tracks = db.q('SELECT id, mbid, medium, number, title FROM tracks WHERE album_id=?', (album_id,))
             selection = [t for t in tracks if t['id'] in set(track_ids)]
+            if upgrade_only:
+                for item in selection:
+                    item['upgrade_only'] = True
             if len(selection) != len(set(track_ids)):
                 raise ValueError('selected songs do not belong to this album; refresh the tracklist')
         if active_download(album_id):
